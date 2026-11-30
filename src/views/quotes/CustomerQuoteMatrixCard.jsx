@@ -3,6 +3,8 @@ import { Loader2, AlertCircle, Search, Lock, ChevronLeft, ChevronRight, X, Alert
 import { listCustomerQuotes } from './api';
 import { money } from './model.mjs';
 import { CQM_STATUSES, statusText, statusTone, clientCards, approvalBadge, decisionText, canValidateBuyer, deleteBlock, folioConfirmed, changeTarget, matrixCaption } from './cqMatrix.mjs';
+import { internalStep } from './cqApproval.mjs';
+import { InternalStepDialog } from './InternalStepDialog.jsx';
 
 // Tarjeta 8 · Matriz de cotizaciones al cliente. Lee de MariaDB todas las revisiones registradas
 // (GET /api/v1/quotes/customer-quotes?scope=all) con filtros en el servidor (cliente, estatus y búsqueda).
@@ -22,7 +24,7 @@ const DASH = '—';
 const ymd = v => (v ? String(v).slice(0, 10) : DASH);
 const PAGE = 25;
 
-export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', refresh = 0, onNew, onOpenPdf, onRequestChange, onBlocked }) {
+export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', refresh = 0, onNew, onOpenPdf, onRequestChange, onBlocked , me = null, onChanged}) {
   const tx = (es, e) => (en ? e : es);
   const [input, setInput] = useState(''); const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -39,8 +41,14 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
   const last = Math.max(1, Math.ceil(total / PAGE));
   const open = id => { setClient(id); setPage(1); setNotice(null); };
 
+  // VALIDAR COMPRADOR (30 nov 2026): el Comprador asignado firma la validación de un borrador de SupplyFlow; a los demás se les
+  // explica quién debe hacerlo o por qué no aplica (importadas, ya validadas). Revisar y autorizar se hacen en la tarjeta 9.
+  const [stepFor, setStepFor] = useState(null);
   const validate = v => {
-    const msg = tx(`${v.folio}: la validación del comprador (aprobación interna) es una escritura comercial bloqueada hasta su autorización. No se registró nada.`, `${v.folio}: buyer validation (internal approval) is a commercial write blocked until authorized. Nothing was recorded.`);
+    const st = internalStep(v, me?.public_id, en);
+    if (st.actions.includes('validate-buyer')) { setStepFor({ row: v, step: 'validate-buyer' }); return; }
+    const msg = !v.supplyflow ? tx(`${v.folio} no se creó en SupplyFlow: se conserva como expediente y no se valida aquí.`, `${v.folio} was not created in SupplyFlow: it is kept as a record and is not validated here.`)
+      : st.pending || tx(`${v.folio} ya no está en borrador.`, `${v.folio} is no longer a draft.`);
     setNotice({ folio: v.folio, msg }); notify?.(tx('Validar comprador', 'Validate buyer'), msg, 'warning');
   };
   const modify = v => { const t = changeTarget(v); (t.can_request_change ? onRequestChange : onBlocked)?.(t); };
@@ -105,6 +113,8 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
           <p className="text-xs text-slate-500 mt-0.5 font-medium pl-4">{matrixCaption(sel, total, !!q || status !== 'all', en)}</p></div>
         <span className="text-xs font-bold self-start sm:self-auto"><button type="button" aria-label={tx('Cerrar matriz', 'Close matrix')} onClick={() => { setClient(null); setNotice(null); }} className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 transition-colors cursor-pointer"><X className="w-3.5 h-3.5" /></button></span>
       </div>
+      {stepFor && <InternalStepDialog row={stepFor.row} step={stepFor.step} me={me} en={en} onClose={() => setStepFor(null)}
+        onDone={res => { setStepFor(null); setNotice({ folio: stepFor.row.folio, msg: res.text }); notify?.(tx('Validar comprador', 'Validate buyer'), res.text, res.kind === 'ok' ? 'success' : 'warning'); onChanged?.(); }} />}
       {notice && <div role="status" data-testid="cqm-notice" className="mb-4 flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{notice.msg}</span></div>}
       {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-3"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto">
@@ -132,7 +142,7 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
               <td className="p-3.5 align-middle text-[10px] font-bold"><button type="button" onClick={() => onOpenPdf?.(v.id)} className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors cursor-pointer whitespace-nowrap">{tx('VER PDF', 'VIEW PDF')}</button></td>
               <td className="p-3.5 pr-4 align-middle text-[10px] font-black"><div className="flex items-center justify-end gap-1.5 flex-wrap min-w-[430px]">
                 <button type="button" onClick={() => modify(v)} title={v.can_request_change ? undefined : tx('Ver por qué no se puede modificar', 'See why it cannot be modified')} className={`inline-flex items-center gap-1 px-2.5 py-1 text-white rounded-full uppercase tracking-tight shadow-2xs transition-colors cursor-pointer whitespace-nowrap ${v.can_request_change ? 'bg-amber-500 hover:bg-amber-600' : 'bg-amber-300 hover:bg-amber-400'}`}><span>🔄</span>{tx('MODIFICAR DESDE REQ.', 'MODIFY FROM REQ.')}</button>
-                {canValidateBuyer(v) && <button type="button" onClick={() => validate(v)} title={lockText || undefined} className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap"><Lock className="w-3 h-3" />{tx('VALIDAR COMPRADOR', 'VALIDATE BUYER')}</button>}
+                {canValidateBuyer(v) && <button type="button" onClick={() => validate(v)} className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap"><Lock className="w-3 h-3" />{tx('VALIDAR COMPRADOR', 'VALIDATE BUYER')}</button>}
                 <button type="button" onClick={() => askDelete(v)} className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-full uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap">{tx('ELIMINAR', 'DELETE')}</button>
               </div></td>
             </tr>; })}

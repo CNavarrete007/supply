@@ -4,6 +4,8 @@ import { listCustomerQuotes, getCustomerQuote } from './api';
 import { money, label } from './model.mjs';
 import { statusText, changeTarget } from './cqMatrix.mjs';
 import { decisionKpis, decisionCards, quoteReference, decisionActions, editBlock, DECISIONS, CHANNELS, emptyDecision, validateDecision, decisionEffect } from './cqDecision.mjs';
+import { internalStep, STEPS } from './cqApproval.mjs';
+import { InternalStepDialog } from './InternalStepDialog.jsx';
 
 // Tarjeta 9 · Decisión del cliente (control de aprobación). Lee de MariaDB la revisión vigente de cada cotización
 // (GET /api/v1/quotes/customer-quotes?scope=current&group=…&client=…) y su historial (GET /customer-quotes/{id}).
@@ -34,23 +36,29 @@ function DecisionHistory({ id, en }) {
   if (det.status === 'loading') return <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando historial…', 'Loading history…')}</p>;
   if (det.error) return <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{det.error.message}</p>;
   if (!det.data) return null;
-  const { decisions = [], versions = [] } = det.data;
+  const { decisions = [], versions = [], signatures = [] } = det.data;
+  const ROLE = { cq_buyer: tx('Validación del comprador', 'Buyer validation'), cq_reviewer: tx('Revisión', 'Review'), cq_approver: tx('Autorización', 'Authorization') };
   return <div data-testid="cqd-history" className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
     <div className="space-y-1.5"><h5 className="text-[10px] font-black text-slate-500 uppercase tracking-wider">{tx('Decisiones del cliente', 'Client decisions')}</h5>
       {decisions.map((x, i) => <div key={i} className="p-2.5 rounded-xl border border-slate-100 border-l-4 border-l-emerald-500 bg-white"><div className="flex flex-wrap justify-between gap-2"><strong>{label(x.decision_code, en)}</strong><span className="text-slate-500">{String(x.decision_at || '').slice(0, 16)} · {x.decision_channel || '—'} · {x.actor || '—'}</span></div>{x.note && <p className="text-[11px] text-slate-600 mt-1">{x.note}</p>}</div>)}
-      {!decisions.length && <p className="text-[11px] text-slate-400">{tx('Sin decisiones registradas para esta revisión.', 'No decisions recorded for this revision.')}</p>}</div>
+      {!decisions.length && <p className="text-[11px] text-slate-400">{tx('Sin decisiones registradas para esta revisión.', 'No decisions recorded for this revision.')}</p>}
+      <h5 className="text-[10px] font-black text-slate-500 uppercase tracking-wider pt-2">{tx('Firmas internas', 'Internal signatures')}</h5>
+      {signatures.map((x, i) => <div key={i} data-testid="cqd-signature" className="p-2.5 rounded-xl border border-slate-100 border-l-4 border-l-purple-500 bg-white"><div className="flex flex-wrap justify-between gap-2"><strong>{ROLE[x.role] || x.role}</strong><span className="text-slate-500">{String(x.signed_at || '').slice(0, 16)}</span></div>
+        <div className="text-slate-600">{x.signer}{x.position ? ` · ${x.position}` : ''}</div><div className="text-[10px] text-slate-400 font-mono break-all">SHA-256 {x.content_sha256}</div></div>)}
+      {!signatures.length && <p className="text-[11px] text-slate-400">{tx('Sin firmas internas registradas.', 'No internal signatures recorded.')}</p>}</div>
     <div className="space-y-1.5"><h5 className="text-[10px] font-black text-slate-500 uppercase tracking-wider">{tx('Revisiones', 'Revisions')}</h5>
       {versions.map(v => <div key={v.id} className={`p-2.5 rounded-xl border flex flex-wrap justify-between gap-2 ${v.id === id ? 'border-purple-300 bg-purple-50/40' : 'border-slate-200 bg-white'}`}><span className="font-bold">{v.folio} · v{v.version_number}</span><span>{money(v.total_amount, v.currency, en)}</span><span className="text-slate-500">{label(v.client_decision_status, en)}</span></div>)}</div>
   </div>;
 }
 
-export function ClientDecisionCard({ en = false, notify, lockText = '', refresh = 0, onEdit, onOpenPdf, onRequestChange, onBlocked }) {
+export function ClientDecisionCard({ en = false, notify, lockText = '', refresh = 0, me = null, onChanged, onEdit, onOpenPdf, onRequestChange, onBlocked }) {
   const tx = (es, e) => (en ? e : es);
   const [client, setClient] = useState(null); // null = solo tarjetas; 'all' | public id
   const [group, setGroup] = useState('attention');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState({});
   const [notice, setNotice] = useState(null);
+  const [stepFor, setStepFor] = useState(null); // { row, step }: confirmación de un paso de control interno
   const [dec, setDec] = useState(null); const [form, setForm] = useState(null); const [tried, setTried] = useState(false); const [result, setResult] = useState('');
   const list = useLoad(s => listCustomerQuotes({ scope: 'current', group, client: client || 'all', page, page_size: PAGE }, s), [group, client, page, refresh]);
   const k = useMemo(() => decisionKpis(list.data?.summary?.statuses || []), [list.data]);
@@ -64,7 +72,7 @@ export function ClientDecisionCard({ en = false, notify, lockText = '', refresh 
   const edit = r => {
     const b = editBlock(r, en);
     if (b) { say(tx('Editar', 'Edit'), b); return; }
-    notify?.(tx('Editar cotización', 'Edit quote'), tx(`Se abrió la tarjeta 6. Guardar cambios sobre ${r.folio} es una escritura comercial bloqueada: puedes preparar y validar la propuesta, pero no se registra.`, `Card 6 was opened. Saving changes to ${r.folio} is a blocked commercial write: you can prepare and validate the proposal, but it is not recorded.`), 'info');
+    notify?.(tx('Editar cotización', 'Edit quote'), tx(`Se abrió la tarjeta 6: si ${r.folio} es un borrador de SupplyFlow se edita y guarda ahí (elige su requisición); en revisión o autorizada ya no se edita.`, `Card 6 was opened. Saving changes to ${r.folio} is a blocked commercial write: you can prepare and validate the proposal, but it is not recorded.`), 'info');
     onEdit?.(r);
   };
   const send = r => say(tx('Enviar al cliente', 'Send to client'), tx(`${r.folio}: enviar la cotización al cliente (correo con el PDF y cambio a "Enviada al cliente") es una escritura comercial bloqueada hasta su autorización. No se envió nada.`, `${r.folio}: sending the quote to the client (email with the PDF and change to "Sent to client") is a commercial write blocked until authorized. Nothing was sent.`));
@@ -122,6 +130,8 @@ export function ClientDecisionCard({ en = false, notify, lockText = '', refresh 
 
     {sel && <div className="space-y-3" data-testid="cqd-list">
       <div className="flex flex-wrap gap-1.5 text-[11px] font-bold" role="group" aria-label={tx('Etapa', 'Stage')}>{groups.map(([g, t]) => <button key={g} type="button" aria-pressed={group === g} onClick={() => { setGroup(g); setPage(1); setOpen({}); }} className={`px-3 py-1.5 rounded-full border transition-colors ${group === g ? 'bg-purple-600 border-purple-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{t}</button>)}</div>
+      {stepFor && <InternalStepDialog row={stepFor.row} step={stepFor.step} me={me} en={en} onClose={() => setStepFor(null)}
+        onDone={res => { setStepFor(null); setNotice(res.text); notify?.(STEPS[stepFor.step][en ? 1 : 0], res.text, res.kind === 'ok' ? 'success' : 'warning'); onChanged?.(); }} />}
       {notice && <div role="status" data-testid="cqd-notice" className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{notice}</span></div>}
       {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
       {rows.map(r => { const a = decisionActions(r); return <div key={r.id} data-testid="cqd-quote" data-folio={r.folio} className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3">
@@ -140,6 +150,10 @@ export function ClientDecisionCard({ en = false, notify, lockText = '', refresh 
           {a.modify && <button type="button" onClick={() => modify(r)} className={`px-3 py-1.5 text-white rounded-xl shadow-sm uppercase ${r.can_request_change ? 'bg-amber-500 hover:bg-amber-600' : 'bg-amber-300 hover:bg-amber-400'}`}>🔄 {tx('Modificar desde req.', 'Modify from req.')}</button>}
           <button type="button" aria-expanded={!!open[r.id]} onClick={() => setOpen(o => ({ ...o, [r.id]: !o[r.id] }))} className="ml-auto px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 rounded-xl flex items-center gap-1.5"><History className="w-3.5 h-3.5" />{tx('Historial', 'History')}</button>
         </div>
+        {(() => { const st = internalStep(r, me?.public_id, en); return st.stage !== 'none' && <div data-testid="cqd-internal" data-stage={st.stage} className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-purple-50/60 border border-purple-100 text-[11px] text-purple-950">
+          <span className="font-semibold mr-auto">{st.pending}</span>
+          {st.actions.map(step => <button key={step} type="button" onClick={() => setStepFor({ row: r, step })} className={`px-3 py-1.5 rounded-xl text-white font-black uppercase ${step === 'return' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-purple-600 hover:bg-purple-700'}`}>{STEPS[step][en ? 1 : 0]}</button>)}
+        </div>; })()}
         {open[r.id] && <DecisionHistory id={r.id} en={en} />}
       </div>; })}
       {list.status === 'ready' && !rows.length && <div className="p-10 border border-dashed border-slate-200 rounded-2xl text-center text-xs text-slate-500">{group === 'attention' ? tx('Sin cotizaciones por atender para esta selección.', 'No quotes to attend for this selection.') : tx('Sin cotizaciones en esta etapa.', 'No quotes in this stage.')}</div>}

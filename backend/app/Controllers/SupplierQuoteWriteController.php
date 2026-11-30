@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\ClientInput;
+use App\Libraries\CustomerQuoteApprovalRepository;
 use App\Libraries\CustomerQuoteInput;
 use App\Libraries\CustomerQuoteWriteRepository;
 use App\Libraries\QuoteConflict;
@@ -247,6 +248,39 @@ final class SupplierQuoteWriteController extends BaseController
         try {
             $p = CustomerQuoteInput::payload($json, true);
             return $this->reply(200, (new CustomerQuoteWriteRepository())->updateDraft((int) $this->actor['organization_id'], (int) $this->actor['id'], strtolower($id), (int) $m[1], $p, $key));
+        } catch (Throwable $e) {
+            return $this->handle($e, 'INVALID_CUSTOMER_QUOTE');
+        }
+    }
+
+    /**
+     * POST …/customer-quotes/{id}/validate-buyer | review | authorize | return (30 nov 2026). Cuerpo {} (return: {"reason"}),
+     * If-Match = versión. Solo la persona asignada firma con su sesión; el servidor aplica estados, segregación y hash del contenido.
+     */
+    public function customerQuoteStep(string $id, string $action): ResponseInterface
+    {
+        $b = $this->boundary();
+        if ($b instanceof ResponseInterface) {
+            return $b;
+        }
+        [$json, $key] = $b;
+        if (! in_array($action, CustomerQuoteApprovalRepository::ACTIONS, true) || ! CustomerQuoteInput::uuid(strtolower($id))) {
+            return $this->fail(404, 'NOT_FOUND', 'Cotización al cliente no encontrada.');
+        }
+        if (preg_match('/^"([1-9][0-9]{0,8})"$/D', $this->request->getHeaderLine('If-Match'), $m) !== 1) {
+            return $this->fail(428, 'IF_MATCH_REQUIRED', 'Se necesita la versión vigente de la cotización.');
+        }
+        $reason = '';
+        if ($action === 'return') {
+            $reason = is_array($json) && array_keys($json) === ['reason'] && is_string($json['reason']) ? trim(preg_replace('/\s+/u', ' ', $json['reason']) ?? '') : '';
+            if (mb_strlen($reason) < 5 || mb_strlen($reason) > 1000) {
+                return $this->fail(422, 'INVALID_CUSTOMER_QUOTE', 'Escribe el motivo de la devolución (5 a 1000 caracteres).', ['field' => 'reason']);
+            }
+        } elseif ($json !== []) {
+            return $this->fail(422, 'INVALID_CUSTOMER_QUOTE', 'Esta operación no lleva datos.', ['field' => 'body']);
+        }
+        try {
+            return $this->reply(200, (new CustomerQuoteApprovalRepository())->transition((int) $this->actor['organization_id'], $this->actor, strtolower($id), (int) $m[1], $action, $reason, $key));
         } catch (Throwable $e) {
             return $this->handle($e, 'INVALID_CUSTOMER_QUOTE');
         }

@@ -48,7 +48,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
     for (const t of ['Revisiones/modificaciones', 'Solicitud a proveedores (RFQ)', 'Matriz de RFQ', 'Cotizaciones recibidas', 'Comparativo y selección preliminar', 'Cotización al cliente', 'Formato para el cliente', 'Matriz de cotizaciones al cliente', 'Decisión del cliente', 'Adjudicación definitiva', 'Matriz interna de proveedores'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t.replace(/[()]/g, '\\$&')) }).first().isVisible());
-    check('aviso de modo consulta visible (qué sigue bloqueado y qué se registra)', await page.getByText(/Modo consulta MariaDB: seleccionar, adjudicar/).isVisible() && await page.getByText(/Las RFQ \(tarjeta 2\), las cotizaciones recibidas de proveedores \(tarjeta 4\) y la cotización al cliente como borrador interno/).isVisible());
+    check('aviso de modo consulta visible (qué sigue bloqueado y qué se registra)', await page.getByText(/Modo consulta MariaDB: seleccionar, adjudicar/).isVisible() && await page.getByText(/Se registran las RFQ \(tarjeta 2\), las cotizaciones de proveedores \(tarjeta 4\), la cotización al cliente como borrador \(tarjeta 6\) y su control interno/).isVisible());
     const rc = await api('/api/v1/quotes/rfq-contacts');
     await page.getByTestId('rfq-contact').first().waitFor();
     check('una tarjeta por contacto de compras más "Todas las RFQ"', await page.getByTestId('rfq-contact').count() === rc.contacts.length && await page.getByTestId('rfq-contact-all').isVisible());
@@ -383,8 +383,9 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       await page.getByRole('combobox', { name: 'Requisición del cliente' }).selectOption(blocked6.req.id);
       await page.getByTestId('cq-block').waitFor();
       const b6 = flat(await page.getByTestId('cq-block').innerText());
-      check(`al abrirla: aviso de bloqueo (${q6.imported ? 'importada: expediente en consulta, se recaptura la requisición' : 'nueva revisión con «Solicitar modificación»'}) y Guardar deshabilitado`, b6.includes(`ya tiene la cotización ${q6.folio}`)
-        && (q6.imported ? b6.includes('importada del sistema original') && b6.includes('Registro de requisición') : b6.includes('nueva revisión se origina con «Solicitar modificación»'))
+      const inRev6 = ['under_review', 'reviewed'].includes(q6.internal_approval_status);
+      check(`al abrirla: aviso de bloqueo (${q6.imported ? 'importada: expediente en consulta, se recaptura la requisición' : inRev6 ? 'en revisión interna: se devuelve a borrador en la tarjeta 9' : 'nueva revisión con «Solicitar modificación»'}) y Guardar deshabilitado`, b6.includes(`ya tiene la cotización ${q6.folio}`)
+        && (q6.imported ? b6.includes('importada del sistema original') && b6.includes('Registro de requisición') : inRev6 ? b6.includes('la devuelve a borrador desde la tarjeta 9') : b6.includes('nueva revisión se origina con «Solicitar modificación»'))
         && await page.getByRole('button', { name: /Guardar cotización al cliente/ }).isDisabled() && await page.getByTestId('cq-line').count() > 0
         && flat(await page.getByTestId('cq-save-why').innerText()).startsWith('No se guarda: la requisición ya tiene cotización al cliente'), b6);
     }
@@ -549,7 +550,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       const dRow = await rowOn(draft8.folio);
       check('borrador: estatus "Borrador" y aprobación interna pendiente', flat(await dRow.innerText()).includes('Borrador') && flat(await dRow.innerText()).includes('Aprob. interna: Pendiente'));
       await dRow.getByRole('button', { name: /VALIDAR COMPRADOR/ }).click();
-      check('VALIDAR COMPRADOR: escritura bloqueada, no se registró nada', /No se registró nada/.test(await page.getByTestId('cqm-notice').innerText()) && writes.length === 0);
+      check('VALIDAR COMPRADOR en una cotización que no es de SupplyFlow: explica el motivo y no registra nada', /no se creó en SupplyFlow: se conserva como expediente/.test(await page.getByTestId('cqm-notice').innerText()) && writes.length === 0);
       await dRow.getByRole('button', { name: 'ELIMINAR' }).click();
       const dlg = page.getByTestId('cqm-delete'); await dlg.waitFor();
       check('ELIMINAR borrador: "Sí, eliminar" deshabilitado hasta escribir el folio exacto', await dlg.getByRole('button', { name: 'Sí, eliminar' }).isDisabled());

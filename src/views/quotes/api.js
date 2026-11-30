@@ -58,4 +58,8 @@ export const markRfqSent = op => (uuid(op.id) ? write('POST', `/api/v1/quotes/rf
 // Tarjeta 6 · cotización al cliente como BORRADOR INTERNO (alta, edición con If-Match y datos internos para seguir editando).
 export const createCustomerQuote = op => write('POST', '/api/v1/quotes/customer-quotes', op);
 export const updateCustomerQuote = op => (uuid(op.id) ? write('PUT', `/api/v1/quotes/customer-quotes/${encodeURIComponent(op.id)}`, op) : Promise.reject(new Error('Identificador inválido.')));
+/** Control interno (30 nov 2026): validate-buyer | review | authorize | return (con { reason }); If-Match = versión. */
+export const customerQuoteStep = op => (uuid(op.id) && ['validate-buyer', 'review', 'authorize', 'return'].includes(op.step)
+  ? write('POST', `/api/v1/quotes/customer-quotes/${encodeURIComponent(op.id)}/${op.step}`, { data: op.step === 'return' ? { reason: op.reason } : {}, key: op.key, version: op.version })
+  : Promise.reject(new Error('Operación inválida.')));
 export const getCustomerQuoteDraft = (id, s) => (uuid(id) ? getJson(`/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/draft`, s) : Promise.reject(new Error('Identificador inválido.')));

@@ -186,6 +186,10 @@ export function cqExistingBlock(prior, en = false) {
     return m(`La requisición ya tiene la cotización ${q}, importada del sistema original: se conserva como expediente en consulta y no se crea otra. «Solicitar modificación» solo aplica a requisiciones capturadas en SupplyFlow; para continuar este proceso, captura la requisición en «Registro de requisición» y sigue el flujo (validación, RFQ y cotizaciones) hasta esta tarjeta.`,
       `The requisition already has quote ${q}, imported from the original system: it is kept as a read-only record and no other is created. "Request modification" only applies to requisitions captured in SupplyFlow; to continue this process, capture the requisition in "Requisition record" and follow the flow (validation, RFQ and quotes) up to this card.`);
   }
+  if (['under_review', 'reviewed'].includes(prior.internal_approval_status)) {
+    return m(`La requisición ya tiene la cotización ${q} en revisión interna: ya no se edita aquí. Si hay que corregirla, quien la revisa o autoriza la devuelve a borrador desde la tarjeta 9.`,
+      `The requisition already has quote ${q} under internal review: it is no longer edited here. To correct it, the reviewer or approver returns it to draft from card 9.`);
+  }
   return m(`La requisición ya tiene la cotización ${q}. No se crea otra: una nueva revisión se origina con «Solicitar modificación» (tarjetas 1 u 8).`,
     `The requisition already has quote ${q}. No other is created: a new revision starts with "Request modification" (cards 1 or 8).`);
 }

@@ -15,6 +15,7 @@ import { DefinitiveAwardCard } from './DefinitiveAwardCard';
 import { SupplierMatrixCard } from './SupplierMatrixCard';
 import { docModel, quoteDocHtml } from './quoteDocument.mjs';
 import { changeBlockMessage } from '../recovery/changeForm.mjs';
+import { getSession } from '../../apiAuth';
 
 // Cotizaciones y Comparativo · diseño Grupo Gerez (11 tarjetas) conectado a MariaDB.
 // GET /api/v1/quotes/* (Master Admin). La tarjeta 2 registra la RFQ (la 3 marca un borrador como enviada) y la tarjeta 4
@@ -37,7 +38,7 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (t, m, k = 'info') => { if (typeof onNotify === 'function') onNotify(t, m, k); };
-  const LOCK = tx('Modo consulta MariaDB: seleccionar, adjudicar, enviar a revisión, autorizar o emitir la cotización al cliente y registrar su decisión son escrituras comerciales bloqueadas hasta su validación integral. Las RFQ (tarjeta 2), las cotizaciones recibidas de proveedores (tarjeta 4) y la cotización al cliente como borrador interno (tarjeta 6) sí se registran; SupplyFlow no envía correos.', 'MariaDB read mode: selecting, awarding, sending for review, authorizing or issuing client quotes and recording decisions are commercial writes blocked until fully validated. RFQs (card 2), supplier quotes (card 4) and the client quote as an internal draft (card 6) are recorded; SupplyFlow does not send e-mails.');
+  const LOCK = tx('Modo consulta MariaDB: seleccionar, adjudicar, enviar o emitir la cotización al cliente y registrar su decisión son escrituras comerciales bloqueadas hasta su validación integral. Se registran las RFQ (tarjeta 2), las cotizaciones de proveedores (tarjeta 4), la cotización al cliente como borrador (tarjeta 6) y su control interno: validación del comprador, revisión y autorización (tarjetas 8 y 9). SupplyFlow no envía correos.', 'MariaDB read mode: selecting, awarding, sending or issuing client quotes and recording decisions are commercial writes blocked until fully validated. RFQs (card 2), supplier quotes (card 4), client quote drafts (card 6) and their internal control (buyer validation, review and authorization, cards 8 and 9) are recorded. SupplyFlow does not send e-mails.');
   const tabs = [
     [1, '🔄', tx('Revisiones/modificaciones', 'Revisions & Modifications'), tx('Historial de versiones de la cotización al cliente.', 'Client quote version history.')],
     [2, '📑', tx('Solicitud a proveedores (RFQ)', 'Supplier Request (RFQ)'), tx('Documento sin precios enviado a cada proveedor.', 'Document without prices sent to each supplier.')],
@@ -53,6 +54,9 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
   ];
   const [tab, setTab] = useState(3);
   const [rev, setRev] = useState(0);
+  // Quien inició sesión: las tarjetas 8 y 9 solo le ofrecen los pasos de control interno que le tocan (el servidor lo vuelve a comprobar).
+  const [me, setMe] = useState(null);
+  useEffect(() => { getSession().then(u => setMe(u || null)).catch(() => setMe(null)); }, []);
   const [q, setQ] = useState(''); const [input, setInput] = useState('');
   const [page, setPage] = useState(1);
   const [revStatus, setRevStatus] = useState('all');
@@ -169,9 +173,9 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
 
     {tab === 7 && <ClientFormatCard en={en} notify={notify} selectedId={cqId} onSelect={setCqId} refresh={rev} />}
 
-    {tab === 8 && <CustomerQuoteMatrixCard en={en} notify={notify} lockText={LOCK} refresh={rev} onNew={() => go(6)} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
+    {tab === 8 && <CustomerQuoteMatrixCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onNew={() => go(6)} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
 
-    {tab === 9 && <ClientDecisionCard en={en} notify={notify} lockText={LOCK} refresh={rev} onEdit={() => go(6)} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
+    {tab === 9 && <ClientDecisionCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onEdit={() => go(6)} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
 
     {tab === 10 && <DefinitiveAwardCard en={en} notify={notify} refresh={rev} onOpenComparison={reqId => { go(5); if (reqId) setCompReq(reqId); }} onOpenOrders={() => onNavigate?.('purchase_orders')} />}
   </div>;

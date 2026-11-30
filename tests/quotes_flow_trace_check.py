@@ -170,10 +170,10 @@ try:
 
     # ---------- Escrituras que siguen bloqueadas ----------
     P = f"{B}/customer-quotes/{cq['id']}"
-    blocked = [('POST', f'{B}/awards'), ('POST', f'{B}/comparison/select'), ('POST', f'{B}/comparison'), ('POST', f'{P}/send'), ('POST', f'{P}/approve'), ('POST', f'{P}/authorize'),
+    blocked = [('POST', f'{B}/awards'), ('POST', f'{B}/comparison/select'), ('POST', f'{B}/comparison'), ('POST', f'{P}/send'), ('POST', f'{P}/approve'),
                ('POST', f'{P}/decision'), ('POST', f'{P}/issue'), ('DELETE', P), ('DELETE', f"{B}/rfqs/{ra['id']}"), ('DELETE', f"{B}/supplier-quotes/{qa['id']}"), ('PUT', f"{B}/rfqs/{ra['id']}")]
     codes = {f'{m} {p.replace(B, "")}': adm.call(m, p, {})[0] for m, p in blocked}
-    check('bloqueadas (5 seleccionar/adjudicar, 9 decisión, 10 adjudicación, enviar/autorizar/emitir, eliminar): sin ruta (≠ 2xx)', all(not 200 <= c < 300 for c in codes.values()), json.dumps(codes))
+    check('bloqueadas (5 seleccionar/adjudicar, 9 decisión, 10 adjudicación, enviar/emitir, eliminar): sin ruta (≠ 2xx)', all(not 200 <= c < 300 for c in codes.values()), json.dumps(codes))
     print(f"Trazado sintético: {req['folio']} · RFQ {ra['folio']}, {rb['folio']} · COT proveedor {qa['folio']}, {qb['folio']} · COT cliente {cq['folio']}")
 except SystemExit:
     raise

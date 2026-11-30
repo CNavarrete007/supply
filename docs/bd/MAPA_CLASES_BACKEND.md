@@ -41,6 +41,10 @@
 > clases nuevas `CustomerQuoteInput` y `CustomerQuoteWriteRepository`, sobre `QuoteWriteBase`) y la lectura
 > `GET /api/v1/quotes/customer-quotes/{id}/draft` (`QuoteController` → `QuoteReadRepository`). Cuenta `quotewrite` ampliada a
 > 35 + 76 permisos (111). Mapa: **138 rutas, 102 clases PHP, 144 archivos de interfaz, 0 problemas.**
+>
+> **Actualización del 30 nov.** Control interno de la cotización al cliente: `POST …/customer-quotes/{id}/validate-buyer|review|
+> authorize|return` (`SupplierQuoteWriteController::customerQuoteStep`; clase nueva `CustomerQuoteApprovalRepository`, firma en
+> `signature_evidence`). Cuenta `quotewrite` 37 + 81 (118). Mapa: **142 rutas, 103 clases PHP, 146 archivos de interfaz, 0 problemas.**
 
 ## Conclusión
 

@@ -465,7 +465,11 @@ final class QuoteReadRepository
         // Tarjeta 8: eligibility of MODIFICAR DESDE REQ. (R3A) for the current revision; superseded revisions point to the current one.
         $block = "CASE WHEN NOT {$latest} THEN 'superseded' ELSE " . self::changeBlock((string) $actor) . ' END';
         $person = static fn (string $col): string => "(SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id={$col} AND u.organization_id=v.organization_id)";
-        $res = $this->page("e.public_id AS id,v.folio,cq.series_reference AS series,v.version_number,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision,r.client_reference,v.quote_date,v.valid_until,v.currency_code AS currency,v.subtotal_amount,v.tax_amount,v.total_amount,
+        $res = $this->page("e.public_id AS id,e.row_version,(cq.series_reference LIKE 'sf:%' AND e.imported_at IS NULL AND e.legacy_id IS NULL) AS supplyflow,
+            (SELECT u.public_id FROM users u WHERE u.id=v.prepared_by AND u.organization_id=v.organization_id) AS preparer_id,
+            JSON_VALUE(v.people_snapshots,'$.reviewerAssignedId') AS reviewer_assigned_id,JSON_VALUE(v.people_snapshots,'$.reviewerAssigned') AS reviewer_assigned,
+            JSON_VALUE(v.people_snapshots,'$.approverAssignedId') AS approver_assigned_id,JSON_VALUE(v.people_snapshots,'$.approverAssigned') AS approver_assigned,
+            v.folio,cq.series_reference AS series,v.version_number,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision,r.client_reference,v.quote_date,v.valid_until,v.currency_code AS currency,v.subtotal_amount,v.tax_amount,v.total_amount,
             v.document_status,v.internal_approval_status,v.client_decision_status,v.legacy_status,v.legacy_client_decision,v.service_fee_enabled,
             r.folio AS requisition,ce.public_id AS client_id,c.legal_name AS client_name,{$person('v.prepared_by')} AS prepared_by,{$person('v.approved_by')} AS approved_by,
             {$person('v.reviewed_by')} AS reviewed_by,(SELECT p.position_title FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=v.prepared_by AND u.organization_id=v.organization_id) AS prepared_by_position,
@@ -486,6 +490,7 @@ final class QuoteReadRepository
             $i['is_current'] = (bool) $i['is_current']; $i['approval_level'] = $i['approval_level'] !== null && ctype_digit((string) $i['approval_level']) ? (int) $i['approval_level'] : null;
             $i['can_request_change'] = $i['change_block'] === null;
             $i['item_count'] = (int) $i['item_count']; $i['awarded_items'] = (int) $i['awarded_items'];
+            $i['row_version'] = (int) $i['row_version']; $i['supplyflow'] = (bool) $i['supplyflow'];
         }
         unset($i);
         $pendingKeys = "'draft','review','authorized','sent','change_requested'";
@@ -547,7 +552,12 @@ final class QuoteReadRepository
         $versions = $this->rows('SELECT e.public_id AS id,x.folio,x.version_number,x.quote_date,x.total_amount,x.currency_code AS currency,x.client_decision_status,x.document_status FROM customer_quote_versions x JOIN business_entities e ON e.id=x.id AND e.organization_id=x.organization_id WHERE x.organization_id=? AND x.customer_quote_id=? ORDER BY x.version_number', [$org, $cq]);
         // Issuer block ("COTIZA") from the organization record; additive and read-only.
         $issuer = $this->rows('SELECT legal_name,tax_identifier,phone,email,postal_address FROM organizations WHERE id=? LIMIT 1', [$org])[0] ?? null;
-        return ['item' => $v, 'items' => $items, 'decisions' => $decisions, 'versions' => $versions, 'issuer' => $issuer];
+        // Firmas electrónicas internas (validación del comprador, revisión, autorización) con la huella del contenido firmado.
+        $signatures = $this->rows("SELECT s.signature_role AS role,s.signed_at,LOWER(HEX(s.document_sha256)) AS content_sha256,s.integrity_verification_status AS integrity,
+              COALESCE((SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=s.signer_user_id AND u.organization_id=s.organization_id),
+                       JSON_UNQUOTE(JSON_EXTRACT(s.signer_snapshot,'$.name'))) AS signer,JSON_UNQUOTE(JSON_EXTRACT(s.signer_snapshot,'$.position')) AS position
+            FROM signature_evidence s WHERE s.organization_id=? AND s.entity_id=? AND s.signature_role IN ('cq_buyer','cq_reviewer','cq_approver') ORDER BY s.signed_at,s.id", [$org, $vid]);
+        return ['item' => $v, 'items' => $items, 'decisions' => $decisions, 'versions' => $versions, 'issuer' => $issuer, 'signatures' => $signatures];
     }
 
     /** Tarjeta 6: internal data of a SupplyFlow client-quote draft (costs, handling, margin) to keep editing it; null if not a draft. */

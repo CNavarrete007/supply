@@ -55,3 +55,11 @@ cambia.
 
 En el sandbox se agregaron cotizaciones **sintéticas** fuera del repositorio (Autorizada internamente, Enviada,
 Solicitud de modificación y Rechazada) sobre requisiciones sintéticas; nunca sobre datos reales.
+
+## Control interno en la tarjeta 9 (30 nov 2026)
+
+Cada cotización de SupplyFlow en preparación interna muestra **quién sigue** («Pendiente: validación del comprador / revisión de
+… / autorización de …») y, solo a esa persona, los botones **Validar comprador**, **Registrar revisión**, **Autorizar** y
+**Devolver a borrador** (con motivo). Cada firma se confirma en un cuadro con la constancia y la huella SHA-256. El **Historial**
+agrega las firmas internas. «Enviar al cliente» y «Registrar decisión» siguen bloqueados. Ver
+`CONTROL_INTERNO_COTIZACION_CLIENTE.md`.

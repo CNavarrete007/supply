@@ -52,8 +52,13 @@ UNION ALL SELECT '20 · Cot. cliente: folio duplicado en la serie de SupplyFlow'
 UNION ALL SELECT '21 · Cot. cliente: serie ≠ sf:<folio de la Rev. 0>', (SELECT COUNT(*) FROM sf_cq WHERE version_number = 1 AND series_reference <> CONCAT('sf:', folio))
 UNION ALL SELECT '22 · Cot. cliente: la requisición tiene además otra cotización al cliente', (SELECT COUNT(*) FROM sf_cq v WHERE EXISTS (SELECT 1 FROM customer_quotes o
           WHERE o.organization_id = v.organization_id AND o.requisition_id = v.requisition_id AND o.id <> v.customer_quote_id))
-UNION ALL SELECT '23 · Cot. cliente: ya no es borrador interno (estatus/aprobación/decisión/emisión)', (SELECT COUNT(*) FROM sf_cq WHERE document_status <> 'draft'
-          OR internal_approval_status <> 'not_requested' OR client_decision_status <> 'not_recorded' OR legacy_status <> 'Borrador' OR issued_at IS NOT NULL OR locked_at IS NOT NULL)
+UNION ALL SELECT '23 · Cot. cliente: emitida, enviada o con decisión del cliente (siguen bloqueadas)', (SELECT COUNT(*) FROM sf_cq WHERE document_status <> 'draft'
+          OR client_decision_status <> 'not_recorded' OR issued_at IS NOT NULL OR locked_at IS NOT NULL)
+UNION ALL SELECT '23b · Cot. cliente: estatus interno inválido o leyenda que no corresponde', (SELECT COUNT(*) FROM sf_cq WHERE NOT (
+          (internal_approval_status = 'not_requested' AND legacy_status = 'Borrador' AND reviewed_by IS NULL AND approved_by IS NULL)
+          OR (internal_approval_status = 'under_review' AND legacy_status = 'En revisión interna' AND reviewed_by IS NULL AND approved_by IS NULL)
+          OR (internal_approval_status = 'reviewed' AND legacy_status = 'En revisión interna' AND reviewed_by IS NOT NULL AND approved_by IS NULL)
+          OR (internal_approval_status = 'approved' AND legacy_status = 'Autorizada internamente' AND reviewed_by IS NOT NULL AND approved_by IS NOT NULL)))
 UNION ALL SELECT '24 · Cot. cliente: sin partidas', (SELECT COUNT(*) FROM sf_cq v WHERE NOT EXISTS (SELECT 1 FROM customer_quote_items i WHERE i.organization_id = v.organization_id AND i.customer_quote_version_id = v.id))
 UNION ALL SELECT '25 · Cot. cliente: importe de partida ≠ cantidad × precio de venta', (SELECT COUNT(*) FROM sf_cq v JOIN customer_quote_items i ON i.organization_id = v.organization_id
           AND i.customer_quote_version_id = v.id WHERE ABS(i.line_subtotal - ROUND(i.quantity * i.unit_price, 2)) > 0.005)
@@ -70,6 +75,18 @@ UNION ALL SELECT '31 · Cot. cliente: partida de otra requisición', (SELECT COU
 UNION ALL SELECT '32 · Cot. cliente: sin evento cq.draft_saved / bitácora customer_quote.draft_create', (SELECT COUNT(*) FROM sf_cq v WHERE v.version_number = 1 AND (NOT EXISTS (SELECT 1 FROM workflow_events w
           WHERE w.organization_id = v.organization_id AND w.entity_id = v.requisition_id AND w.action_code = 'cq.draft_saved' AND JSON_VALUE(w.payload_json, '$.customer_quote') = v.public_id)
           OR NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.organization_id = v.organization_id AND a.subject_entity_id = v.id AND a.module_code = 'quotes' AND a.action_code = 'customer_quote.draft_create')))
+-- Control interno (30 nov 2026): firmas electrónicas coherentes con cada paso
+UNION ALL SELECT '33 · Control interno: Comprador, Revisó y Autorizó no son tres personas distintas', (SELECT COUNT(*) FROM sf_cq WHERE (reviewed_by IS NOT NULL AND reviewed_by = prepared_by)
+          OR (approved_by IS NOT NULL AND (approved_by = prepared_by OR approved_by = reviewed_by)))
+UNION ALL SELECT '34 · Control interno: en revisión o autorizada sin firma de validación del Comprador', (SELECT COUNT(*) FROM sf_cq v WHERE v.internal_approval_status IN ('under_review', 'reviewed', 'approved')
+          AND NOT EXISTS (SELECT 1 FROM signature_evidence g WHERE g.organization_id = v.organization_id AND g.entity_id = v.id AND g.signature_role = 'cq_buyer' AND g.signer_user_id = v.prepared_by))
+UNION ALL SELECT '35 · Control interno: revisada sin firma de quien revisó', (SELECT COUNT(*) FROM sf_cq v WHERE v.reviewed_by IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM signature_evidence g WHERE g.organization_id = v.organization_id AND g.entity_id = v.id AND g.signature_role = 'cq_reviewer' AND g.signer_user_id = v.reviewed_by))
+UNION ALL SELECT '36 · Control interno: autorizada sin firma de quien autorizó o con huella distinta a la firmada', (SELECT COUNT(*) FROM sf_cq v WHERE v.internal_approval_status = 'approved' AND (v.approved_content_sha256 IS NULL
+          OR NOT EXISTS (SELECT 1 FROM signature_evidence g WHERE g.organization_id = v.organization_id AND g.entity_id = v.id AND g.signature_role = 'cq_approver' AND g.signer_user_id = v.approved_by
+          AND g.document_sha256 = v.approved_content_sha256)))
+UNION ALL SELECT '37 · Control interno: firmas internas sin sesión, sin huella o sin verificar', (SELECT COUNT(*) FROM signature_evidence g WHERE g.signature_role IN ('cq_buyer', 'cq_reviewer', 'cq_approver')
+          AND (g.signer_auth_session_id IS NULL OR g.document_sha256 IS NULL OR g.integrity_verification_status <> 'verified' OR g.signer_user_id IS NULL))
 -- Idempotencia y control de versión
 UNION ALL SELECT '40 · Claves de idempotencia de Cotizaciones sin completar (> 1 h)', (SELECT COUNT(*) FROM idempotency_keys k WHERE k.endpoint_code LIKE '%quote%'
           AND k.state_code NOT IN ('completed', 'succeeded', 'done') AND k.created_at < UTC_TIMESTAMP() - INTERVAL 1 HOUR)

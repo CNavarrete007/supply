@@ -13,9 +13,9 @@ probó en la base **sintética** del sandbox (nunca sobre datos reales).
 | 11 · Matriz interna de proveedores | Ofertas con costos y puntaje (uso interno) | Consulta | OK |
 | 5 · Comparativo | Compara ofertas por partida (moneda mayoritaria) y recomienda | ❌ seleccionar = adjudicar, bloqueado | OK |
 | 6 · Cotización al cliente | Precio de venta desde el costo (adjudicación o mejor oferta) + manipulación + margen, IVA, Service Fee | ✅ solo borrador interno | **Corregido**: mejor oferta con monedas distintas |
-| 7 · Formato para el cliente | Documento/PDF sin costos | Consulta | OK · ver hallazgo pendiente |
-| 8 · Matriz de cotizaciones al cliente | Todas las cotizaciones y revisiones | Consulta (+ R3A) | OK |
-| 9 · Decisión del cliente | Aceptación / rechazo / cambios | ❌ bloqueado | OK |
+| 7 · Formato para el cliente | Documento/PDF sin costos | Consulta | OK · marca BORRADOR desde el 30 nov |
+| 8 · Matriz de cotizaciones al cliente | Todas las cotizaciones y revisiones | VALIDAR COMPRADOR (30 nov) + R3A | OK |
+| 9 · Decisión del cliente | Revisión y autorización interna (30 nov); aceptación / rechazo / cambios del cliente | ✅ control interno · ❌ decisión del cliente | OK |
 | 10 · Adjudicación definitiva | Ganador por partida (origen de la OC) | ❌ bloqueado | OK |
 | 1 · Revisiones / modificaciones | Familias Rev. 0 → Rev. N; «Solicitar modificación» (R3A) | Solo la solicitud R3A | OK |
 
@@ -38,7 +38,7 @@ probó en la base **sintética** del sandbox (nunca sobre datos reales).
 1. **Corregido · mejor oferta con monedas distintas (tarjeta 6).** Elegía la oferta comparando el número sin moneda.
    Ahora compara en MXN con el tipo de cambio de la tarjeta y la recalcula al cambiarlo. El servidor no cambió: acepta la
    oferta registrada que la tarjeta envía y recalcula los importes.
-2. **Pendiente de tu decisión · borradores sin marca en la tarjeta 7.** Un borrador (y las importadas en «Borrador») se ve
+2. **Resuelto el 30 nov · borradores sin marca en la tarjeta 7.** Un borrador (y las importadas en «Borrador») se ve
    y descarga en PDF igual que una cotización final. Recomendado: marca «BORRADOR · NO VÁLIDA PARA EL CLIENTE» mientras no
    esté autorizada (solo presentación).
 3. **Observación · tipo de cambio inicial = 1 (tarjeta 6).** Es el valor del diseño. Si hay costos en USD/EUR y no se

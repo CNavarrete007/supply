@@ -42,7 +42,7 @@ const fmt = n => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, m
     await page.locator('nav button').first().waitFor({ timeout: 20000 });
     const api = async p => (await page.request.get(UI + p)).json();
     const ws = await api('/api/v1/quotes/write-status');
-    check('guardado habilitado (write-status OK, 111 permisos)', ws.code === 'OK' && ws.expected_grants === 111, JSON.stringify(ws));
+    check('guardado habilitado (write-status OK, 118 permisos)', ws.code === 'OK' && ws.expected_grants === 118, JSON.stringify(ws));
     // Fixtures propios por la API (page.request no cuenta como escritura de la interfaz).
     const post = async (p, data) => { const csrf = (await api('/api/v1/auth/csrf')).csrf_token; const r = await page.request.post(UI + p, { headers: { 'X-SF-CSRF': csrf, 'Idempotency-Key': randomUUID() }, data }); return [r.status(), await r.json().catch(() => ({}))]; };
     const must = ([s, o], what) => { if (s !== 200 && s !== 201) throw new Error(`BLOCKED: ${what} (${s} ${JSON.stringify(o)})`); return o; };

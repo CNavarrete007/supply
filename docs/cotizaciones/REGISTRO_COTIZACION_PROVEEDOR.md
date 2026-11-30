@@ -65,7 +65,8 @@
   descarga del PDF está en `QuoteController` y `QuoteReadRepository` (cuenta de lectura).
 - Usa la cuenta **`supplyflow_quotewrite_local`** (overlay `compose.supply-quotewrite.yml`, secreto
   `quotewrite-db-password.txt`):
-  - **35 permisos de tabla y 76 de columna (111)** desde el 26 nov 2026 (antes 29 + 23 = 52).
+  - **37 permisos de tabla y 81 de columna (118)** desde el 30 nov 2026 (antes 35 + 76 = 111; 29 + 23 = 52): el control interno de la
+    cotización al cliente agrega `signature_evidence` (SELECT/INSERT) y 5 columnas de aprobación interna (ver `CONTROL_INTERNO_COTIZACION_CLIENTE.md`).
   - Alta en `rfqs`/`rfq_items`, `supplier_quotes`/`supplier_quote_items` y, para el borrador de la tarjeta 6, en
     `customer_quotes`/`customer_quote_versions`/`customer_quote_items`; lee la validación vigente, el contacto de compras
     (`requisition_reviews`, `users`, `people`, `user_roles`, `roles`) y las políticas de aprobación (`approval_policy_versions`).
@@ -86,7 +87,7 @@ tarjetas 2, 4 y 6 muestran el aviso «El guardado de Cotizaciones no está habil
 > **Si ya habías aprovisionado la cuenta** (con 22 + 21 o con 29 + 23 permisos): haz el paso 1 (respaldo); el paso 2 no
 > cambia nada porque el secreto ya existe; en el paso 3 `verify` responderá `PRIVILEGES_INCOMPLETE` (esperado: la API
 > también avisa `QUOTE_WRITE_GRANTS_INCOMPLETE` y no guarda) y los pasos 4 a 6 agregan **solo** los permisos que faltan
-> (59 si venías de 52). No se tocan datos ni otras cuentas.
+> (7 si venías de 111; 66 si venías de 52). No se tocan datos ni otras cuentas.
 
 **Paso 1 · Variables, overlays y respaldo.**
 
@@ -134,8 +135,8 @@ $compose += @('-f', (Join-Path $root 'compose.supply-quotewrite.yml'))
 & docker.exe @compose --profile quotewrite-tools run --rm quotewrite-db-tools verify
 ```
 
-**Paso 4 · Crear la cuenta y sus permisos.** Ambos deben responder `"result": "PASS"`, `"grants": 35` y
-`"column_grants": 76`.
+**Paso 4 · Crear la cuenta y sus permisos.** Ambos deben responder `"result": "PASS"`, `"grants": 37` y
+`"column_grants": 81`.
 
 ```powershell
 & docker.exe @compose --profile quotewrite-tools run --rm quotewrite-db-tools provision
@@ -150,7 +151,7 @@ $compose += @('-f', (Join-Path $root 'compose.supply-quotewrite.yml'))
 ```
 
 **Paso 6 · Comprobar.** Con tu sesión de Master Admin abre `http://localhost:8080/api/v1/quotes/write-status`. Debe decir
-`"code":"OK"` y `"expected_grants":111`. Recarga Cotizaciones → Solicitud a proveedores, Cotizaciones recibidas y
+`"code":"OK"` y `"expected_grants":118`. Recarga Cotizaciones → Solicitud a proveedores, Cotizaciones recibidas y
 Cotización al cliente: el aviso amarillo desaparece.
 
 Desde ahora el arranque normal (`CLAUDE.md`, `SupplyFlow-Restore-INT03.ps1`) agrega `compose.supply-quotewrite.yml`
@@ -167,7 +168,7 @@ automáticamente si existe su secreto.
 | `tests/supplier_quote_write_http_check.py` | HTTP, **escribe**; registra sus propias RFQ por la API | 41/41 |
 | `tests/frontend/supplier_quote_write_ui_e2e.cjs` | Navegador, **escribe**: alta con fallo de red y reintento, edición con If-Match, PDF reemplazado y descargado | 23/23 |
 | `tests/frontend/quotes_ui_e2e.cjs` | Navegador, solo lectura: los guardados se abortan y no se dan por guardados | 239/239 |
-| `tests/quotewrite_contract_check.py` | Contrato PHP = `provision.py` (35 + 76) y columnas prohibidas del borrador al cliente | 11/11 |
+| `tests/quotewrite_contract_check.py` | Contrato PHP = `provision.py` (37 + 81), firma solo SELECT/INSERT y columnas prohibidas (emitir/enviar/decisión) | 13/13 |
 | `tests/frontend/rfq_model.test.mjs`, `supplier_quote.test.mjs` | Lógica pura | 13/13 y 11/11 |
 
 Las pruebas de escritura **no** deben ejecutarse contra tu base real: registran requisiciones, validaciones, RFQ, cotizaciones

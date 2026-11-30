@@ -117,6 +117,11 @@ $routes->post('api/v1/quotes/rfqs/(:segment)/mark-sent', 'SupplierQuoteWriteCont
 $routes->get('api/v1/quotes/customer-quotes/(:segment)/draft', 'QuoteController::customerQuoteDraft/$1');
 $routes->post('api/v1/quotes/customer-quotes', 'SupplierQuoteWriteController::createCustomerQuote');
 $routes->put('api/v1/quotes/customer-quotes/(:segment)', 'SupplierQuoteWriteController::updateCustomerQuote/$1');
+// Control interno de la cotización al cliente (30 nov 2026): validar comprador → revisar → autorizar; devolver a borrador.
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/validate-buyer', 'SupplierQuoteWriteController::customerQuoteStep/$1/validate_buyer');
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/review', 'SupplierQuoteWriteController::customerQuoteStep/$1/review');
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/authorize', 'SupplierQuoteWriteController::customerQuoteStep/$1/authorize');
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/return', 'SupplierQuoteWriteController::customerQuoteStep/$1/return');
 $routes->get('api/v1/quotes/comparison', 'QuoteController::comparison');
 $routes->get('api/v1/quotes/customer-quotes', 'QuoteController::customerQuotes');
 $routes->get('api/v1/quotes/customer-quotes/(:segment)', 'QuoteController::customerQuote/$1');

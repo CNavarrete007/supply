@@ -183,3 +183,9 @@ test('documento: Revisó/Autorizó asignados aparecen como «Pendiente», sin fi
   const r = signatures({ prepared_by: 'C', reviewed_by: 'R real', reviewer_assigned: 'otro', approved_by: 'A real', internal_approval_status: 'approved' });
   assert.deepEqual(r.map(x => [x.name, x.signed]), [['C', true], ['R real', true], ['A real', true]], 'lo registrado manda sobre lo asignado');
 });
+
+test('tarjeta 6: cotización propia en revisión interna → se corrige devolviéndola a borrador (tarjeta 9)', () => {
+  const b = cqExistingBlock({ editable_draft: false, imported: false, folio: 'COT-2026-0031', revision: 0, legacy_status: 'En revisión interna', internal_approval_status: 'under_review' });
+  assert.match(b, /en revisión interna: ya no se edita aquí/); assert.match(b, /tarjeta 9/);
+  assert.match(cqExistingBlock({ imported: false, folio: 'X', revision: 0, legacy_status: 'Autorizada internamente', internal_approval_status: 'approved' }), /Solicitar modificación/);
+});

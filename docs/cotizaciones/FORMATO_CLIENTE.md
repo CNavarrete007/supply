@@ -42,3 +42,10 @@ NO REGISTRADA").
 | `node --test tests/frontend/quote_document.test.mjs` | 6/6 |
 | `tests/frontend/quotes_ui_e2e.cjs` (incluye descarga real del PDF) | 155/155 |
 | `tests/quotes_http_check.py` | 95/95 |
+
+## Marca de borrador y firmas (30 nov 2026)
+
+Mientras la cotización **no esté autorizada internamente** (borrador o en revisión, incluidas las importadas en esos estatus), el
+formato, VER PDF y el PDF descargado llevan **«BORRADOR · NO VÁLIDA PARA EL CLIENTE»**. Las firmas muestran «Firmado
+electrónicamente» solo cuando están registradas: el Comprador al validar, Revisó al registrar la revisión y Autorizó al
+autorizar; antes aparecen con el nombre asignado y «Pendiente». Ver `CONTROL_INTERNO_COTIZACION_CLIENTE.md`.

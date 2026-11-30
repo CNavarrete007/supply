@@ -11,6 +11,8 @@ const LABELS = {
   active: ['Vigente', 'Current'], closed: ['Cerrada', 'Closed'],
   // Borrador interno de la tarjeta 6: aún sin solicitar aprobación ni registrar decisión del cliente.
   not_recorded: ['Sin registrar', 'Not recorded'], not_requested: ['Sin solicitar', 'Not requested'],
+  // Control interno (30 nov 2026): validado por el comprador → revisada → autorizada.
+  under_review: ['En revisión', 'Under review'], reviewed: ['Revisada', 'Reviewed'],
 };
 export const label = (code, en = false) => (code ? LABELS[code]?.[en ? 1 : 0] ?? String(code) : '—');
 export const tone = code => {

@@ -222,7 +222,7 @@ switch ($Phase) {
     else { Say 'INFO' 'Gestion de acceso NO habilitada: falta secrets\useradmin-db-password.txt (segundo Master Admin y cambio de contrasena; ver docs/usuarios/SEGUNDO_MASTER_ADMIN.md).' }
     if ($MgmtWrite) { Say 'OK' 'Gestion del Contratista: overlay compose.supply-mgmtwrite.yml incluido (las tarjetas avisan si falta aprovisionar la cuenta).' }
     else { Say 'INFO' 'Guardado de Gestion del Contratista NO habilitado: falta secrets\mgmtwrite-db-password.txt (ver docs/gestion-contratista/GUARDADO_VALIDACION_ESTRATEGIA.md).' }
-    if ($QuoteWrite) { Say 'OK' 'Cotizaciones: overlay compose.supply-quotewrite.yml incluido (RFQ, Registro de cotizacion y Cotizacion al cliente avisan si falta aprovisionar la cuenta o sus 111 permisos).' }
+    if ($QuoteWrite) { Say 'OK' 'Cotizaciones: overlay compose.supply-quotewrite.yml incluido (RFQ, Registro de cotizacion y Cotizacion al cliente avisan si falta aprovisionar la cuenta o sus 118 permisos).' }
     else { Say 'INFO' 'Registro de RFQ, cotizaciones de proveedor y borrador al cliente NO habilitado: falta secrets\quotewrite-db-password.txt (ver docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md).' }
     if ($ok) { Say 'PASS' 'SupplyFlow en http://localhost:8080 (inicia sesion con tu usuario de la PC anterior).'; exit 0 }
     exit 1

@@ -69,3 +69,9 @@ Los campos y el resumen anteriores (`decisions`, `clients`, `money`) no cambian;
 
 Para el sandbox se agregaron dos cotizaciones **sintéticas** fuera del repositorio (una en Borrador y otra enviada con
 vigencia vencida) sobre requisiciones sintéticas; nunca sobre datos reales.
+
+## VALIDAR COMPRADOR (30 nov 2026)
+
+En un borrador creado en SupplyFlow, **VALIDAR COMPRADOR** abre la firma del Comprador asignado (pasa a «En revisión interna»).
+A cualquier otra persona, o en una cotización importada, se le explica quién debe hacerlo o por qué no aplica. Revisión y
+autorización se registran en la tarjeta 9. Ver `CONTROL_INTERNO_COTIZACION_CLIENTE.md`.

@@ -37,12 +37,25 @@ export function docTotals(v = {}) {
  */
 export function signatures(v = {}, en = false) {
   const L = (es, e) => (en ? e : es);
-  const approved = String(v.internal_approval_status || '').toLowerCase() === 'approved';
+  const ias = String(v.internal_approval_status || '').toLowerCase();
+  const approved = ias === 'approved' || ias === 'approved_legacy';
+  // El comprador firma al VALIDAR (30 nov 2026): un borrador interno sin validar muestra «Pendiente».
+  const draft = String(v.document_status || '').toLowerCase() === 'draft' && ['not_requested', 'not_recorded', ''].includes(ias);
   return [
-    { role: L('Comprador', 'Buyer'), name: v.prepared_by || '', position: v.prepared_by_position || '', signed: Boolean(v.prepared_by) },
-    { role: L('Revisó', 'Reviewed'), name: v.reviewed_by || v.reviewer_assigned || '', position: (v.reviewed_by ? v.reviewed_by_position : v.reviewer_assigned_position) || '', signed: Boolean(v.reviewed_by) && (approved || Boolean(v.approved_by)) },
+    { role: L('Comprador', 'Buyer'), name: v.prepared_by || '', position: v.prepared_by_position || '', signed: Boolean(v.prepared_by) && !draft },
+    { role: L('Revisó', 'Reviewed'), name: v.reviewed_by || v.reviewer_assigned || '', position: (v.reviewed_by ? v.reviewed_by_position : v.reviewer_assigned_position) || '', signed: Boolean(v.reviewed_by) && (approved || ias === 'reviewed' || Boolean(v.approved_by)) },
     { role: L('Autorizó', 'Authorized'), name: v.approved_by || v.approver_assigned || '', position: (v.approved_by ? v.approved_by_position : v.approver_assigned_position) || '', signed: Boolean(v.approved_by) && approved },
   ];
+}
+
+/**
+ * Cotización que aún NO está autorizada internamente (borrador o en revisión, de SupplyFlow o importada): su formato lleva la
+ * marca «BORRADOR · NO VÁLIDA PARA EL CLIENTE» (decisión del usuario, 30 nov 2026). Las emitidas, enviadas, sustituidas o
+ * autorizadas no la llevan.
+ */
+export function isUnauthorizedDraft(v = {}) {
+  const ds = String(v.document_status || '').toLowerCase(); const ias = String(v.internal_approval_status || '').toLowerCase();
+  return ds === 'draft' && !['approved', 'approved_legacy'].includes(ias);
 }
 
 /** Normalized document from the API detail ({ item, items, issuer }) or the tarjeta 6 preview. */
@@ -58,7 +71,7 @@ export function docModel(d, en = false) {
       delivery: [t(v.delivery_place), t(v.lead_time_text) || DOC_DEFAULTS.delivery[en ? 1 : 0]].filter(Boolean),
       payment: pick(v.payment_terms, 'payment'), warranty: pick(v.warranty_text, 'warranty'), inclusions: pick(v.inclusions_text, 'inclusions'), exclusions: pick(v.exclusions_text, 'exclusions'), notes: pick(v.notes, 'notes'),
     },
-    totals: docTotals(v), signatures: signatures(v, en),
+    totals: docTotals(v), signatures: signatures(v, en), draftMark: isUnauthorizedDraft(v),
   };
 }
 
@@ -81,7 +94,7 @@ export function quoteDocHtml(m, en = false, { preview = false, logoUrl = '/image
 .gq .tot div span:last-child{color:#0f172a;font-weight:900}.gq .tot .g{border:2px solid #0f172a;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:12px;color:#0f172a}.gq .tot .g span:last-child{font-size:14px}
 .gq .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px;margin-top:34px;text-align:center;break-inside:avoid}.gq .sigs .ro{font-weight:900;font-size:9px;text-transform:uppercase;margin-bottom:18px}.gq .sigs .st{font-style:italic;font-size:9px;color:#94a3b8;border-bottom:1px solid #94a3b8;padding-bottom:3px}
 .gq .sigs .st.ok{color:#047857}.gq .sigs .who{font-weight:900;margin-top:5px}.gq .sigs .pos{font-size:8px;color:#64748b;text-transform:uppercase}.gq .foot{border-top:1px solid #e2e8f0;margin-top:24px;padding-top:10px;text-align:center;font-size:8px;color:#94a3b8}
-.gq .wmk{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:44px;font-weight:900;color:rgba(37,99,235,.08);transform:rotate(-18deg);pointer-events:none}.gq .pv{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:5px 9px;margin-bottom:10px;font-size:9px}`;
+.gq .wmk{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:44px;font-weight:900;color:rgba(37,99,235,.08);transform:rotate(-18deg);pointer-events:none}.gq .wmk.dr{color:rgba(220,38,38,.12);font-size:38px}.gq .pv{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:5px 9px;margin-bottom:10px;font-size:9px}`;
   const rows = m.items.map(x => `<tr><td class="b">${e(x.line)}</td><td>${e(x.description)}</td><td>${e(x.brand || '—')}</td><td class="c">${e(x.qty === null ? '—' : x.qty.toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td><td>${e(x.unit || '')}</td><td class="r">${e(docMoney(x.unitPrice, cur))}</td><td class="r b">${e(docMoney(x.subtotal, cur))}</td></tr>`).join('');
   const line = (k, v2, cls = '') => `<div${cls ? ` class="${cls}"` : ''}><span>${e(k)}</span><span>${e(docMoney(v2, cur))}</span></div>`;
   const vat = T.vatRate === null ? '' : ` ${T.vatRate.toFixed(2)}%`;
@@ -90,7 +103,8 @@ export function quoteDocHtml(m, en = false, { preview = false, logoUrl = '/image
     line(L('Subtotal general', 'General subtotal'), T.genSub), line(L('IVA general', 'General VAT'), T.genTax), line(L('Total general', 'Grand total'), T.total, 'g')].join('');
   const c = m.client; const i = m.issuer; const C = m.conditions;
   const cond = (h, v2) => `<div class="cd"><h6>${e(h)}</h6>${(Array.isArray(v2) ? v2 : [v2]).map(x => `<div>${e(x)}</div>`).join('')}</div>`;
-  const body = `<div class="gq">${preview ? `<div class="wmk">${L('VISTA PREVIA · NO REGISTRADA', 'PREVIEW · NOT REGISTERED')}</div><div class="pv">${L('Vista previa no registrada: el folio se asigna al guardar.', 'Unregistered preview: the folio is assigned on save.')}</div>` : ''}
+  const body = `<div class="gq">${preview ? `<div class="wmk">${L('VISTA PREVIA · NO REGISTRADA', 'PREVIEW · NOT REGISTERED')}</div><div class="pv">${L('Vista previa no registrada: el folio se asigna al guardar.', 'Unregistered preview: the folio is assigned on save.')}</div>`
+    : m.draftMark ? `<div class="wmk dr">${L('BORRADOR · NO VÁLIDA PARA EL CLIENTE', 'DRAFT · NOT VALID FOR THE CLIENT')}</div><div class="pv" data-mark="draft">${L('Borrador interno: esta cotización aún no está autorizada internamente y no debe enviarse al cliente.', 'Internal draft: this quote is not internally authorized yet and must not be sent to the client.')}</div>` : ''}
 <div class="top"><div class="brand"><img src="${e(logoUrl)}" alt="Grupo Gerez"><div class="wm"><b>GRUPO GEREZ</b><small>CUSTOMS &amp; LOGISTICS WORLDWIDE</small></div></div>
 <div class="ttl"><h1>${L('COTIZACIÓN', 'QUOTATION')}</h1><p>Commercial Quotation · ${L('Propuesta económica', 'Economic proposal')}</p></div>
 <div class="meta"><div class="f">${e(m.folio || '—')}</div><div>${L('Revisión', 'Revision')}: ${e(m.revision)}</div><div>${L('Fecha', 'Date')}: ${e(m.date || '—')}</div><div>${L('Vigencia', 'Valid until')}: ${e(m.validUntil || '—')}</div><div>${L('Moneda', 'Currency')}: <b>${e(cur)}</b></div></div></div>
