@@ -681,6 +681,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     const q9 = f => page.locator(`[data-testid="cqd-quote"][data-folio="${f}"]`);
     // Los borradores sintéticos recientes (preparación interna) ocupan la página 1: se recorren las páginas hasta encontrar la cotización.
     const q9On = async f => {
+      await page.getByTestId('cqd-quote').first().waitFor({ timeout: 15000 }); await page.waitForTimeout(250); // la lista (y su paginador) ya cargó
       if (await q9(f).count()) return q9(f);
       const prev = page.getByRole('button', { name: 'Página anterior' }); const next = page.getByRole('button', { name: 'Página siguiente' });
       for (let i = 0; i < 20 && await prev.count() && await prev.isEnabled(); i++) { await prev.click(); await page.waitForTimeout(250); }
