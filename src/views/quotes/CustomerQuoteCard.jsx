@@ -46,7 +46,11 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   const comp = useLoad(s => getComparison(form.requisition, s), [form.requisition, refresh, rev], !!form.requisition);
   const S = setup.data || {};
   // EDITAR desde las tarjetas 8/9: se toma el comprador y la requisición del borrador; el borrador se abre solo (modo edición).
+  // toOpen conserva la solicitud para «Reintentar» si la conexión se corta (el módulo limpia openReq al terminar).
+  const [toOpen, setToOpen] = useState(null);
+  useEffect(() => { if (openReq?.requisition_id) setToOpen(openReq); }, [openReq?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    const openReq = toOpen;
     if (!openReq?.requisition_id) return undefined;
     const c = new AbortController();
     // Sin validación del contratista (algunos expedientes importados) la requisición no está en la lista por comprador: se abre directo.
@@ -56,10 +60,13 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
       setExtraReq(it); setRevBase(b || null); setLines([]); setTouched({}); setSrvErr({}); setSaveTry(false); pending.current = null;
       setForm(f => ({ ...f, buyer: it.buyer_key, buyer_free: Boolean(it.noValidation), requisition: it.id, delivery_place: '' }));
       setMsg({ kind: 'info', text: tx(`Abriendo ${openReq.folio || 'la cotización'} para editarla…`, `Opening ${openReq.folio || 'the quote'} to edit it…`) });
-    }).catch(e => { if (!c.signal.aborted) setMsg({ kind: 'error', text: tx(`No se pudo abrir ${openReq.folio || 'la cotización'}: ${e.message}`, `Could not open ${openReq.folio || 'the quote'}: ${e.message}`) }); })
-      .finally(() => { if (!c.signal.aborted) onOpened?.(); });
+    }).catch(e => {
+      if (c.signal.aborted) return;
+      const retry = e?.network || e?.status >= 500 ? openReq : null;
+      setMsg({ kind: 'error', retry, text: tx(`No se pudo abrir ${openReq.folio || 'la cotización'}: ${e.message}`, `Could not open ${openReq.folio || 'the quote'}: ${e.network ? 'the server did not respond (connection interrupted). Nothing was changed.' : e.message}`) });
+    }).finally(() => { if (!c.signal.aborted) onOpened?.(); });
     return () => c.abort();
-  }, [openReq?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [toOpen?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const R = comp.data?.requisition || null;
   const prior = comp.data?.requisition?.id === form.requisition ? comp.data?.customer_quote || null : null;
   // Borrador interno ya registrado en SupplyFlow para esta requisición: se abre para editarlo (If-Match = su versión).
@@ -290,7 +297,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
           : <>{R.folio} · {R.client_name} · {tx(`${lines.length} partida(s): ${srcCount('award')} con adjudicación, ${srcCount('offer')} con mejor oferta, ${srcCount('none')} sin costo${srcCount('previous') ? `, ${srcCount('previous')} con el costo de la revisión anterior` : ''}.`, `${lines.length} item(s): ${srcCount('award')} awarded, ${srcCount('offer')} best offer, ${srcCount('none')} without cost.`)}{v.ok && !block ? ` ${tx(`Lista para guardarse como borrador interno: total ${money(totals.total, cur, en)}.`, `Ready to be saved as an internal draft: total ${money(totals.total, cur, en)}.`)}` : ''}</>}</span>
     </div>
     {msg && <div role="status" data-testid="cq-result" data-kind={msg.kind} className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : msg.kind === 'info' ? 'bg-slate-50 border-slate-200 text-slate-700' : msg.kind === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-rose-50 border-rose-300 text-rose-900'}`}>
-      {msg.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : msg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0" />}<span>{msg.text}{msg.kind === 'ok' && msg.folio && <> <button type="button" data-testid="cq-see-matrix" onClick={() => onMatrix?.(msg.folio)} className="font-bold underline">{tx('Ver en la tarjeta 8 →', 'See it in card 8 →')}</button></>}</span>
+      {msg.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : msg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0" />}<span>{msg.text}{msg.kind === 'ok' && msg.folio && <> <button type="button" data-testid="cq-see-matrix" onClick={() => onMatrix?.(msg.folio)} className="font-bold underline">{tx('Ver en la tarjeta 8 →', 'See it in card 8 →')}</button></>}{msg.retry && <> <button type="button" data-testid="cq-open-retry" onClick={() => { const r = msg.retry; setMsg(null); setToOpen({ ...r, nonce: Date.now() }); }} className="font-bold underline">{tx('Reintentar', 'Retry')}</button></>}</span>
     </div>}
 
     <div className="flex flex-wrap items-center gap-3 text-sm font-medium" data-testid="cq-actions">

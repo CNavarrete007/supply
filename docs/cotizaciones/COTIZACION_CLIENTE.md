@@ -94,7 +94,10 @@ Autorizado por el usuario («Nueva revisión editable»): **EDITAR** (tarjeta 8)
   «Comprador responsable» no es obligatorio en ese caso.
 - Servidor: `POST /api/v1/quotes/customer-quotes` acepta `revision_of` (solo en el alta) y la fuente de costo `previous`;
   lectura interna `GET /api/v1/quotes/customer-quotes/{id}/internal` (cualquier versión, solo lectura). Sin permisos SQL nuevos.
-- Pruebas: `tests/customer_quote_revision_http_check.py` 21/21; `customer_quote_approval_ui_e2e.cjs` 25/25 (EDITAR sobre una
+- **Si se corta la conexión al abrir** (el navegador decía «Failed to fetch»: la API no respondió, p. ej. mientras se reiniciaba):
+  la tarjeta muestra «No se pudo abrir FOLIO: El servidor no respondió… No se modificó nada.» con el botón **Reintentar**, que
+  vuelve a abrir la misma cotización sin regresar a la tarjeta 8. Lo mismo para cualquier consulta de Cotizaciones.
+- Pruebas: `tests/customer_quote_revision_http_check.py` 21/21; `customer_quote_approval_ui_e2e.cjs` 26/26 (EDITAR sobre una
   autorizada → Rev. 1 → guardar); `quotes_ui_e2e.cjs` 240/240 (EDITAR sobre una enviada sin validación → nueva revisión);
   integridad SQL 42 verificaciones, 0 anomalías (3 nuevas de revisiones).
 

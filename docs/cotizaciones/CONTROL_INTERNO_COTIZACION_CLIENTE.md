@@ -78,7 +78,7 @@ enviar la cotización ni registrar la decisión del cliente.
 | Prueba | Resultado |
 |---|---|
 | `tests/customer_quote_approval_http_check.py` (tres sesiones distintas; escribe) | 35/35 |
-| `tests/frontend/customer_quote_approval_ui_e2e.cjs` (tres navegadores: tarjetas 7, 8 y 9; escribe) | 20/20 |
+| `tests/frontend/customer_quote_approval_ui_e2e.cjs` (tres navegadores: tarjetas 7, 8 y 9; escribe; EDITAR → nueva revisión con conexión cortada y Reintentar) | 26/26 |
 | `tests/frontend/cq_approval.test.mjs` (lógica, marca y firmas) | 5/5 |
 | `tests/sql/quotes_integrity_check.sql` (incluye 5 verificaciones de firmas) | 39 verificaciones, 0 anomalías |
 | `tests/quotewrite_contract_check.py` | 13/13 |

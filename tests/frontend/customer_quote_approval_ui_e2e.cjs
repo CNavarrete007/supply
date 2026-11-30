@@ -143,7 +143,13 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     await B.page.getByTestId('cqm-client-card').first().waitFor(); await B.page.getByRole('button', { name: /Abrir todas/ }).click();
     await B.page.getByRole('searchbox', { name: 'Buscar cotización al cliente' }).fill(cq.folio);
     const row8b = B.page.locator(`[data-testid="cqm-row"][data-folio="${cq.folio}"]`); await row8b.waitFor({ timeout: 15000 });
+    // Conexión cortada al abrir (como «Failed to fetch»): mensaje claro, nada cambia y «Reintentar» abre la revisión.
+    await B.page.route('**/api/v1/quotes/customer-quotes/*/internal', r => r.abort('connectionreset'), { times: 1 });
     await row8b.getByRole('button', { name: /EDITAR/ }).click();
+    await B.page.getByTestId('cq-open-retry').waitFor({ timeout: 20000 });
+    const nf = flat(await B.page.getByTestId('cq-result').innerText());
+    check('conexión cortada al abrir EDITAR: «El servidor no respondió…», sin «Failed to fetch», con Reintentar', nf.includes(`No se pudo abrir ${cq.folio}: El servidor no respondió`) && nf.includes('No se modificó nada') && !nf.includes('Failed to fetch') && !(await B.page.getByTestId('cq-revision-banner').count()), nf);
+    await B.page.getByTestId('cq-open-retry').click();
     await B.page.getByTestId('cq-revision-banner').waitFor({ timeout: 20000 });
     await B.page.getByTestId('cq-line').first().waitFor();
     const rb = flat(await B.page.getByTestId('cq-revision-banner').innerText());
