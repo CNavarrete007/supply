@@ -182,7 +182,9 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const fns = ((await (await page.request.get(UI + '/api/v1/users/functions')).json()).items || []);
     const buyersN = fns.filter(f => (f.po_buyer || 0) + (f.review_buyer || 0) + (f.rfq_contact || 0) > 0).length;
     check('resumen: 6 indicadores del diseño con conteos reales', JSON.stringify(kpis) === JSON.stringify([`${users.length} Personas Usuarios y perfiles operativos`, `${withAccess} Con acceso Pueden iniciar sesión`, `${buyersN} Compradores Listas de compras y RFQ`, '1 Preparó / Revisó Órdenes y cotizaciones', '1 Autorizadores Aprobación de documentos', `${inactive} Inactivos / bloqueados No aparecen en listas activas`]), kpis.join(' | '));
-    check('recomendación de administradores con el conteo real', await page.getByText(/Hay 2 cuenta\(s\) Master Admin activa\(s\)/).isVisible() && (await page.getByTestId('rec-admin').getAttribute('data-level')) === 'ok');
+    // Conteo real de Master Admin activos con acceso (el sandbox puede tener más de 2: p. ej. el tercer firmante del control interno).
+    const adminsN = users.filter(u => (u.role_codes || []).includes('master_admin') && u.access_enabled && u.credential_state === 'local_validated' && u.status === 'active').length;
+    check('recomendación de administradores con el conteo real', await page.getByText(new RegExp(`Hay ${adminsN} cuenta\\(s\\) Master Admin activa\\(s\\)`)).isVisible() && (await page.getByTestId('rec-admin').getAttribute('data-level')) === (adminsN >= 2 ? 'ok' : 'warn'), `${adminsN}`);
     check('recomendación de contraseñas con credenciales pendientes y cuentas sin uso', /credencial pendiente de activación · \d+ cuenta\(s\) con acceso no han iniciado sesión en 90 días/.test(await page.getByTestId('rec-passwords').innerText()));
     await shot(page, 'usuarios_4_resumen');
     await page.getByRole('button', { name: /^Compradores: / }).click();

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, AlertCircle, Search, Lock, ChevronLeft, ChevronRight, X, AlertTriangle } from 'lucide-react';
 import { listCustomerQuotes } from './api';
 import { money } from './model.mjs';
-import { CQM_STATUSES, statusText, statusTone, clientCards, approvalBadge, decisionText, canValidateBuyer, deleteBlock, folioConfirmed, changeTarget, matrixCaption } from './cqMatrix.mjs';
+import { CQM_STATUSES, statusText, statusTone, clientCards, approvalBadge, decisionText, canValidateBuyer, deleteBlock, folioConfirmed, changeTarget, matrixCaption, editTarget } from './cqMatrix.mjs';
 import { internalStep } from './cqApproval.mjs';
 import { InternalStepDialog } from './InternalStepDialog.jsx';
 
@@ -24,7 +24,7 @@ const DASH = '—';
 const ymd = v => (v ? String(v).slice(0, 10) : DASH);
 const PAGE = 25;
 
-export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', refresh = 0, onNew, onOpenPdf, onRequestChange, onBlocked , me = null, onChanged}) {
+export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', refresh = 0, onNew, onEdit, focus = '', onFocused, onOpenPdf, onRequestChange, onBlocked, me = null, onChanged }) {
   const tx = (es, e) => (en ? e : es);
   const [input, setInput] = useState(''); const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -52,6 +52,10 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
     setNotice({ folio: v.folio, msg }); notify?.(tx('Validar comprador', 'Validate buyer'), msg, 'warning');
   };
   const modify = v => { const t = changeTarget(v); (t.can_request_change ? onRequestChange : onBlocked)?.(t); };
+  // EDITAR: el borrador de SupplyFlow vigente se abre en la tarjeta 6 ya cargado; en otro caso se explica por qué y qué hacer.
+  const edit = v => { const t = editTarget(v, en); if (t.ok) { onEdit?.(v); return; } setNotice({ folio: v.folio, msg: t.reason }); notify?.(tx('Editar', 'Edit'), t.reason, 'warning'); };
+  // «Ver en la tarjeta 8» (desde la tarjeta 6): abre «Todas» buscando el folio guardado.
+  useEffect(() => { if (focus) { setInput(focus); setClient('all'); setPage(1); onFocused?.(); } }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   const askDelete = v => { setDel(v); setTyped(''); setDelErr(''); };
   const confirmDelete = () => {
     if (!del || !folioConfirmed(del, typed)) return;
@@ -141,6 +145,7 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
               <td className="p-3.5 align-middle">{dc.pending ? <span className="text-slate-500 font-medium">{dc.text}</span> : <><div className="font-semibold text-slate-800 whitespace-nowrap">{dc.text}</div>{dc.at && <div className="text-[10px] text-slate-400 whitespace-nowrap">{dc.at}</div>}</>}</td>
               <td className="p-3.5 align-middle text-[10px] font-bold"><button type="button" onClick={() => onOpenPdf?.(v.id)} className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors cursor-pointer whitespace-nowrap">{tx('VER PDF', 'VIEW PDF')}</button></td>
               <td className="p-3.5 pr-4 align-middle text-[10px] font-black"><div className="flex items-center justify-end gap-1.5 flex-wrap min-w-[430px]">
+                <button type="button" onClick={() => edit(v)} title={editTarget(v, en).ok ? tx('Abrir en la tarjeta 6 para editar el borrador', 'Open in card 6 to edit the draft') : editTarget(v, en).reason} className={`inline-flex items-center gap-1 px-2.5 py-1 text-white rounded-full uppercase tracking-tight shadow-2xs transition-colors cursor-pointer whitespace-nowrap ${editTarget(v, en).ok ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-indigo-300 hover:bg-indigo-400'}`}><span aria-hidden="true">✏️</span>{tx('EDITAR', 'EDIT')}</button>
                 <button type="button" onClick={() => modify(v)} title={v.can_request_change ? undefined : tx('Ver por qué no se puede modificar', 'See why it cannot be modified')} className={`inline-flex items-center gap-1 px-2.5 py-1 text-white rounded-full uppercase tracking-tight shadow-2xs transition-colors cursor-pointer whitespace-nowrap ${v.can_request_change ? 'bg-amber-500 hover:bg-amber-600' : 'bg-amber-300 hover:bg-amber-400'}`}><span>🔄</span>{tx('MODIFICAR DESDE REQ.', 'MODIFY FROM REQ.')}</button>
                 {canValidateBuyer(v) && <button type="button" onClick={() => validate(v)} className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap"><Lock className="w-3 h-3" />{tx('VALIDAR COMPRADOR', 'VALIDATE BUYER')}</button>}
                 <button type="button" onClick={() => askDelete(v)} className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-full uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap">{tx('ELIMINAR', 'DELETE')}</button>

@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, AlertCircle, Lock, ChevronLeft, ChevronRight, Mail, X, History } from 'lucide-react';
 import { listCustomerQuotes, getCustomerQuote } from './api';
 import { money, label } from './model.mjs';
-import { statusText, changeTarget } from './cqMatrix.mjs';
-import { decisionKpis, decisionCards, quoteReference, decisionActions, editBlock, DECISIONS, CHANNELS, emptyDecision, validateDecision, decisionEffect } from './cqDecision.mjs';
+import { statusText, changeTarget, editTarget } from './cqMatrix.mjs';
+import { decisionKpis, decisionCards, quoteReference, decisionActions, DECISIONS, CHANNELS, emptyDecision, validateDecision, decisionEffect } from './cqDecision.mjs';
 import { internalStep, STEPS } from './cqApproval.mjs';
 import { InternalStepDialog } from './InternalStepDialog.jsx';
 
@@ -69,10 +69,11 @@ export function ClientDecisionCard({ en = false, notify, lockText = '', refresh 
   const pick = id => { setClient(id); setGroup('attention'); setPage(1); setNotice(null); setOpen({}); };
   const say = (title, msg, kind = 'warning') => { setNotice(msg); notify?.(title, msg, kind); };
 
+  // «Editar»: el borrador de SupplyFlow vigente se abre en la tarjeta 6 ya cargado (misma regla que EDITAR de la tarjeta 8).
   const edit = r => {
-    const b = editBlock(r, en);
-    if (b) { say(tx('Editar', 'Edit'), b); return; }
-    notify?.(tx('Editar cotización', 'Edit quote'), tx(`Se abrió la tarjeta 6: si ${r.folio} es un borrador de SupplyFlow se edita y guarda ahí (elige su requisición); en revisión o autorizada ya no se edita.`, `Card 6 was opened. Saving changes to ${r.folio} is a blocked commercial write: you can prepare and validate the proposal, but it is not recorded.`), 'info');
+    const t = editTarget(r, en);
+    if (!t.ok) { say(tx('Editar', 'Edit'), t.reason); return; }
+    notify?.(tx('Editar cotización', 'Edit quote'), tx(`Se abrió ${r.folio} en la tarjeta 6 para editar el borrador.`, `${r.folio} was opened in card 6 to edit the draft.`), 'info');
     onEdit?.(r);
   };
   const send = r => say(tx('Enviar al cliente', 'Send to client'), tx(`${r.folio}: enviar la cotización al cliente (correo con el PDF y cambio a "Enviada al cliente") es una escritura comercial bloqueada hasta su autorización. No se envió nada.`, `${r.folio}: sending the quote to the client (email with the PDF and change to "Sent to client") is a commercial write blocked until authorized. Nothing was sent.`));

@@ -73,6 +73,14 @@ A petición del usuario, el formulario tiene tres responsables obligatorios, mos
 - La lista sale de `GET /api/v1/quotes/customer-quote-setup` (`people`: id, nombre y puesto). La cuenta `quotewrite` no
   necesitó permisos nuevos (ya leía `users`/`people` y escribe `people_snapshots`).
 
+## Abrir desde las tarjetas 8 y 9 y volver a la matriz (30 nov 2026)
+
+- **EDITAR** (tarjeta 8) y **Editar** (tarjeta 9) abren esta tarjeta con el comprador y la requisición del borrador: el
+  borrador se carga solo en modo edición (aunque la requisición no esté en la primera página del selector). Si la cotización
+  no es un borrador editable, las tarjetas 8/9 explican por qué y qué hacer (ver `MATRIZ_COTIZACIONES_CLIENTE.md`).
+- Al guardar, el mensaje ofrece **«Ver en la tarjeta 8 →»**; en modo edición, **Ver matriz** también abre la matriz con el
+  folio ya buscado.
+
 ## Selector de requisiciones: qué se puede guardar (27 nov 2026)
 
 Antes de elegir, cada requisición del selector indica qué pasará al guardar:
@@ -153,6 +161,6 @@ tipo de cambio sintético en `CQ-QA-0001-R1` para ejercitar el nivel de aprobaci
 | `node --test tests/frontend/customer_quote_builder.test.mjs` | 16/16 |
 | `tests/frontend/quotes_ui_e2e.cjs` (aborta toda escritura; el POST del borrador se corta y no se da por guardado) | 239/239 |
 | `tests/customer_quote_write_http_check.py` (escribe en la base sintética) | 45/45 |
-| `tests/frontend/customer_quote_write_ui_e2e.cjs` (escribe en la base sintética) | 29/29 |
+| `tests/frontend/customer_quote_write_ui_e2e.cjs` (escribe en la base sintética) | 33/33 |
 | `tests/quotewrite_contract_check.py` | 11/11 |
 | `tests/quotes_http_check.py` | 91/91 |

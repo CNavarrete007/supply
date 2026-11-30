@@ -189,3 +189,16 @@ test('tarjeta 6: cotización propia en revisión interna → se corrige devolvi�
   assert.match(b, /en revisión interna: ya no se edita aquí/); assert.match(b, /tarjeta 9/);
   assert.match(cqExistingBlock({ imported: false, folio: 'X', revision: 0, legacy_status: 'Autorizada internamente', internal_approval_status: 'approved' }), /Solicitar modificación/);
 });
+
+test('EDITAR (tarjetas 8 y 9): solo el borrador vigente de SupplyFlow se abre en la tarjeta 6; si no, el motivo', async () => {
+  const { editTarget } = await import('../../src/views/quotes/cqMatrix.mjs');
+  const d = { folio: 'COT-2026-0009', requisition_id: 'r1', supplyflow: true, is_current: true, status_key: 'draft', document_status: 'draft', internal_approval_status: 'not_requested', client_decision_status: 'not_recorded' };
+  assert.deepEqual(editTarget(d), { ok: true, requisition_id: 'r1', folio: 'COT-2026-0009' });
+  assert.match(editTarget({ ...d, supplyflow: false }).reason, /importó del sistema original.*Registro de requisición/);
+  assert.match(editTarget({ ...d, internal_approval_status: 'under_review', status_key: 'review' }).reason, /revisión interna.*devuelven a borrador.*tarjeta 9/);
+  assert.match(editTarget({ ...d, internal_approval_status: 'reviewed', status_key: 'review' }).reason, /revisión interna/);
+  assert.match(editTarget({ ...d, internal_approval_status: 'approved', status_key: 'authorized' }).reason, /autorizada internamente.*MODIFICAR DESDE REQ/);
+  assert.match(editTarget({ ...d, is_current: false }).reason, /sustituida/);
+  assert.match(editTarget({ ...d, document_status: 'sent', client_decision_status: 'pending', status_key: 'sent' }).reason, /enviada o decidida/);
+  assert.equal(editTarget({ ...d }, true).ok, true);
+});

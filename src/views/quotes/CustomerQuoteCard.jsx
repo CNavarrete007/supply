@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, AlertCircle, Lock, CheckCircle2, RotateCw, Printer, X } from 'lucide-react';
-import { getRfqSetup, listRfqRequisitions, getComparison, getCustomerQuoteSetup, createCustomerQuote, updateCustomerQuote, getCustomerQuoteDraft } from './api';
+import { getRfqSetup, listRfqRequisitions, getRfqRequisition, getComparison, getCustomerQuoteSetup, createCustomerQuote, updateCustomerQuote, getCustomerQuoteDraft } from './api';
 import { QuoteWriteStatus } from './QuoteWriteStatus.jsx';
 import { money } from './model.mjs';
 import { docModel, quoteDocHtml } from './quoteDocument.mjs';
@@ -28,7 +28,7 @@ function useLoad(fn, deps, enabled = true) {
 }
 const fmt = (v, en) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '0.00' : Number(v).toLocaleString(en ? 'en-US' : 'es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
-export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0 }) {
+export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, openReq = null, onOpened }) {
   const tx = (es, e) => (en ? e : es);
   const [form, setForm] = useState(() => emptyCq(localToday()));
   const [lines, setLines] = useState([]);
@@ -37,12 +37,26 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0 })
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false); const [msg, setMsg] = useState(null); const [srvErr, setSrvErr] = useState({}); const [rev, setRev] = useState(0);
   const pending = useRef(null); // { sig, key }: retrying the SAME save reuses its Idempotency-Key
+  const [extraReq, setExtraReq] = useState(null); // requisición abierta desde EDITAR (tarjetas 8/9) aunque no esté en la página del selector
   const cardRef = useRef(null);
   const setup = useLoad(s => getRfqSetup(s), [refresh]);
   const cqSetup = useLoad(s => getCustomerQuoteSetup(s), [refresh]);
   const reqs = useLoad(s => listRfqRequisitions({ buyer: form.buyer, rfq: 'quoted' }, s), [form.buyer, refresh, rev], !!form.buyer);
   const comp = useLoad(s => getComparison(form.requisition, s), [form.requisition, refresh, rev], !!form.requisition);
   const S = setup.data || {};
+  // EDITAR desde las tarjetas 8/9: se toma el comprador y la requisición del borrador; el borrador se abre solo (modo edición).
+  useEffect(() => {
+    if (!openReq?.requisition_id) return undefined;
+    const c = new AbortController();
+    getRfqRequisition(openReq.requisition_id, c.signal).then(d => {
+      const it = d?.item; if (!it) return;
+      setExtraReq(it); setLines([]); setTouched({}); setSrvErr({}); setSaveTry(false); pending.current = null;
+      setForm(f => ({ ...f, buyer: it.buyer_key, requisition: it.id, delivery_place: '' }));
+      setMsg({ kind: 'info', text: tx(`Abriendo ${openReq.folio || 'la cotización'} para editarla…`, `Opening ${openReq.folio || 'the quote'} to edit it…`) });
+    }).catch(e => { if (!c.signal.aborted) setMsg({ kind: 'error', text: tx(`No se pudo abrir ${openReq.folio || 'la cotización'}: ${e.message}`, `Could not open ${openReq.folio || 'the quote'}: ${e.message}`) }); })
+      .finally(() => { if (!c.signal.aborted) onOpened?.(); });
+    return () => c.abort();
+  }, [openReq?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const R = comp.data?.requisition || null;
   const prior = comp.data?.requisition?.id === form.requisition ? comp.data?.customer_quote || null : null;
   // Borrador interno ya registrado en SupplyFlow para esta requisición: se abre para editarlo (If-Match = su versión).
@@ -63,7 +77,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0 })
     const df = cqFromDraft(draft.data, [], form).form; // los tipos de cambio con que se guardó el borrador eligen la mejor oferta
     setForm(f => cqFromDraft(draft.data, [], f).form); setLines(cqFromDraft(draft.data, linesFromComparison(comp.data.lines, df)).lines); setTouched({}); setSrvErr({});
   };
-  useEffect(() => { applyDraft(); }, [base?.id, base?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { applyDraft(); if (base) setMsg(m => (m?.kind === 'info' && /Abriendo|Opening/.test(m.text) ? null : m)); }, [base?.id, base?.version]); // eslint-disable-line react-hooks/exhaustive-deps
   // Al cambiar el tipo de cambio se recalcula qué oferta es la mejor (en MXN) sin tocar lo capturado (margen, manipulación, marca).
   useEffect(() => {
     if (!comp.data || !R) return;
@@ -108,7 +122,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0 })
     if (r.ok) {
       pending.current = null;
       const text = cqSavedText(r.data, en);
-      setMsg({ kind: 'ok', text }); setSaveTry(false); notify?.(base ? tx('Borrador actualizado', 'Draft updated') : tx('Borrador guardado', 'Draft saved'), text, 'success');
+      setMsg({ kind: 'ok', text, folio: r.data?.folio }); setSaveTry(false); notify?.(base ? tx('Borrador actualizado', 'Draft updated') : tx('Borrador guardado', 'Draft saved'), text, 'success');
       setRev(x => x + 1); // reload: the requisition now has its draft (edit mode)
       return;
     }
@@ -161,7 +175,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0 })
     <div className="p-5 border border-slate-200 rounded-2xl space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {lbl(tx('Comprador responsable', 'Responsible buyer'), true, 'buyer', <select aria-label={tx('Comprador responsable', 'Responsible buyer')} value={form.buyer} onChange={e => pickBuyer(e.target.value)} className={ctl('buyer', 'border-blue-500 ring-1 ring-blue-200')}><option value="">{tx('Seleccionar comprador...', 'Select buyer...')}</option>{(S.buyers || []).map(b => <option key={b.key} value={b.key}>{b.key === 'unassigned' ? tx('Sin comprador asignado', 'No buyer assigned') : b.name}</option>)}</select>, tx('Selecciona al comprador responsable de la requisición.', 'Select the buyer responsible for the requisition.'))}
-        {lbl(tx('Requisición del cliente', 'Client requisition'), true, 'requisition', <select aria-label={tx('Requisición del cliente', 'Client requisition')} value={form.requisition} disabled={!form.buyer} onChange={e => pickRequisition(e.target.value)} className={ctl('requisition')}><option value="">{form.buyer ? tx('Seleccionar requisición...', 'Select requisition...') : tx('Seleccionar primero un comprador...', 'Select a buyer first...')}</option>{(reqs.data?.items || []).map(r => { const o = cqReqOption(r, en); return <option key={r.id} value={r.id} data-kind={o.kind}>{o.label}</option>; })}</select>, form.buyer ? (reqs.data ? cqReqSummary(reqs.data.items, reqs.data.total, en) : tx('Consultando requisiciones…', 'Loading requisitions…')) : tx('Solo se muestran requisiciones del comprador seleccionado.', "Only the selected buyer's requisitions are shown."))}
+        {lbl(tx('Requisición del cliente', 'Client requisition'), true, 'requisition', <select aria-label={tx('Requisición del cliente', 'Client requisition')} value={form.requisition} disabled={!form.buyer} onChange={e => pickRequisition(e.target.value)} className={ctl('requisition')}><option value="">{form.buyer ? tx('Seleccionar requisición...', 'Select requisition...') : tx('Seleccionar primero un comprador...', 'Select a buyer first...')}</option>{[...(extraReq && extraReq.buyer_key === form.buyer && !(reqs.data?.items || []).some(r => r.id === extraReq.id) ? [extraReq] : []), ...(reqs.data?.items || [])].map(r => { const o = cqReqOption(r, en); return <option key={r.id} value={r.id} data-kind={o.kind}>{o.label}</option>; })}</select>, form.buyer ? (reqs.data ? cqReqSummary(reqs.data.items, reqs.data.total, en) : tx('Consultando requisiciones…', 'Loading requisitions…')) : tx('Solo se muestran requisiciones del comprador seleccionado.', "Only the selected buyer's requisitions are shown."))}
         {lbl(tx('Folio de cotización', 'Quote folio'), false, null, <input aria-label={tx('Folio de cotización', 'Quote folio')} type="text" readOnly value={base?.folio || ''} placeholder={tx('Automático', 'Automatic')} className={ctl(null, 'font-bold')} />, base ? null : tx('Se asigna al guardar (COT-AAAA-NNNN).', 'Assigned on save (COT-YYYY-NNNN).'))}
         {lbl(tx('Referencia interna', 'Internal reference'), false, null, <input aria-label={tx('Referencia interna', 'Internal reference')} type="text" readOnly value={R ? internalReference(R) : ''} placeholder={tx('Automática desde la requisición', 'Automatic from the requisition')} className={ctl(null)} />)}
         {lbl(tx('Revisión', 'Revision'), true, 'revision', <input aria-label={tx('Revisión', 'Revision')} type="text" readOnly value={form.revision} className={ctl('revision')} />, prior && !prior.editable_draft ? tx(`Vigente: ${prior.folio} (Rev. ${prior.revision}).`, `Current: ${prior.folio} (Rev. ${prior.revision}).`) : tx('Rev. 0 al guardar el borrador; las revisiones siguientes se originan con «Solicitar modificación».', 'Rev. 0 when saving the draft; later revisions start with "Request modification".'))}
@@ -260,14 +274,14 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0 })
           : <>{R.folio} · {R.client_name} · {tx(`${lines.length} partida(s): ${srcCount('award')} con adjudicación, ${srcCount('offer')} con mejor oferta, ${srcCount('none')} sin costo.`, `${lines.length} item(s): ${srcCount('award')} awarded, ${srcCount('offer')} best offer, ${srcCount('none')} without cost.`)}{v.ok && !block ? ` ${tx(`Lista para guardarse como borrador interno: total ${money(totals.total, cur, en)}.`, `Ready to be saved as an internal draft: total ${money(totals.total, cur, en)}.`)}` : ''}</>}</span>
     </div>
     {msg && <div role="status" data-testid="cq-result" data-kind={msg.kind} className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : msg.kind === 'info' ? 'bg-slate-50 border-slate-200 text-slate-700' : msg.kind === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-rose-50 border-rose-300 text-rose-900'}`}>
-      {msg.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : msg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0" />}<span>{msg.text}</span>
+      {msg.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : msg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0" />}<span>{msg.text}{msg.kind === 'ok' && msg.folio && <> <button type="button" data-testid="cq-see-matrix" onClick={() => onMatrix?.(msg.folio)} className="font-bold underline">{tx('Ver en la tarjeta 8 →', 'See it in card 8 →')}</button></>}</span>
     </div>}
 
     <div className="flex flex-wrap items-center gap-3 text-sm font-medium" data-testid="cq-actions">
       <button type="button" onClick={save} disabled={!!saveOff} title={saveOff || undefined} className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-700 hover:to-fuchsia-700 text-white rounded-xl shadow-md flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"><span aria-hidden="true">{saving ? '⏳' : '💾'}</span>{tx('Guardar cotización al cliente', 'Save client quote')}</button>
       <button type="button" onClick={clear} className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs text-slate-800 flex items-center gap-2"><span aria-hidden="true">🧹</span>{tx('Limpiar', 'Clear')}</button>
       <button type="button" onClick={() => setPreview(true)} disabled={!R} className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs text-slate-800 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"><span aria-hidden="true">👁️</span>{tx('Vista previa', 'Preview')}</button>
-      <button type="button" onClick={() => onMatrix?.()} className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs text-slate-800 flex items-center gap-2"><span aria-hidden="true">📋</span>{tx('Ver matriz', 'View matrix')}</button>
+      <button type="button" onClick={() => onMatrix?.(base?.folio || '')} className="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs text-slate-800 flex items-center gap-2"><span aria-hidden="true">📋</span>{tx('Ver matriz', 'View matrix')}</button>
     {saveOff && !saving && <span data-testid="cq-save-why" className="basis-full text-[11px] text-slate-500">{saveOff}</span>}</div>
 
     {preview && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onMouseDown={e => { if (e.target === e.currentTarget) setPreview(false); }}>

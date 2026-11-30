@@ -166,19 +166,31 @@ const fmt = n => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, m
     await page.getByRole('button', { name: 'Limpiar' }).click();
     check('Limpiar en edición vuelve a lo guardado en MariaDB', (await page.getByLabel('% margen partida 1').inputValue()) === '20' && await page.getByTestId('cq-edit-banner').count() === 1);
 
-    // 6) Tarjeta 8: el borrador aparece en la matriz como Borrador.
-    await page.getByRole('button', { name: /Matriz de cotizaciones al cliente/ }).click();
-    await page.getByTestId('cqm-client-card').first().waitFor();
-    await page.getByRole('button', { name: /Abrir todas/ }).click();
-    await page.getByRole('searchbox', { name: 'Buscar cotización al cliente' }).fill(out.folio);
+    // 6) Tarjeta 6 → 8: «Ver matriz» en modo edición abre la tarjeta 8 con «Todas» y el folio ya buscado.
+    await page.getByRole('button', { name: 'Ver matriz' }).click();
     const row = page.locator(`[data-testid="cqm-row"][data-folio="${out.folio}"]`).filter({ hasText: req.folio });
     await row.first().waitFor({ timeout: 15000 });
+    check('«Ver matriz» abre la tarjeta 8 con el folio buscado', (await page.getByRole('searchbox', { name: 'Buscar cotización al cliente' }).inputValue()) === out.folio);
     const draft3 = await api(`/api/v1/quotes/customer-quotes/${out.id}/draft`); const r8 = flat(await row.first().innerText());
     check('tarjeta 8: el borrador en la matriz (Rev. 0, Borrador, total vigente, decisión «Sin registrar»)', r8.includes('Rev. 0') && r8.includes('Borrador') && r8.includes(fmt(Number(draft3.item.total_amount))) && r8.includes('Sin registrar') && !r8.includes('not_recorded'), r8);
     await shot(page, 'cot_8_borrador_en_matriz');
+    // 7) Tarjeta 8 → 6: EDITAR abre la tarjeta 6 con el borrador cargado (comprador, requisición y modo edición).
+    await row.first().getByRole('button', { name: /EDITAR/ }).click();
+    await page.locator('[data-testid="cq-edit-banner"]', { hasText: out.folio }).waitFor({ timeout: 20000 });
+    check('EDITAR (tarjeta 8) abre el borrador en la tarjeta 6: banner, folio, requisición y datos guardados', flat(await page.getByTestId('cq-edit-banner').innerText()).startsWith(`Editando el borrador ${out.folio}`)
+      && (await page.getByRole('combobox', { name: 'Requisición del cliente' }).inputValue()) === req.id && (await page.getByRole('textbox', { name: 'Folio de cotización' }).inputValue()) === out.folio
+      && (await page.getByLabel('Notas comerciales / Comentarios del PDF').inputValue()) === `Nota de otra sesión ${RUN}`);
+    // 8) Al guardar, el mensaje ofrece «Ver en la tarjeta 8».
+    await page.getByLabel('% margen partida 1').fill('21');
+    const upd8 = page.waitForResponse(r => r.request().method() === 'PUT' && /customer-quotes\/[0-9a-f-]{36}$/.test(r.url()));
+    await page.getByRole('button', { name: /Guardar cotización al cliente/ }).click();
+    check('guardar desde la edición abierta en la tarjeta 8: 200', (await upd8).status() === 200);
+    await page.getByTestId('cq-see-matrix').click();
+    await page.locator(`[data-testid="cqm-row"][data-folio="${out.folio}"]`).first().waitFor({ timeout: 15000 });
+    check('«Ver en la tarjeta 8» desde el mensaje de guardado lleva a la fila', (await page.getByRole('searchbox', { name: 'Buscar cotización al cliente' }).inputValue()) === out.folio);
 
     // Alcance: solo POST/PUT de cotizaciones al cliente desde la interfaz.
-    check('la interfaz solo escribió el borrador (2 POST + 2 PUT); nada de RFQ, proveedor, adjudicación, OC ni emisión', writes.length === 4 && writes.every(w => /^(POST \/api\/v1\/quotes\/customer-quotes|PUT \/api\/v1\/quotes\/customer-quotes\/[0-9a-f-]{36})$/.test(w)), writes.join(' | '));
+    check('la interfaz solo escribió el borrador (2 POST + 3 PUT); nada de RFQ, proveedor, adjudicación, OC ni emisión', writes.length === 5 && writes.every(w => /^(POST \/api\/v1\/quotes\/customer-quotes|PUT \/api\/v1\/quotes\/customer-quotes\/[0-9a-f-]{36})$/.test(w)), writes.join(' | '));
     const cmp3 = await api(`/api/v1/quotes/comparison?requisition=${req.id}`);
     check('sigue como borrador interno (draft, sin aprobación ni decisión)', cmp3.customer_quote.document_status === 'draft' && cmp3.customer_quote.client_decision_status === 'not_recorded' && cmp3.customer_quote.editable_draft === true);
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | '));

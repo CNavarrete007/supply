@@ -75,3 +75,28 @@ vigencia vencida) sobre requisiciones sintéticas; nunca sobre datos reales.
 En un borrador creado en SupplyFlow, **VALIDAR COMPRADOR** abre la firma del Comprador asignado (pasa a «En revisión interna»).
 A cualquier otra persona, o en una cotización importada, se le explica quién debe hacerlo o por qué no aplica. Revisión y
 autorización se registran en la tarjeta 9. Ver `CONTROL_INTERNO_COTIZACION_CLIENTE.md`.
+
+## EDITAR y enlace con la tarjeta 6 (30 nov 2026)
+
+Reporte del usuario: «al crear una cotización (tarjeta 6) no aparece en la tarjeta 8» y «desde la tarjeta 8 no puedo editarla
+en la tarjeta 6».
+
+- **La cotización sí se guarda en la misma tabla que lee esta matriz** (`customer_quote_versions`, `scope=all`). La matriz no
+  se despliega hasta elegir una tarjeta de cliente o **Abrir todas**, y ordena por **fecha de emisión** (25 por página): una
+  cotización con fecha de emisión anterior puede quedar en la página 2 o siguientes. El buscador por folio la encuentra.
+- **«Ver en la tarjeta 8 →»** (mensaje de guardado de la tarjeta 6) y **Ver matriz** en modo edición abren esta matriz con
+  «Todas» y el folio ya buscado.
+- **EDITAR** (nuevo, en cada fila) y **Editar** de la tarjeta 9 abren la tarjeta 6 **con la cotización cargada**: toman el
+  comprador y la requisición del borrador y lo abren en modo edición. Regla (`editTarget`, `cqMatrix.mjs`):
+
+| Cotización | EDITAR |
+|---|---|
+| Borrador creado en SupplyFlow, vigente, sin validar | Abre la tarjeta 6 en modo edición |
+| En revisión interna (validada o revisada) | Explica que se devuelve a borrador (con motivo) en la tarjeta 9 y después se edita |
+| Autorizada internamente | Explica que el cambio se pide con MODIFICAR DESDE REQ. |
+| Enviada o decidida | Explica que no se edita y se genera la siguiente revisión |
+| Revisión sustituida | Explica que se edita la vigente |
+| Importada del sistema original | Explica que se conserva como expediente (para continuar: «Registro de requisición») |
+
+Pruebas: `customer_quote_write_ui_e2e.cjs` 33/33 (guardar → Ver matriz → EDITAR → guardar → «Ver en la tarjeta 8»),
+`quotes_ui_e2e.cjs` 236/236, `customer_quote_approval_ui_e2e.cjs` 20/20, unidades (`editTarget`).

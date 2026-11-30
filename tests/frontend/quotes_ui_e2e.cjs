@@ -694,7 +694,8 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     const sent9 = attAll.items.find(x => G9.client.includes(x.status_key));
     if (sent9) {
       await (await q9On(sent9.folio)).getByRole('button', { name: 'Editar' }).click();
-      check('Editar en cotización enviada: no se edita, usar Rev. N', /ya fue enviada o decidida: no se edita/.test(await page.getByTestId('cqd-notice').innerText()));
+      const n9 = flat(await page.getByTestId('cqd-notice').innerText());
+      check('Editar en cotización enviada: no se edita y explica por qué', sent9.supplyflow ? /ya fue enviada o decidida: no se edita/.test(n9) : /se importó del sistema original/.test(n9), n9);
       const pdf9 = page.waitForResponse(r => r.url().endsWith(`/quotes/customer-quotes/${sent9.id}`));
       await (await q9On(sent9.folio)).getByRole('button', { name: 'Ver PDF' }).click();
       check('Ver PDF consulta la revisión (200) y muestra el folio', (await pdf9).status() === 200 && flat(await page.getByTestId('rev-pdf').frameLocator('iframe').locator('body').innerText()).includes(sent9.folio));
@@ -744,7 +745,11 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     if (prep9) {
       await page.getByTestId('cqd-client-card').first().click();
       await (await q9On(prep9.folio)).getByRole('button', { name: 'Editar' }).click();
-      check('Editar (preparación interna) abre la tarjeta 6', (await page.getByRole('button', { name: /Cotización al cliente/ }).first().getAttribute('aria-pressed')) === 'true');
+      if (prep9.supplyflow && prep9.status_key === 'draft') {
+        await page.locator('[data-testid="cq-edit-banner"]', { hasText: prep9.folio }).waitFor({ timeout: 20000 });
+        check('Editar (borrador de SupplyFlow) abre la tarjeta 6 con el borrador cargado', (await page.getByRole('button', { name: /Cotización al cliente/ }).first().getAttribute('aria-pressed')) === 'true'
+          && (await page.getByRole('textbox', { name: 'Folio de cotización' }).inputValue()) === prep9.folio);
+      } else check('Editar (preparación interna no editable): explica el motivo sin abrir la tarjeta 6', (await page.getByTestId('cqd-notice').innerText()).length > 0);
     }
 
     // 10 · Adjudicación definitiva (solo cotizaciones aceptadas por el cliente; confirmar sigue bloqueado)
