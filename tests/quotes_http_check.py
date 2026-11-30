@@ -136,8 +136,12 @@ try:
     for code in {x['code'] for x in s8['statuses']}:
         r8 = get(f'{R}/customer-quotes?page_size=50&scope=all&status={code}')
         check(f'Matriz cliente: filtro de estatus {code} en el servidor', r8['total'] == next(x['count'] for x in s8['statuses'] if x['code'] == code) and all(x['status_key'] == code for x in r8['items']))
+    def every(url):  # todas las páginas (los datos sintéticos de las pruebas de escritura pasan de 50 por cliente)
+        first = get(url + '&page=1'); items = list(first['items']); pages = -(-first['total'] // 50)
+        for n in range(2, min(pages, 40) + 1): items += get(url + f'&page={n}')['items']
+        return {**first, 'items': items}
     for c in s8['client_cards'][:3]:
-        r8 = get(f"{R}/customer-quotes?page_size=50&scope=all&client={c['id']}")
+        r8 = every(f"{R}/customer-quotes?page_size=50&scope=all&client={c['id']}")
         check(f"Matriz cliente: filtro por cliente {c['name']}", r8['total'] == c['total'] and all(x['client_id'] == c['id'] for x in r8['items'])
               and sum(x['status_key'] == 'approved' for x in r8['items']) == c['approved'] and sum(x['status_key'] in ('draft', 'review', 'authorized', 'sent', 'change_requested') for x in r8['items']) == c['pending'])
     check('Matriz cliente: solo la revisión vigente puede pedir modificación; las sustituidas remiten a la vigente',
@@ -157,8 +161,8 @@ try:
     check('Decisión: tarjetas con pendientes, sin respuesta, modificar, requisiciones y contacto', all({'attention', 'no_response', 'change', 'requisitions', 'contact'} <= set(c) and c['attention'] >= c['no_response'] + c['change'] and 1 <= c['requisitions'] <= c['total'] for c in cc9)
           and sum(c['attention'] for c in cc9) == sum(st9.get(k, 0) for k in G['attention']))
     for c in cc9[:3]:
-        r9 = get(f"{R}/customer-quotes?page_size=50&scope=current&group=attention&client={c['id']}")
-        check(f"Decisión: por atender de {c['name']}", r9['total'] == c['attention'] and sum(x['status_key'] in G['client'] for x in r9['items']) == c['no_response'] and len({x['requisition'] for x in get(f"{R}/customer-quotes?page_size=50&scope=current&client={c['id']}")['items']}) == c['requisitions'])
+        r9 = every(f"{R}/customer-quotes?page_size=50&scope=current&group=attention&client={c['id']}")
+        check(f"Decisión: por atender de {c['name']}", r9['total'] == c['attention'] and sum(x['status_key'] in G['client'] for x in r9['items']) == c['no_response'] and len({x['requisition'] for x in every(f"{R}/customer-quotes?page_size=50&scope=current&client={c['id']}")['items']}) == c['requisitions'])
     check('Decisión: el resumen anterior (decisions/clients/money) se conserva', {'decisions', 'clients', 'money'} <= set(d9['summary']) and all({'id', 'name', 'total', 'pending'} <= set(c) for c in d9['summary']['clients']))
 
     # Tarjeta 10 · Adjudicación definitiva: elegibles = aprobadas vigentes; partidas, partidas adjudicadas y OC coinciden con el comparativo.

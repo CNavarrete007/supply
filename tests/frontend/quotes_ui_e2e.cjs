@@ -354,7 +354,9 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     // BORRADOR INTERNO; esta prueba es de solo lectura: el POST se corta en el navegador y se comprueba que no se da por guardado.
     const cqModel = await import(require('url').pathToFileURL(require('path').join(__dirname, '../../src/views/quotes/customerQuoteBuilder.mjs')).href);
     // Familia sintética sembrada (no un borrador «sf:» creado por las pruebas de escritura de la tarjeta 6).
-    const cur = cqCur.items.find(x => !String(x.series).startsWith('sf:'));
+    const seeded = x => !String(x.series).startsWith('sf:') && !x.supplyflow;
+    const seededAll = (await api('/api/v1/quotes/customer-quotes?page=1&page_size=50&scope=all&q=CQ-QA')).items;
+    const cur = cqCur.items.find(seeded) || (await api('/api/v1/quotes/customer-quotes?page=1&page_size=50&q=CQ-QA')).items.find(seeded);
     await page.getByRole('button', { name: /^6.*Cotización al cliente/ }).click();
     await page.getByTestId('cq-card').waitFor();
     check('cotización al cliente: estado inicial', flat(await page.getByTestId('cq-status').innerText()).startsWith('Selecciona una requisición para cargar cliente') && await page.getByRole('button', { name: 'Vista previa' }).isDisabled());
@@ -447,9 +449,15 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('formato: abre la revisión más reciente por defecto (200)', (await firstDet).status() === 200 && (await page.getByRole('combobox', { name: 'Cotización al cliente' }).inputValue()) === allCq.items[0].id);
     check('formato: selector con todas las revisiones (folio · Rev. · cliente)', await page.locator('select[aria-label="Cotización al cliente"] option').count() === allCq.items.length + 1
       && (await page.locator('select[aria-label="Cotización al cliente"] option').nth(1).innerText()).startsWith(`${allCq.items[0].folio} · Rev. ${allCq.items[0].revision} · ${allCq.items[0].client_name}`));
-    const old7 = allCq.items.find(x => x.series === cur.series && x.id !== cur.id);
+    const old7 = allCq.items.find(x => x.series === cur.series && x.id !== cur.id) || seededAll.find(x => x.series === cur.series && x.id !== cur.id);
+    const pick7 = old7 || cur;
+    // Los borradores sintéticos recientes llenan la primera página del selector: se busca el folio antes de elegirlo.
+    if (!(await page.locator(`select[aria-label="Cotización al cliente"] option[value="${pick7.id}"]`).count())) {
+      await page.getByRole('searchbox', { name: 'Buscar cotización' }).fill(pick7.folio);
+      await page.locator(`select[aria-label="Cotización al cliente"] option[value="${pick7.id}"]`).waitFor({ state: 'attached', timeout: 15000 });
+    }
     const cqDet = page.waitForResponse(r => /\/quotes\/customer-quotes\/[0-9a-f-]{36}$/.test(r.url()));
-    await page.getByRole('combobox', { name: 'Cotización al cliente' }).selectOption(old7 ? old7.id : cur.id);
+    await page.getByRole('combobox', { name: 'Cotización al cliente' }).selectOption(pick7.id);
     const cqJson = await (await cqDet).json();
     check('la API del cliente no expone costos', !JSON.stringify(cqJson).match(/cost|margin|supplier_unit/i));
     const D7 = cqJson.item; const ft = flat(await page.getByTestId('format-doc').contentFrame().locator('body').innerText());
@@ -493,7 +501,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     const row8 = await rowOn(cur.folio);
     const r8 = flat(await row8.innerText());
     check('fila vigente: folio, Rev., cliente, requisición, fechas, total, estatus y decisión', [cur.folio, `Rev. ${cur.revision}`, `v${cur.version_number} / ${cur.versions}`, cur.client_name, cur.requisition, cur.quote_date, cur.valid_until, usd(cur.total_amount), 'Aprobada', (cur.prepared_by || '—').toUpperCase(), String(cur.last_decision_at || '').slice(0, 16)].every(x => r8.includes(x)), r8);
-    const old = cqAll.items.find(v => v.series === cur.series && v.id !== cur.id);
+    const old = cqAll.items.find(v => v.series === cur.series && v.id !== cur.id) || seededAll.find(v => v.series === cur.series && v.id !== cur.id);
     if (old) check('la revisión sustituida aparece como "Sustituida"', flat(await (await rowOn(old.folio)).innerText()).includes('Sustituida'));
     const bySt = page.waitForResponse(r => /\/customer-quotes\?.*status=superseded/.test(r.url()));
     await page.getByRole('combobox', { name: 'Estatus' }).selectOption('superseded');
@@ -529,7 +537,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       await page.getByRole('button', { name: 'Entendido' }).click();
     }
     await row8.getByRole('button', { name: /MODIFICAR DESDE REQ\./ }).click();
-    const curRow = m8.items.find(x => x.id === cur.id);
+    const curRow = m8.items.find(x => x.id === cur.id) || seededAll.find(x => x.id === cur.id);
     if (curRow.can_request_change) {
       const modal8 = page.getByTestId('change-modal'); await modal8.getByTestId('change-line').first().waitFor();
       check('MODIFICAR DESDE REQ. abre la modificación controlada R3A de la requisición', flat(await modal8.innerText()).includes(cur.requisition) && flat(await modal8.innerText()).includes(cur.folio));
@@ -545,7 +553,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('ELIMINAR en cotización aprobada: no se elimina, usar Rev. N', /no se elimina ni se sobrescribe.*MODIFICAR DESDE REQ\./.test(flat(await page.getByTestId('cqm-delete').innerText())) && await page.getByTestId('cqm-delete').getByRole('button', { name: 'Sí, eliminar' }).count() === 0);
     await page.getByTestId('cqm-delete').getByRole('button', { name: 'Entendido' }).click();
     check('VALIDAR COMPRADOR solo en borradores/revisión interna', await row8.getByRole('button', { name: /VALIDAR COMPRADOR/ }).count() === 0);
-    const draft8 = m8.items.find(x => x.status_key === 'draft' && x.versions === 1 && !String(x.series).startsWith('sf:'));
+    const draft8 = [...m8.items, ...seededAll].find(x => x.status_key === 'draft' && x.versions === 1 && !String(x.series).startsWith('sf:') && !x.supplyflow);
     if (draft8) {
       const dRow = await rowOn(draft8.folio);
       check('borrador: estatus "Borrador" y aprobación interna pendiente', flat(await dRow.innerText()).includes('Borrador') && flat(await dRow.innerText()).includes('Aprob. interna: Pendiente'));
@@ -561,7 +569,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       check('ELIMINAR borrador: escritura bloqueada, no se eliminó nada', (await dlg.getByRole('alert').innerText()).includes(`No se eliminó ${draft8.folio}`) && writes.length === 0);
       await dlg.getByRole('button', { name: 'Cancelar' }).click();
     }
-    const exp8 = m8.items.find(x => x.status_key === 'expired');
+    const exp8 = m8.items.find(x => x.status_key === 'expired') || seededAll.find(x => x.status_key === 'expired');
     if (exp8) check('vigencia vencida sin decisión del cliente: "Vencida"', flat(await (await rowOn(exp8.folio)).innerText()).includes('Vencida'));
     await page.getByRole('searchbox', { name: 'Buscar cotización al cliente' }).fill('');
     await shot(page, 'cot_8_matriz_cliente');
@@ -572,7 +580,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
 
     // 1 · Revisiones / modificaciones (familias Rev. 0 → Rev. N)
     const fam = await api('/api/v1/quotes/revisions?page=1&page_size=50');
-    const f0 = fam.items.find(f => f.series === cur.series);
+    const f0 = fam.items.find(f => f.series === cur.series) || (await api(`/api/v1/quotes/revisions?page=1&page_size=50&q=${encodeURIComponent(cur.folio)}`)).items.find(f => f.series === cur.series);
     const famResp = page.waitForResponse(r => /\/api\/v1\/quotes\/revisions\?/.test(r.url()));
     await page.getByRole('button', { name: /Revisiones\/modificaciones/ }).click();
     check('familias de revisiones consultan MariaDB (200)', (await famResp).status() === 200);
@@ -581,7 +589,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     const S1 = fam.summary;
     check('KPI: familias, Rev. N, aprobadas y ligadas a CR desde el servidor', [[S1.families, 'Familias de cotización'], [S1.with_rev_n, 'Con Rev. N'], [S1.approved, 'Aprobadas vigentes/históricas'], [S1.linked_cr, 'Ligadas a Change Request']].every(([n, t], i) => kpis[i].startsWith(String(n)) && kpis[i].includes(t)), kpis.join(' | '));
     check('una tarjeta por familia (página 1)', await page.getByTestId('rev-family').count() === Math.min(fam.total, 24));
-    check('familia sintética con Rev. 0 y revisión vigente', !!f0 && f0.revisions === cqAll.items.filter(v => v.series === cur.series).length && f0.current_id === cur.id && (!old || Number(f0.rev0_total) === Number(old.total_amount)));
+    check('familia sintética con Rev. 0 y revisión vigente', !!f0 && f0.revisions === seededAll.filter(v => v.series === cur.series).length && f0.current_id === cur.id && (!old || Number(f0.rev0_total) === Number(old.total_amount)));
     // Cada borrador sintético crea su familia: si la sembrada no está en la página 1 se busca por folio.
     const famOn = async () => { const fam = page.getByTestId('rev-family').filter({ hasText: f0.current_folio }); await page.waitForTimeout(300);
       if (!(await fam.count())) { const w = page.waitForResponse(r => /\/quotes\/revisions\?.*q=/.test(r.url())); await page.getByRole('searchbox', { name: 'Buscar' }).fill(f0.current_folio); await w; await fam.first().waitFor(); }
@@ -665,6 +673,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('tarjeta por cliente: contacto, conteos y requisiciones', ct9.includes(cc9.contact || cc9.name) && ct9.includes(`${cc9.attention} Pendientes ${cc9.no_response} Sin respuesta ${cc9.change} Modificar`) && ct9.includes(`${cc9.requisitions} requisición(es)`), ct9);
     check('la lista no se despliega hasta elegir una tarjeta', await page.getByTestId('cqd-list').count() === 0);
     const attAll = await api('/api/v1/quotes/customer-quotes?page=1&page_size=50&scope=current&group=attention');
+    const attSeed = (await api('/api/v1/quotes/customer-quotes?page=1&page_size=50&scope=current&group=attention&q=CQ-QA')).items; // sembradas, por si la página 1 ya solo tiene sintéticas
     await page.getByTestId('cqd-client-card').first().click();
     await page.getByTestId('cqd-list').waitFor(); await page.waitForTimeout(300);
     check('"Todos los clientes": cotizaciones por atender (servidor)', await page.getByTestId('cqd-quote').count() === Math.min(attAll.total, 25) && attAll.items.every(x => G9.attention.includes(x.status_key))
@@ -686,16 +695,13 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('filtro "Sin respuesta" en el servidor (enviadas o vencidas)', g9.items.every(x => G9.client.includes(x.status_key)) && await page.getByTestId('cqd-quote').count() === g9.items.length);
     await page.getByRole('button', { name: 'Por atender', exact: true }).click();
     await page.waitForTimeout(500);
-    const auth9 = attAll.items.find(x => x.status_key === 'authorized');
+    const auth9 = (attAll.items.find(x => x.status_key === 'authorized') || attSeed.find(x => x.status_key === 'authorized'));
     if (auth9) {
       await (await q9On(auth9.folio)).getByRole('button', { name: /Enviar al cliente/i }).click();
       check('ENVIAR AL CLIENTE: escritura bloqueada, no se envió nada', (await page.getByTestId('cqd-notice').innerText()).includes('No se envió nada') && writes.length === 0);
     }
-    const sent9 = attAll.items.find(x => G9.client.includes(x.status_key));
+    const sent9 = (attAll.items.find(x => G9.client.includes(x.status_key)) || attSeed.find(x => G9.client.includes(x.status_key)));
     if (sent9) {
-      await (await q9On(sent9.folio)).getByRole('button', { name: 'Editar' }).click();
-      const n9 = flat(await page.getByTestId('cqd-notice').innerText());
-      check('Editar en cotización enviada: no se edita y explica por qué', sent9.supplyflow ? /ya fue enviada o decidida: no se edita/.test(n9) : /se importó del sistema original/.test(n9), n9);
       const pdf9 = page.waitForResponse(r => r.url().endsWith(`/quotes/customer-quotes/${sent9.id}`));
       await (await q9On(sent9.folio)).getByRole('button', { name: 'Ver PDF' }).click();
       check('Ver PDF consulta la revisión (200) y muestra el folio', (await pdf9).status() === 200 && flat(await page.getByTestId('rev-pdf').frameLocator('iframe').locator('body').innerText()).includes(sent9.folio));
@@ -718,7 +724,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       check('decisión válida: escritura bloqueada, no se registró', (await dm.getByTestId('cqd-result').innerText()).includes('no se registró') && writes.length === 0);
       await dm.getByRole('button', { name: 'Cancelar' }).click();
     }
-    const chg9 = attAll.items.find(x => x.status_key === 'change_requested');
+    const chg9 = (attAll.items.find(x => x.status_key === 'change_requested') || attSeed.find(x => x.status_key === 'change_requested'));
     if (chg9) {
       await (await q9On(chg9.folio)).getByRole('button', { name: 'Historial' }).click();
       await (await q9On(chg9.folio)).getByTestId('cqd-history').waitFor();
@@ -741,7 +747,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     await page.getByRole('button', { name: '← Volver a tarjetas' }).click();
     check('"Volver a tarjetas" cierra la lista', await page.getByTestId('cqd-list').count() === 0);
     await shot(page, 'cot_9_decision');
-    const prep9 = attAll.items.find(x => G9.prep.includes(x.status_key));
+    const prep9 = (attAll.items.find(x => G9.prep.includes(x.status_key)) || attSeed.find(x => G9.prep.includes(x.status_key)));
     if (prep9) {
       await page.getByTestId('cqd-client-card').first().click();
       await (await q9On(prep9.folio)).getByRole('button', { name: 'Editar' }).click();
@@ -750,6 +756,18 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
         check('Editar (borrador de SupplyFlow) abre la tarjeta 6 con el borrador cargado', (await page.getByRole('button', { name: /Cotización al cliente/ }).first().getAttribute('aria-pressed')) === 'true'
           && (await page.getByRole('textbox', { name: 'Folio de cotización' }).inputValue()) === prep9.folio);
       } else check('Editar (preparación interna no editable): explica el motivo sin abrir la tarjeta 6', (await page.getByTestId('cqd-notice').innerText()).length > 0);
+    }
+    // «Editar» en una cotización enviada/importada: se abre en la tarjeta 6 como NUEVA REVISIÓN con sus datos (solo lectura aquí: no se guarda)
+    if (sent9) {
+      await page.getByRole('button', { name: /Decisión del cliente/ }).first().click();
+      await page.getByTestId('cqd-client-card').first().click(); await page.getByTestId('cqd-list').waitFor();
+      await (await q9On(sent9.folio)).getByRole('button', { name: 'Editar' }).click();
+      const opened9 = page.locator('[data-testid="cq-revision-banner"], [data-testid="cq-block"]').first();
+      await opened9.waitFor({ timeout: 20000 });
+      const o9 = flat(await opened9.innerText());
+      check('Editar en cotización enviada/importada: abre la tarjeta 6 como nueva revisión (o indica cuál es la vigente)', (await page.getByRole('button', { name: /Cotización al cliente/ }).first().getAttribute('aria-pressed')) === 'true'
+        && (o9.startsWith(`Nueva revisión Rev. ${sent9.revision + 1} a partir de ${sent9.folio}`) || o9.includes('Hay una revisión más reciente')), o9);
+      if (o9.startsWith('Nueva revisión')) check('nueva revisión: Guardar disponible y la revisión propuesta es la siguiente', await page.getByRole('button', { name: /Guardar cotización al cliente/ }).isEnabled() && (await page.getByRole('textbox', { name: 'Revisión' }).inputValue()) === String(sent9.revision + 1));
     }
 
     // 10 · Adjudicación definitiva (solo cotizaciones aceptadas por el cliente; confirmar sigue bloqueado)

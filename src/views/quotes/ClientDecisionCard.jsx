@@ -73,7 +73,8 @@ export function ClientDecisionCard({ en = false, notify, lockText = '', refresh 
   const edit = r => {
     const t = editTarget(r, en);
     if (!t.ok) { say(tx('Editar', 'Edit'), t.reason); return; }
-    notify?.(tx('Editar cotización', 'Edit quote'), tx(`Se abrió ${r.folio} en la tarjeta 6 para editar el borrador.`, `${r.folio} was opened in card 6 to edit the draft.`), 'info');
+    notify?.(tx('Editar cotización', 'Edit quote'), t.mode === 'revision' ? tx(`Se abrió ${r.folio} en la tarjeta 6 como nueva revisión editable; la original se conserva.`, `${r.folio} was opened in card 6 as a new editable revision; the original is kept.`)
+      : tx(`Se abrió ${r.folio} en la tarjeta 6 para editar el borrador.`, `${r.folio} was opened in card 6 to edit the draft.`), 'info');
     onEdit?.(r);
   };
   const send = r => say(tx('Enviar al cliente', 'Send to client'), tx(`${r.folio}: enviar la cotización al cliente (correo con el PDF y cambio a "Enviada al cliente") es una escritura comercial bloqueada hasta su autorización. No se envió nada.`, `${r.folio}: sending the quote to the client (email with the PDF and change to "Sent to client") is a commercial write blocked until authorized. Nothing was sent.`));

@@ -92,11 +92,9 @@ en la tarjeta 6».
 | Cotización | EDITAR |
 |---|---|
 | Borrador creado en SupplyFlow, vigente, sin validar | Abre la tarjeta 6 en modo edición |
+| **Importada** del sistema original (cualquier estatus), **autorizada**, **enviada** o **decidida** (vigente) | Abre la tarjeta 6 con **todos sus datos** como **nueva revisión Rev. N+1** que se edita y guarda; la original **no se modifica** (ver `COTIZACION_CLIENTE.md` → «Nueva revisión desde EDITAR») |
 | En revisión interna (validada o revisada) | Explica que se devuelve a borrador (con motivo) en la tarjeta 9 y después se edita |
-| Autorizada internamente | Explica que el cambio se pide con MODIFICAR DESDE REQ. |
-| Enviada o decidida | Explica que no se edita y se genera la siguiente revisión |
-| Revisión sustituida | Explica que se edita la vigente |
-| Importada del sistema original | Explica que se conserva como expediente (para continuar: «Registro de requisición») |
+| Revisión sustituida o cancelada | Explica que se edita la vigente |
 
 Pruebas: `customer_quote_write_ui_e2e.cjs` 33/33 (guardar → Ver matriz → EDITAR → guardar → «Ver en la tarjeta 8»),
 `quotes_ui_e2e.cjs` 236/236, `customer_quote_approval_ui_e2e.cjs` 20/20, unidades (`editTarget`).

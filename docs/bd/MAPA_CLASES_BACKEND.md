@@ -45,6 +45,12 @@
 > **Actualización del 30 nov.** Control interno de la cotización al cliente: `POST …/customer-quotes/{id}/validate-buyer|review|
 > authorize|return` (`SupplierQuoteWriteController::customerQuoteStep`; clase nueva `CustomerQuoteApprovalRepository`, firma en
 > `signature_evidence`). Cuenta `quotewrite` 37 + 81 (118). Mapa: **142 rutas, 103 clases PHP, 146 archivos de interfaz, 0 problemas.**
+>
+> **Actualización del 30 nov (revisiones).** EDITAR sobre una cotización importada/autorizada/enviada crea la **Rev. N+1**:
+> `POST /api/v1/quotes/customer-quotes` acepta `revision_of` y la fuente de costo `previous` (`CustomerQuoteInput`,
+> `CustomerQuoteWriteRepository::revisionBase/revisionFolio`); lectura nueva `GET /api/v1/quotes/customer-quotes/{id}/internal`
+> (`QuoteController::customerQuoteInternal` → `QuoteReadRepository::customerQuoteInternal`). Sin permisos SQL nuevos
+> (`quotewrite` sigue en 118). Mapa: **143 rutas, 103 clases PHP, 0 problemas.**
 
 ## Conclusión
 

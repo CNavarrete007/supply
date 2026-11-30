@@ -103,6 +103,8 @@ final class QuoteController extends ReadOnlyModuleController
     public function customerQuote(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->customerQuote($o, $i)); }
     /** Tarjeta 6: datos internos (costos, gasto y margen) de un borrador registrado en SupplyFlow para seguir editándolo. */
     public function customerQuoteDraft(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->customerQuoteDraft($o, $i)); }
+    /** Tarjeta 6 · datos internos de cualquier versión, para abrirla en el formulario como base de una nueva revisión (solo lectura). */
+    public function customerQuoteInternal(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->customerQuoteInternal($o, $i)); }
     /** Revisiones/modificaciones: client-quote families (Rev. 0 → Rev. N). Read-only; R3A eligibility is informative only. */
     public function revisions(): ResponseInterface
     {

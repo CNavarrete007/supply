@@ -137,6 +137,31 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     await A.page.getByTestId('format-doc').contentFrame().getByText(cq.folio).first().waitFor({ timeout: 15000 });
     const f1 = flat(await A.page.getByTestId('format-doc').contentFrame().locator('body').innerText());
     check('tarjeta 7 autorizada: sin marca de borrador y las 3 firmas «Firmado electrónicamente»', !f1.includes('NO VÁLIDA PARA EL CLIENTE') && (f1.match(/Firmado electrónicamente/g) || []).length === 3 && f1.includes(R.me.name) && f1.includes(A.me.name), f1.slice(-400));
+    // ---------- 5b) EDITAR (tarjeta 8) sobre la autorizada → nueva revisión editable Rev. 1; la autorizada no cambia ----------
+    await B.page.reload(); await B.page.locator('nav button').first().waitFor({ timeout: 20000 });
+    await toQuotes(B, /Matriz de cotizaciones al cliente/);
+    await B.page.getByTestId('cqm-client-card').first().waitFor(); await B.page.getByRole('button', { name: /Abrir todas/ }).click();
+    await B.page.getByRole('searchbox', { name: 'Buscar cotización al cliente' }).fill(cq.folio);
+    const row8b = B.page.locator(`[data-testid="cqm-row"][data-folio="${cq.folio}"]`); await row8b.waitFor({ timeout: 15000 });
+    await row8b.getByRole('button', { name: /EDITAR/ }).click();
+    await B.page.getByTestId('cq-revision-banner').waitFor({ timeout: 20000 });
+    await B.page.getByTestId('cq-line').first().waitFor();
+    const rb = flat(await B.page.getByTestId('cq-revision-banner').innerText());
+    check('EDITAR en una autorizada abre la tarjeta 6 como «Nueva revisión Rev. 1» con todos sus datos', rb.startsWith(`Nueva revisión Rev. 1 a partir de ${cq.folio}`) && rb.includes('se conserva sin cambios')
+      && (await B.page.getByRole('textbox', { name: 'Revisión' }).inputValue()) === '1' && (await B.page.getByRole('combobox', { name: 'Revisó' }).inputValue()) === R.me.public_id
+      && (await B.page.getByRole('combobox', { name: 'Autorizó' }).inputValue()) === A.me.public_id && (await B.page.getByLabel('% margen partida 1').inputValue()) === '15'
+      && (await B.page.getByLabel('Tiempo de entrega ofrecido').inputValue()) === '5 días' && await B.page.getByRole('button', { name: /Guardar cotización al cliente/ }).isEnabled(), rb);
+    check('la partida usa el «Costo de la Rev. 0» guardado', flat(await B.page.getByTestId('cq-line').first().innerText()).includes(`Costo de la Rev. 0 · ${cq.folio}`));
+    await B.page.getByLabel('% margen partida 1').fill('18');
+    const crv = B.page.waitForResponse(r => r.request().method() === 'POST' && /\/quotes\/customer-quotes$/.test(r.url()));
+    await B.page.getByRole('button', { name: /Guardar cotización al cliente/ }).click();
+    const rr = await crv; const ro = await rr.json(); const rbody = rr.request().postDataJSON();
+    check('guardar la revisión: 201, folio «base-1», revision_of y costo de la revisión anterior', rr.status() === 201 && ro.folio === `${cq.folio}-1` && ro.revision === 1 && rbody.revision_of === cq.id
+      && rbody.lines[0].source === 'previous' && rbody.lines[0].quote_id === cq.id && rbody.lines[0].margin === '18', JSON.stringify(ro).slice(0, 200));
+    await B.page.locator('[data-testid="cq-edit-banner"]', { hasText: ro.folio }).waitFor({ timeout: 20000 });
+    check('tras guardar, la revisión se abre como borrador editable (Rev. 1)', flat(await B.page.getByTestId('cq-edit-banner').innerText()).startsWith(`Editando el borrador ${ro.folio} · Rev. 1`));
+    const base1 = (await B.api(`/api/v1/quotes/customer-quotes/${cq.id}`)).item;
+    check('la cotización autorizada no cambió', base1.internal_approval_status === 'approved' && base1.legacy_status === 'Autorizada internamente');
     // ---------- 6) Devolución a borrador con motivo (otra cotización) ----------
     const cq2 = await draft('B');
     const csrf2 = (await B.api('/api/v1/auth/csrf')).csrf_token;

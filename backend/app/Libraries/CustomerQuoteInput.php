@@ -96,7 +96,7 @@ final class CustomerQuoteInput
         if (! is_array($j) || array_is_list($j)) {
             self::bad('body');
         }
-        $allowed = ['requisition_id', 'issue_date', 'valid_until', 'currency', 'preparer_id', 'reviewer_id', 'approver_id', 'lead_time', 'delivery_place', 'payment_terms', 'warranty', 'inclusions', 'exclusions', 'notes',
+        $allowed = ['requisition_id', 'revision_of', 'issue_date', 'valid_until', 'currency', 'preparer_id', 'reviewer_id', 'approver_id', 'lead_time', 'delivery_place', 'payment_terms', 'warranty', 'inclusions', 'exclusions', 'notes',
             'fx_date', 'usd_mxn', 'eur_mxn', 'fx_source', 'discount', 'vat', 'sf_enabled', 'sf_pct', 'sf_comments', 'lines'];
         if (array_diff(array_keys($j), $allowed) !== []) {
             self::bad('body');
@@ -104,6 +104,11 @@ final class CustomerQuoteInput
         $req = $j['requisition_id'] ?? null;
         if (! $edit && ! self::uuid($req)) {
             self::bad('requisition_id');
+        }
+        // Nueva revisión (Rev. N+1) a partir de una cotización existente: solo en el alta.
+        $revOf = $j['revision_of'] ?? null;
+        if ($revOf !== null && ($edit || ! self::uuid($revOf))) {
+            self::bad('revision_of');
         }
         $issue = self::date($j['issue_date'] ?? null, 'issue_date', true);
         $valid = self::date($j['valid_until'] ?? null, 'valid_until', true);
@@ -137,7 +142,7 @@ final class CustomerQuoteInput
             if (isset($out[$l['line_id']])) {
                 self::bad('lines');
             }
-            if (! in_array($l['source'] ?? null, ['award', 'offer'], true) || ! self::uuid($l['quote_id'] ?? null)) {
+            if (! in_array($l['source'] ?? null, ['award', 'offer', 'previous'], true) || ! self::uuid($l['quote_id'] ?? null)) {
                 self::bad($f);
             }
             $qty = self::dec($l['qty'] ?? null, $f);
@@ -155,7 +160,7 @@ final class CustomerQuoteInput
                 'margin' => self::pct($l['margin'] ?? null, $f, 1000), 'brand_model' => trim($brand)];
         }
         return [
-            'requisition_id' => $edit ? null : $req, 'issue_date' => $issue, 'valid_until' => $valid, 'currency' => $currency, 'preparer_id' => $j['preparer_id'], 'reviewer_id' => $j['reviewer_id'], 'approver_id' => $j['approver_id'],
+            'requisition_id' => $edit ? null : $req, 'revision_of' => $edit ? null : $revOf, 'issue_date' => $issue, 'valid_until' => $valid, 'currency' => $currency, 'preparer_id' => $j['preparer_id'], 'reviewer_id' => $j['reviewer_id'], 'approver_id' => $j['approver_id'],
             'lead_time' => self::text($j, 'lead_time', 500), 'delivery_place' => self::text($j, 'delivery_place', 500), 'payment_terms' => self::text($j, 'payment_terms', 500),
             'warranty' => self::text($j, 'warranty', 500), 'inclusions' => self::text($j, 'inclusions', 4000), 'exclusions' => self::text($j, 'exclusions', 4000), 'notes' => self::text($j, 'notes', 4000),
             'fx_date' => self::date($j['fx_date'] ?? null, 'fx_date', false), 'usd_mxn' => self::rate($j['usd_mxn'] ?? null, 'usd_mxn'), 'eur_mxn' => self::rate($j['eur_mxn'] ?? null, 'eur_mxn'),

@@ -115,6 +115,7 @@ $routes->post('api/v1/quotes/rfqs', 'SupplierQuoteWriteController::createRfq');
 $routes->post('api/v1/quotes/rfqs/(:segment)/mark-sent', 'SupplierQuoteWriteController::markRfqSent/$1');
 // Cotizaciones › Cotización formal al cliente (tarjeta 6): BORRADOR INTERNO (alta y edición). Emitir, autorizar y enviar siguen bloqueados.
 $routes->get('api/v1/quotes/customer-quotes/(:segment)/draft', 'QuoteController::customerQuoteDraft/$1');
+$routes->get('api/v1/quotes/customer-quotes/(:segment)/internal', 'QuoteController::customerQuoteInternal/$1');
 $routes->post('api/v1/quotes/customer-quotes', 'SupplierQuoteWriteController::createCustomerQuote');
 $routes->put('api/v1/quotes/customer-quotes/(:segment)', 'SupplierQuoteWriteController::updateCustomerQuote/$1');
 // Control interno de la cotización al cliente (30 nov 2026): validar comprador → revisar → autorizar; devolver a borrador.

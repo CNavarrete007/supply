@@ -66,17 +66,18 @@ export function decisionText(row, en = false) {
 }
 
 /**
- * EDITAR (tarjetas 8 y 9 → tarjeta 6): solo el BORRADOR de SupplyFlow vigente (sin validar, sin decisión) se abre en la tarjeta 6
- * con su requisición; en cualquier otro caso devuelve el motivo y qué hacer. { ok, requisition_id, folio } | { ok: false, reason }.
+ * EDITAR (tarjetas 8 y 9 → tarjeta 6). { ok, mode: 'edit' | 'revision', requisition_id, folio, revision_of } | { ok: false, reason }.
+ * - Borrador de SupplyFlow vigente sin validar → se edita (mode 'edit').
+ * - Importada del sistema original, autorizada, enviada o decidida → se abre en el formulario con todos sus datos como NUEVA
+ *   REVISIÓN (Rev. N+1) que se edita y guarda; la original no se modifica (autorizado por el usuario, 30 nov 2026).
+ * - En revisión interna → se devuelve a borrador en la tarjeta 9; sustituida o cancelada → se usa la vigente.
  */
 export function editTarget(row, en = false) {
   const m = (es, e) => (en ? e : es); const f = row?.folio || '';
-  if (!row?.supplyflow) return { ok: false, reason: m(`${f} se importó del sistema original: se conserva como expediente y se consulta con VER PDF. Para continuar ese proceso, captura la requisición en «Registro de requisición».`, `${f} was imported from the original system: it is kept as a record (see VIEW PDF). To continue that process, capture the requisition in "Requisition record".`) };
-  if (row.is_current === false || row.status_key === 'superseded') return { ok: false, reason: m(`${f} es una revisión sustituida: se edita la revisión vigente.`, `${f} is a superseded revision: edit the current one.`) };
-  if (row.document_status === 'draft' && row.internal_approval_status === 'not_requested' && row.client_decision_status === 'not_recorded') return { ok: true, requisition_id: row.requisition_id, folio: f };
-  if (row.internal_approval_status === 'under_review' || row.internal_approval_status === 'reviewed') return { ok: false, reason: m(`${f} está en revisión interna y ya no se edita. Para corregirla, el Comprador, Revisó o Autorizó asignados la devuelven a borrador (con motivo) en la tarjeta 9; después se edita aquí.`, `${f} is under internal review and can no longer be edited. To correct it, the assigned buyer, reviewer or approver returns it to draft (with a reason) in card 9; then it is edited here.`) };
-  if (row.internal_approval_status === 'approved') return { ok: false, reason: m(`${f} ya está autorizada internamente: un cambio se pide con MODIFICAR DESDE REQ. (genera la siguiente revisión con trazabilidad).`, `${f} is already internally authorized: request a change with MODIFY FROM REQ. (creates the next revision with traceability).`) };
-  return { ok: false, reason: m(`${f} ya fue enviada o decidida: no se edita. Usa MODIFICAR DESDE REQ. para generar la siguiente revisión.`, `${f} was already sent or decided: it is not edited. Use MODIFY FROM REQ. to create the next revision.`) };
+  if (row?.is_current === false || ['superseded', 'cancelled'].includes(row?.document_status) || row?.status_key === 'superseded') return { ok: false, reason: m(`${f} es una revisión sustituida o cancelada: se edita la revisión vigente.`, `${f} is a superseded or cancelled revision: edit the current one.`) };
+  if (row?.supplyflow && row.document_status === 'draft' && row.internal_approval_status === 'not_requested' && row.client_decision_status === 'not_recorded') return { ok: true, mode: 'edit', requisition_id: row.requisition_id, folio: f };
+  if (row?.supplyflow && (row.internal_approval_status === 'under_review' || row.internal_approval_status === 'reviewed')) return { ok: false, reason: m(`${f} está en revisión interna y ya no se edita. Para corregirla, el Comprador, Revisó o Autorizó asignados la devuelven a borrador (con motivo) en la tarjeta 9; después se edita aquí.`, `${f} is under internal review and can no longer be edited. To correct it, the assigned buyer, reviewer or approver returns it to draft (with a reason) in card 9; then it is edited here.`) };
+  return { ok: true, mode: 'revision', requisition_id: row?.requisition_id, folio: f, revision_of: row?.id };
 }
 
 /** VALIDAR COMPRADOR solo aplica a cotizaciones que aún esperan la validación interna. */

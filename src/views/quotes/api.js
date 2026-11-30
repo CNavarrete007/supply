@@ -62,4 +62,5 @@ export const updateCustomerQuote = op => (uuid(op.id) ? write('PUT', `/api/v1/qu
 export const customerQuoteStep = op => (uuid(op.id) && ['validate-buyer', 'review', 'authorize', 'return'].includes(op.step)
   ? write('POST', `/api/v1/quotes/customer-quotes/${encodeURIComponent(op.id)}/${op.step}`, { data: op.step === 'return' ? { reason: op.reason } : {}, key: op.key, version: op.version })
   : Promise.reject(new Error('Operación inválida.')));
+export const getCustomerQuoteInternal = (id, s) => (uuid(id) ? getJson(`/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/internal`, s) : Promise.reject(new Error('Identificador inválido.')));
 export const getCustomerQuoteDraft = (id, s) => (uuid(id) ? getJson(`/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/draft`, s) : Promise.reject(new Error('Identificador inválido.')));

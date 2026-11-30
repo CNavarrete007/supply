@@ -11,7 +11,8 @@ sf_sq AS (SELECT q.*, e.public_id FROM supplier_quotes q JOIN business_entities 
           WHERE e.imported_at IS NULL AND e.legacy_id IS NULL AND q.folio REGEXP '^COT-[0-9]{4}-[0-9]{4,}$' AND q.rfq_id IS NOT NULL),
 sf_cq AS (SELECT v.*, e.public_id, cq.series_reference FROM customer_quote_versions v JOIN customer_quotes cq ON cq.id = v.customer_quote_id AND cq.organization_id = v.organization_id
           JOIN business_entities e ON e.id = v.id AND e.organization_id = v.organization_id
-          WHERE cq.series_reference LIKE 'sf:%' AND e.imported_at IS NULL AND e.legacy_id IS NULL)
+          WHERE e.imported_at IS NULL AND e.legacy_id IS NULL AND v.calculation_version = 'sf-cq-v1'), -- versiones creadas en SupplyFlow (Rev. 0 y revisiones, también de familias importadas)
+sf_rev AS (SELECT * FROM sf_cq WHERE supersedes_version_id IS NOT NULL)
 SELECT '00 · RFQ registradas en SupplyFlow (informativo)' AS verificacion, (SELECT COUNT(*) FROM sf_rfq) AS anomalias
 UNION ALL SELECT '00 · Cotizaciones de proveedor registradas en SupplyFlow (informativo)', (SELECT COUNT(*) FROM sf_sq)
 UNION ALL SELECT '00 · Borradores de cotización al cliente de SupplyFlow (informativo)', (SELECT COUNT(*) FROM sf_cq)
@@ -49,8 +50,8 @@ UNION ALL SELECT '19 · Cot. proveedor: sin evento quote.recorded / bitácora su
           OR NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.organization_id = q.organization_id AND a.subject_entity_id = q.id AND a.module_code = 'quotes' AND a.action_code = 'supplier_quote.create'))
 -- Tarjeta 6 · borrador de cotización al cliente
 UNION ALL SELECT '20 · Cot. cliente: folio duplicado en la serie de SupplyFlow', (SELECT COUNT(*) FROM (SELECT 1 FROM sf_cq GROUP BY organization_id, folio HAVING COUNT(*) > 1) d)
-UNION ALL SELECT '21 · Cot. cliente: serie ≠ sf:<folio de la Rev. 0>', (SELECT COUNT(*) FROM sf_cq WHERE version_number = 1 AND series_reference <> CONCAT('sf:', folio))
-UNION ALL SELECT '22 · Cot. cliente: la requisición tiene además otra cotización al cliente', (SELECT COUNT(*) FROM sf_cq v WHERE EXISTS (SELECT 1 FROM customer_quotes o
+UNION ALL SELECT '21 · Cot. cliente: serie ≠ sf:<folio de la Rev. 0> (familias creadas en SupplyFlow)', (SELECT COUNT(*) FROM sf_cq WHERE version_number = 1 AND supersedes_version_id IS NULL AND series_reference <> CONCAT('sf:', folio))
+UNION ALL SELECT '22 · Cot. cliente: la requisición tiene además otra cotización al cliente', (SELECT COUNT(*) FROM sf_cq v WHERE v.supersedes_version_id IS NULL AND EXISTS (SELECT 1 FROM customer_quotes o
           WHERE o.organization_id = v.organization_id AND o.requisition_id = v.requisition_id AND o.id <> v.customer_quote_id))
 UNION ALL SELECT '23 · Cot. cliente: emitida, enviada o con decisión del cliente (siguen bloqueadas)', (SELECT COUNT(*) FROM sf_cq WHERE document_status <> 'draft'
           OR client_decision_status <> 'not_recorded' OR issued_at IS NOT NULL OR locked_at IS NOT NULL)
@@ -72,7 +73,7 @@ UNION ALL SELECT '30 · Cot. cliente: total ≠ terceros + Service Fee; IVA ≠ 
           OR ABS(tax_amount - (third_party_tax_amount + service_fee_tax_amount)) > 0.005)
 UNION ALL SELECT '31 · Cot. cliente: partida de otra requisición', (SELECT COUNT(*) FROM sf_cq v JOIN customer_quote_items i ON i.organization_id = v.organization_id AND i.customer_quote_version_id = v.id
           LEFT JOIN requisition_items r ON r.id = i.requisition_item_id AND r.organization_id = i.organization_id WHERE r.id IS NULL OR r.requisition_id <> v.requisition_id)
-UNION ALL SELECT '32 · Cot. cliente: sin evento cq.draft_saved / bitácora customer_quote.draft_create', (SELECT COUNT(*) FROM sf_cq v WHERE v.version_number = 1 AND (NOT EXISTS (SELECT 1 FROM workflow_events w
+UNION ALL SELECT '32 · Cot. cliente: sin evento cq.draft_saved / bitácora customer_quote.draft_create', (SELECT COUNT(*) FROM sf_cq v WHERE (NOT EXISTS (SELECT 1 FROM workflow_events w
           WHERE w.organization_id = v.organization_id AND w.entity_id = v.requisition_id AND w.action_code = 'cq.draft_saved' AND JSON_VALUE(w.payload_json, '$.customer_quote') = v.public_id)
           OR NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.organization_id = v.organization_id AND a.subject_entity_id = v.id AND a.module_code = 'quotes' AND a.action_code = 'customer_quote.draft_create')))
 -- Control interno (30 nov 2026): firmas electrónicas coherentes con cada paso
@@ -87,6 +88,13 @@ UNION ALL SELECT '36 · Control interno: autorizada sin firma de quien autorizó
           AND g.document_sha256 = v.approved_content_sha256)))
 UNION ALL SELECT '37 · Control interno: firmas internas sin sesión, sin huella o sin verificar', (SELECT COUNT(*) FROM signature_evidence g WHERE g.signature_role IN ('cq_buyer', 'cq_reviewer', 'cq_approver')
           AND (g.signer_auth_session_id IS NULL OR g.document_sha256 IS NULL OR g.integrity_verification_status <> 'verified' OR g.signer_user_id IS NULL))
+-- Nuevas revisiones (Rev. N+1) creadas desde EDITAR sobre una cotización importada o autorizada (30 nov 2026)
+UNION ALL SELECT '33 · Revisión: no está en la misma familia ni en la misma requisición que su base', (SELECT COUNT(*) FROM sf_rev r JOIN customer_quote_versions b ON b.id = r.supersedes_version_id AND b.organization_id = r.organization_id
+          WHERE b.customer_quote_id <> r.customer_quote_id OR b.requisition_id <> r.requisition_id)
+UNION ALL SELECT '34 · Revisión: su número no es mayor que el de su base', (SELECT COUNT(*) FROM sf_rev r JOIN customer_quote_versions b ON b.id = r.supersedes_version_id AND b.organization_id = r.organization_id
+          WHERE COALESCE(r.legacy_revision_number, r.version_number - 1) <= COALESCE(b.legacy_revision_number, b.version_number - 1) OR r.version_number <= b.version_number)
+UNION ALL SELECT '35 · Revisión: folio repetido en la organización', (SELECT COUNT(*) FROM sf_rev r WHERE EXISTS (SELECT 1 FROM customer_quote_versions o WHERE o.organization_id = r.organization_id AND o.folio = r.folio AND o.id <> r.id))
+
 -- Idempotencia y control de versión
 UNION ALL SELECT '40 · Claves de idempotencia de Cotizaciones sin completar (> 1 h)', (SELECT COUNT(*) FROM idempotency_keys k WHERE k.endpoint_code LIKE '%quote%'
           AND k.state_code NOT IN ('completed', 'succeeded', 'done') AND k.created_at < UTC_TIMESTAMP() - INTERVAL 1 HOUR)

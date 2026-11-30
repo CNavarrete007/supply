@@ -20,8 +20,11 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
 {
     public const CALCULATION = 'sf-cq-v1';
 
-    /** Active requisition lines with their current cost source (award, else the chosen registered offer). */
-    private function lines(int $org, int $rid, array $p): array
+    /**
+     * Active requisition lines with their current cost source: award; else the chosen registered offer; else, in a revision,
+     * the cost recorded in the previous revision ($prev = its public id).
+     */
+    private function lines(int $org, int $rid, array $p, ?string $prev = null): array
     {
         $active = [];
         foreach ($this->rows("SELECT id,public_id,line_number,description,unit_label FROM requisition_items WHERE organization_id=? AND requisition_id=? AND line_status='active' ORDER BY line_number,id", [$org, $rid]) as $l) {
@@ -44,6 +47,17 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
                 }
                 $src = ['award_id' => (int) $award['id'], 'cost' => (float) $award['unit_price'], 'cost_text' => (string) $award['unit_price'], 'currency' => $award['currency_code'],
                     'text' => mb_substr("Adjudicación vigente · {$award['legal_name']} ({$award['folio']})", 0, 255)];
+            } elseif ($s['source'] === 'previous') {
+                $pi = $prev === null || $s['quote_id'] !== $prev ? null : $this->one("SELECT COALESCE(i.original_cost_amount,i.cost_amount) AS cost,
+                    CASE WHEN i.original_cost_amount IS NOT NULL AND i.original_cost_currency IS NOT NULL THEN i.original_cost_currency ELSE v.currency_code END AS currency,
+                    v.folio,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision FROM customer_quote_items i
+                    JOIN customer_quote_versions v ON v.id=i.customer_quote_version_id AND v.organization_id=i.organization_id JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
+                    WHERE i.organization_id=? AND i.requisition_item_id=? AND ve.public_id=? AND i.cost_amount IS NOT NULL ORDER BY i.id LIMIT 1", [$org, $l['id'], $prev]);
+                if (! $pi) {
+                    throw new QuoteConflict('COST_SOURCE_CHANGED', "Partida {$l['line_number']}: la revisión anterior no tiene costo para esta partida; vuelve a abrir la cotización.", 409, 'line:' . $pub);
+                }
+                $src = ['award_id' => null, 'cost' => (float) $pi['cost'], 'cost_text' => (string) $pi['cost'], 'currency' => $pi['currency'],
+                    'text' => mb_substr("Costo de la Rev. {$pi['revision']} ({$pi['folio']})", 0, 255)];
             } else {
                 $offer = $this->one("SELECT it.unit_price,q.currency_code,s.legal_name,q.folio FROM supplier_quote_items it
                     JOIN supplier_quotes q ON q.id=it.supplier_quote_id AND q.organization_id=it.organization_id JOIN business_entities qe ON qe.id=q.id AND qe.organization_id=q.organization_id
@@ -102,6 +116,57 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
         $docOver = $over($evaluated, $pol['document_limit']);
         return ['status' => $unitOver || $docOver ? 'exceeds' : 'within', 'level' => $unitOver || $docOver ? null : 1, 'max_unit' => CustomerQuoteInput::r2($maxUnit),
             'evaluated' => CustomerQuoteInput::r2($evaluated), 'unit_over' => $unitOver, 'doc_over' => $docOver, 'currency' => $pc, 'note' => 'Evaluación informativa del borrador; no autoriza la cotización.'];
+    }
+
+    /**
+     * Base de una nueva revisión (autorizado por el usuario, 30 nov 2026): la cotización vigente de la requisición (importada,
+     * autorizada, enviada o decidida). La base NO se modifica; la nueva revisión va en su misma familia (Rev. N+1).
+     */
+    private function revisionBase(int $org, int $rid, string $reqFolio, string $public): array
+    {
+        $b = $this->one("SELECT v.id,v.customer_quote_id,v.folio,v.version_number,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision,v.document_status,v.internal_approval_status,
+            v.client_decision_status,COALESCE(v.legacy_status,v.document_status) AS status,(ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported
+            FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
+            WHERE v.organization_id=? AND v.requisition_id=? AND ve.public_id=? AND ve.archived_at IS NULL", [$org, $rid, $public]);
+        if (! $b) {
+            throw new QuoteConflict('NOT_FOUND', 'La cotización base no pertenece a esta requisición.', 404, 'revision_of');
+        }
+        $own = ! (int) $b['imported'];
+        if ($own && $b['document_status'] === 'draft' && $b['internal_approval_status'] === 'not_requested' && $b['client_decision_status'] === 'not_recorded') {
+            throw new QuoteConflict('DRAFT_EXISTS', "{$b['folio']} es un borrador: se edita directamente.", 409, 'revision_of');
+        }
+        if ($own && in_array($b['internal_approval_status'], ['under_review', 'reviewed'], true)) {
+            throw new QuoteConflict('IN_REVIEW', "{$b['folio']} está en revisión interna: para corregirla, devuélvela a borrador en la tarjeta 9.", 409, 'revision_of');
+        }
+        if (in_array($b['document_status'], ['superseded', 'cancelled'], true)) {
+            throw new QuoteConflict('NOT_CURRENT_REVISION', "{$b['folio']} está sustituida o cancelada: la nueva revisión se genera desde la vigente.", 409, 'revision_of');
+        }
+        $draft = $this->one("SELECT v.folio FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
+            WHERE v.organization_id=? AND v.requisition_id=? AND ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft'
+              AND v.internal_approval_status='not_requested' AND v.client_decision_status='not_recorded' LIMIT 1", [$org, $rid]);
+        if ($draft) {
+            throw new QuoteConflict('DRAFT_EXISTS', "La requisición {$reqFolio} ya tiene el borrador {$draft['folio']}: edítalo.", 409, 'revision_of');
+        }
+        $max = (int) ($this->one('SELECT MAX(COALESCE(legacy_revision_number,version_number-1)) AS m FROM customer_quote_versions WHERE organization_id=? AND requisition_id=?', [$org, $rid])['m'] ?? 0);
+        if ((int) $b['revision'] < $max) {
+            throw new QuoteConflict('NOT_CURRENT_REVISION', "Hay una revisión más reciente que {$b['folio']} (Rev. {$max}): genera la nueva revisión desde esa.", 409, 'revision_of');
+        }
+        $b['next_revision'] = $max + 1;
+        $b['next_version'] = (int) ($this->one('SELECT MAX(version_number) AS m FROM customer_quote_versions WHERE organization_id=? AND customer_quote_id=?', [$org, (int) $b['customer_quote_id']])['m'] ?? 0) + 1;
+        return $b;
+    }
+
+    /** Folio de la revisión: el de la base sin sufijo de revisión + «-N» (como el sistema original: COT-AAAA-NNNN-1). */
+    private function revisionFolio(int $org, array $b): string
+    {
+        $root = preg_replace('/-R?\d{1,3}$/D', '', (string) $b['folio']) ?: (string) $b['folio'];
+        for ($n = (int) $b['next_revision']; $n < (int) $b['next_revision'] + 50; $n++) {
+            $f = $root . '-' . $n;
+            if (! $this->one('SELECT 1 AS x FROM customer_quote_versions WHERE organization_id=? AND folio=? LIMIT 1', [$org, $f])) {
+                return $f;
+            }
+        }
+        throw new QuoteConflict('FOLIO_UNAVAILABLE', "No hay folio de revisión disponible para {$b['folio']}.");
     }
 
     private function preparer(int $org, string $public): array
@@ -213,10 +278,11 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
                 throw new QuoteConflict('REQUISITION_ARCHIVED', "La requisición {$req['folio']} está archivada.");
             }
             $rid = (int) $req['id'];
-            $prior = $this->one("SELECT v.folio,ve.public_id AS id,v.document_status,v.internal_approval_status,v.client_decision_status,COALESCE(v.legacy_status,v.document_status) AS status,
+            $revBase = $p['revision_of'] ? $this->revisionBase($org, $rid, (string) $req['folio'], (string) $p['revision_of']) : null;
+            $prior = $revBase ? null : $this->one("SELECT v.folio,ve.public_id AS id,v.document_status,v.internal_approval_status,v.client_decision_status,COALESCE(v.legacy_status,v.document_status) AS status,
                 (ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision
                 FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
-                WHERE v.organization_id=? AND v.requisition_id=? ORDER BY v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
+                WHERE v.organization_id=? AND v.requisition_id=? ORDER BY COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
             if ($prior) {
                 $draft = ! (int) $prior['imported'] && $prior['document_status'] === 'draft' && $prior['internal_approval_status'] === 'not_requested' && $prior['client_decision_status'] === 'not_recorded';
                 throw $draft
@@ -229,21 +295,27 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
             $this->currency($p['currency']);
             $prep = $this->preparer($org, $p['preparer_id']);
             $who = $this->assignees($org, $p, $prep);
-            $lines = $this->lines($org, $rid, $p);
+            $lines = $this->lines($org, $rid, $p, $revBase ? (string) $p['revision_of'] : null);
             $t = CustomerQuoteInput::totals(array_map(static fn ($l) => $l['price']['subtotal'], $lines), $p);
             if ($t['total'] >= 1e14) {
                 throw new \InvalidArgumentException('lines');
             }
             $pol = $this->policy($org);
             $eval = self::evaluate($pol, $lines, $t, $p);
-            $folio = $this->nextFolio($org, $p['issue_date']);
+            $folio = $revBase ? $this->revisionFolio($org, $revBase) : $this->nextFolio($org, $p['issue_date']);
+            $revision = $revBase ? (int) $revBase['next_revision'] : 0;
             $now = gmdate('Y-m-d H:i:s');
             $entity = fn (string $kind) => [$this->insert('business_entities', ['organization_id' => $org, 'public_id' => $pub = self::uuid(), 'entity_kind' => $kind, 'created_at' => $now, 'updated_at' => $now,
                 'created_by' => $actor, 'updated_by' => $actor, 'row_version' => 1]), $pub];
-            [$cqId] = $entity('customer_quote');
-            $this->insert('customer_quotes', ['id' => $cqId, 'organization_id' => $org, 'requisition_id' => $rid, 'client_id' => $req['client_id'], 'series_reference' => 'sf:' . $folio, 'migration_grouping_status' => 'not_applicable']);
+            if ($revBase) {
+                $cqId = (int) $revBase['customer_quote_id']; // misma familia: la base no se toca
+            } else {
+                [$cqId] = $entity('customer_quote');
+                $this->insert('customer_quotes', ['id' => $cqId, 'organization_id' => $org, 'requisition_id' => $rid, 'client_id' => $req['client_id'], 'series_reference' => 'sf:' . $folio, 'migration_grouping_status' => 'not_applicable']);
+            }
             [$vId, $vPub] = $entity('customer_quote_version');
-            $this->insert('customer_quote_versions', ['id' => $vId, 'organization_id' => $org, 'customer_quote_id' => $cqId, 'requisition_id' => $rid, 'version_number' => 1, 'folio' => $folio,
+            $this->insert('customer_quote_versions', ['id' => $vId, 'organization_id' => $org, 'customer_quote_id' => $cqId, 'requisition_id' => $rid,
+                'version_number' => $revBase ? (int) $revBase['next_version'] : 1, 'legacy_revision_number' => $revBase ? $revision : null, 'supersedes_version_id' => $revBase ? (int) $revBase['id'] : null, 'folio' => $folio,
                 'document_status' => 'draft', 'internal_approval_status' => 'not_requested', 'client_decision_status' => 'not_recorded', 'legacy_status' => 'Borrador',
                 'client_snapshot' => self::json(['clientId' => $req['client_public']]), 'financial_breakdown_provenance' => 'calculated', 'calculation_version' => self::CALCULATION,
                 'reconciliation_status' => 'not_required'] + self::versionValues($p, $lines, $t, $prep, $who, $pol, $eval));
@@ -252,11 +324,12 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
                     'resolution_status' => 'resolved', 'description' => $l['description'], 'unit_label' => $l['unit_label'], 'pricing_formula_code' => self::CALCULATION, 'cost_is_manual' => 0] + self::itemValues($l, $p));
             }
             $sum = self::summary($p, $t, $eval, $folio);
-            $this->event($org, $rid, $actor, 'customer_quote', 'cq.draft_saved', 'draft', ['customer_quote' => $vPub, 'requisition' => $req['folio'], 'lines' => count($lines)] + $sum,
-                "Borrador de cotización al cliente {$folio} (Rev. 0) guardado: total {$t['total']} {$p['currency']}.");
-            $this->audit($org, $vId, $actor, 'customer_quote.draft_create', ['requisition' => $req['folio'], 'after' => $sum, 'lines' => array_map(static fn ($l) => ['line' => $l['line_number'], 'cost' => $l['src']['text'],
+            $this->event($org, $rid, $actor, 'customer_quote', 'cq.draft_saved', 'draft', ['customer_quote' => $vPub, 'requisition' => $req['folio'], 'lines' => count($lines),
+                'revision' => $revision, 'revision_of' => $revBase['folio'] ?? null] + $sum,
+                "Borrador de cotización al cliente {$folio} (Rev. {$revision}) guardado" . ($revBase ? " como nueva revisión de {$revBase['folio']} (que se conserva sin cambios)" : '') . ": total {$t['total']} {$p['currency']}.");
+            $this->audit($org, $vId, $actor, 'customer_quote.draft_create', ['requisition' => $req['folio'], 'revision_of' => $revBase ? ['folio' => $revBase['folio'], 'revision' => (int) $revBase['revision'], 'status' => $revBase['status']] : null, 'after' => $sum, 'lines' => array_map(static fn ($l) => ['line' => $l['line_number'], 'cost' => $l['src']['text'],
                 'qty' => $l['qty'], 'handling' => $l['handling'], 'margin' => $l['margin'], 'unit' => $l['price']['unit']], $lines)]);
-            $out = ['id' => $vPub, 'folio' => $folio, 'revision' => 0, 'status' => 'Borrador', 'requisition' => $req['folio'], 'requisition_id' => $p['requisition_id'], 'currency' => $p['currency'],
+            $out = ['id' => $vPub, 'folio' => $folio, 'revision' => $revision, 'revision_of' => $revBase['folio'] ?? null, 'status' => 'Borrador', 'requisition' => $req['folio'], 'requisition_id' => $p['requisition_id'], 'currency' => $p['currency'],
                 'total' => $t['total'], 'lines' => count($lines), 'approval' => $eval['status'], 'version' => 1, 'replayed' => false];
             $this->finish($org, $actor, $endpoint, $key, 201, $out);
             $this->db->commit();
@@ -300,7 +373,8 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
             $this->currency($p['currency']);
             $prep = $this->preparer($org, $p['preparer_id']);
             $who = $this->assignees($org, $p, $prep);
-            $lines = $this->lines($org, (int) $v['requisition_id'], $p);
+            $prevPub = $v['supersedes_version_id'] === null ? null : ($this->one('SELECT public_id FROM business_entities WHERE organization_id=? AND id=?', [$org, (int) $v['supersedes_version_id']])['public_id'] ?? null);
+            $lines = $this->lines($org, (int) $v['requisition_id'], $p, $prevPub);
             $items = [];
             foreach ($this->rows('SELECT id,requisition_item_id FROM customer_quote_items WHERE organization_id=? AND customer_quote_version_id=?', [$org, $v['id']]) as $i) {
                 $items[(int) $i['requisition_item_id']] = (int) $i['id'];

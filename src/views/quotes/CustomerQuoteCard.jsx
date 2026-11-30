@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, AlertCircle, Lock, CheckCircle2, RotateCw, Printer, X } from 'lucide-react';
-import { getRfqSetup, listRfqRequisitions, getRfqRequisition, getComparison, getCustomerQuoteSetup, createCustomerQuote, updateCustomerQuote, getCustomerQuoteDraft } from './api';
+import { getRfqSetup, listRfqRequisitions, getRfqRequisition, getComparison, getCustomerQuoteSetup, createCustomerQuote, updateCustomerQuote, getCustomerQuoteDraft, getCustomerQuoteInternal } from './api';
 import { QuoteWriteStatus } from './QuoteWriteStatus.jsx';
 import { money } from './model.mjs';
 import { docModel, quoteDocHtml } from './quoteDocument.mjs';
 import { internalReference } from './rfq.mjs';
-import { CURRENCIES, emptyCq, linesFromComparison, priceLine, cqTotals, approvalLevel, validateCq, previewData, CQ_SAVE_STATUS, cqPayload, cqFromDraft, cqExistingBlock, cqSavedText, cqSaveError, cqReqOption, cqReqSummary } from './customerQuoteBuilder.mjs';
+import { CURRENCIES, emptyCq, linesFromComparison, priceLine, cqTotals, approvalLevel, validateCq, previewData, CQ_SAVE_STATUS, cqPayload, cqFromDraft, cqExistingBlock, cqSavedText, cqSaveError, cqReqOption, cqReqSummary, cqFromBase } from './customerQuoteBuilder.mjs';
 
 // Tarjeta 6 · Cotización formal al cliente (diseño Grupo Gerez). Partidas y costos salen de la adjudicación vigente o
 // de la mejor oferta registrada en MariaDB; precio de venta, descuento, IVA, Service Fee y nivel de aprobación se
@@ -38,6 +38,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   const [saving, setSaving] = useState(false); const [msg, setMsg] = useState(null); const [srvErr, setSrvErr] = useState({}); const [rev, setRev] = useState(0);
   const pending = useRef(null); // { sig, key }: retrying the SAME save reuses its Idempotency-Key
   const [extraReq, setExtraReq] = useState(null); // requisición abierta desde EDITAR (tarjetas 8/9) aunque no esté en la página del selector
+  const [revBase, setRevBase] = useState(null); // nueva revisión: datos internos de la cotización base (importada/autorizada), que no se modifica
   const cardRef = useRef(null);
   const setup = useLoad(s => getRfqSetup(s), [refresh]);
   const cqSetup = useLoad(s => getCustomerQuoteSetup(s), [refresh]);
@@ -48,10 +49,12 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   useEffect(() => {
     if (!openReq?.requisition_id) return undefined;
     const c = new AbortController();
-    getRfqRequisition(openReq.requisition_id, c.signal).then(d => {
-      const it = d?.item; if (!it) return;
-      setExtraReq(it); setLines([]); setTouched({}); setSrvErr({}); setSaveTry(false); pending.current = null;
-      setForm(f => ({ ...f, buyer: it.buyer_key, requisition: it.id, delivery_place: '' }));
+    // Sin validación del contratista (algunos expedientes importados) la requisición no está en la lista por comprador: se abre directo.
+    const reqDetail = getRfqRequisition(openReq.requisition_id, c.signal).catch(e => { if (e?.status === 404 && openReq.revision_of) return { item: null }; throw e; });
+    Promise.all([reqDetail, openReq.revision_of ? getCustomerQuoteInternal(openReq.revision_of, c.signal) : null]).then(([d, b]) => {
+      const it = d?.item || (b ? { id: openReq.requisition_id, buyer_key: '', folio: '', client_name: '', noValidation: true } : null); if (!it) return;
+      setExtraReq(it); setRevBase(b || null); setLines([]); setTouched({}); setSrvErr({}); setSaveTry(false); pending.current = null;
+      setForm(f => ({ ...f, buyer: it.buyer_key, buyer_free: Boolean(it.noValidation), requisition: it.id, delivery_place: '' }));
       setMsg({ kind: 'info', text: tx(`Abriendo ${openReq.folio || 'la cotización'} para editarla…`, `Opening ${openReq.folio || 'the quote'} to edit it…`) });
     }).catch(e => { if (!c.signal.aborted) setMsg({ kind: 'error', text: tx(`No se pudo abrir ${openReq.folio || 'la cotización'}: ${e.message}`, `Could not open ${openReq.folio || 'the quote'}: ${e.message}`) }); })
       .finally(() => { if (!c.signal.aborted) onOpened?.(); });
@@ -62,7 +65,11 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   // Borrador interno ya registrado en SupplyFlow para esta requisición: se abre para editarlo (If-Match = su versión).
   const draft = useLoad(s => getCustomerQuoteDraft(prior.id, s), [prior?.id, prior?.row_version], !!prior?.editable_draft);
   const base = prior?.editable_draft && draft.data?.item?.id === prior.id && draft.data.item.version === prior.row_version ? draft.data.item : null;
-  const block = cqExistingBlock(prior, en);
+  // Nueva revisión: la base debe ser la cotización vigente de la requisición (si hay una revisión más reciente, se abre esa).
+  const revMode = Boolean(revBase && prior && !prior.editable_draft && prior.id === revBase.item?.id);
+  const block = revMode ? '' : revBase && prior && !prior.editable_draft && prior.id !== revBase.item?.id
+    ? tx(`Hay una revisión más reciente que ${revBase.item?.folio} (${prior.folio}, Rev. ${prior.revision}): abre esa desde la tarjeta 8 para generar la nueva revisión.`, `There is a newer revision than ${revBase.item?.folio} (${prior.folio}): open that one from card 8.`)
+    : cqExistingBlock(prior, en);
   const policy = (cqSetup.data?.policies || []).find(p => /customer|client|cotiz/i.test(p.applies_to)) || null;
 
   // A newly loaded requisition brings its items/costs, currency, delivery place and the next revision number.
@@ -78,6 +85,14 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     setForm(f => cqFromDraft(draft.data, [], f).form); setLines(cqFromDraft(draft.data, linesFromComparison(comp.data.lines, df)).lines); setTouched({}); setSrvErr({});
   };
   useEffect(() => { applyDraft(); if (base) setMsg(m => (m?.kind === 'info' && /Abriendo|Opening/.test(m.text) ? null : m)); }, [base?.id, base?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Nueva revisión: todos los datos de la base en el formulario (costos de la revisión anterior cuando no hay adjudicación vigente).
+  const applyRev = () => {
+    if (!revMode || !comp.data) return;
+    const rates = { usd_mxn: revBase.item?.usd_mxn_rate || form.usd_mxn, eur_mxn: revBase.item?.eur_mxn_rate || form.eur_mxn };
+    setForm(f => cqFromBase(revBase, [], f).form); setLines(cqFromBase(revBase, linesFromComparison(comp.data.lines, rates)).lines); setTouched({}); setSrvErr({});
+    setMsg(m => (m?.kind === 'info' && /Abriendo|Opening/.test(m.text) ? null : m));
+  };
+  useEffect(() => { applyRev(); }, [revMode, revBase?.item?.id, comp.data?.requisition?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Al cambiar el tipo de cambio se recalcula qué oferta es la mejor (en MXN) sin tocar lo capturado (margen, manipulación, marca).
   useEffect(() => {
     if (!comp.data || !R) return;
@@ -93,10 +108,10 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   const touch = k => { setMsg(m => (m?.kind === 'ok' ? m : null)); setSrvErr(x => (x[k] ? { ...x, [k]: '' } : x)); };
   const set = (k, val) => { setForm(f => ({ ...f, [k]: val })); setTouched(x => ({ ...x, [k]: true })); touch(k); };
   const setLine = (key, patch) => { setLines(ls => ls.map(l => (l.key === key ? { ...l, ...patch } : l))); setTouched(x => ({ ...x, [`line:${key}`]: true })); touch(`line:${key}`); };
-  const pickBuyer = val => { const isContact = (S.contacts || []).some(c => c.id === val); setForm(f => ({ ...f, buyer: val, requisition: '', preparer: isContact ? val : f.preparer })); setLines([]); setMsg(null); setSrvErr({}); pending.current = null; };
-  const pickRequisition = id => { setForm(f => ({ ...f, requisition: id, delivery_place: '' })); setLines([]); setTouched(x => ({ ...x, requisition: true })); setMsg(null); setSrvErr({}); pending.current = null; };
+  const pickBuyer = val => { const isContact = (S.contacts || []).some(c => c.id === val); setForm(f => ({ ...f, buyer: val, buyer_free: false, requisition: '', preparer: isContact ? val : f.preparer })); setLines([]); setMsg(null); setSrvErr({}); setRevBase(null); pending.current = null; };
+  const pickRequisition = id => { setForm(f => ({ ...f, requisition: id, delivery_place: '' })); setLines([]); setTouched(x => ({ ...x, requisition: true })); setMsg(null); setSrvErr({}); setRevBase(null); pending.current = null; };
   // "Limpiar": nueva captura → formulario como nuevo; borrador abierto → vuelve a lo guardado en MariaDB.
-  const clear = () => { setSaveTry(false); setPreview(false); setMsg(null); pending.current = null; if (base) { applyDraft(); return; } setForm(emptyCq(localToday())); setLines([]); setTouched({}); setSrvErr({}); };
+  const clear = () => { setSaveTry(false); setPreview(false); setMsg(null); pending.current = null; if (base) { applyDraft(); return; } if (revMode) { applyRev(); return; } setForm(emptyCq(localToday())); setLines([]); setTouched({}); setSrvErr({}); };
   const refreshFx = () => {
     const fx = cqSetup.data?.fx;
     if (!fx) { notify?.(tx('Tipo de cambio', 'Exchange rate'), tx('No hay un tipo de cambio registrado en MariaDB; captúralo manualmente con su fuente.', 'There is no exchange rate recorded in MariaDB; enter it manually with its source.'), 'warning'); return; }
@@ -111,7 +126,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     setSaveTry(true);
     if (block) { setMsg({ kind: 'error', text: block }); return; }
     if (!v.ok) { notify?.(tx('Cotización incompleta', 'Incomplete quote'), v.first, 'warning'); setTimeout(() => cardRef.current?.querySelector('[role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0); return; }
-    const data = cqPayload(form, lines, !!base);
+    const data = cqPayload(form, lines, !!base, revMode ? revBase.item.id : null);
     const sig = JSON.stringify([base?.id || '', base?.version || 0, data]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
     setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving to MariaDB…') });
@@ -123,7 +138,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
       pending.current = null;
       const text = cqSavedText(r.data, en);
       setMsg({ kind: 'ok', text, folio: r.data?.folio }); setSaveTry(false); notify?.(base ? tx('Borrador actualizado', 'Draft updated') : tx('Borrador guardado', 'Draft saved'), text, 'success');
-      setRev(x => x + 1); // reload: the requisition now has its draft (edit mode)
+      setRevBase(null); setRev(x => x + 1); // reload: the requisition now has its draft (edit mode)
       return;
     }
     const e = cqSaveError(r.status, r.data, en);
@@ -167,6 +182,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
       <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 border-l-4 border-l-emerald-500 text-slate-700"><strong className="text-slate-900">{tx('Información visible:', 'Visible information:')}</strong> {tx('el cliente recibe descripción, cantidad, precio unitario de venta, impuestos, total, vigencia y condiciones comerciales.', 'the client receives description, quantity, unit selling price, taxes, total, validity and commercial terms.')}</div>
     </div>
     <QuoteWriteStatus en={en} />
+    {revMode && <div data-testid="cq-revision-banner" className="p-3.5 rounded-xl border border-violet-200 bg-violet-50/70 text-xs text-violet-950"><strong>{tx(`Nueva revisión Rev. ${(revBase.item.revision ?? 0) + 1} a partir de ${revBase.item.folio}`, `New revision Rev. ${(revBase.item.revision ?? 0) + 1} from ${revBase.item.folio}`)}</strong> · {tx(`la cotización ${revBase.item.folio} (${revBase.item.status}) se conserva sin cambios; al guardar se crea la nueva revisión como borrador interno.`, `${revBase.item.folio} is kept unchanged; saving creates the new revision as an internal draft.`)}</div>}
     {base && <div data-testid="cq-edit-banner" className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs text-indigo-950"><strong>{tx('Editando el borrador', 'Editing draft')} {base.folio}</strong> · Rev. {base.revision} · {tx('versión', 'version')} {base.version} · {tx('borrador interno: no se ha enviado a revisión ni al cliente.', 'internal draft: not sent for review nor to the client.')}</div>}
     {block && <p role="alert" data-testid="cq-block" className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{block}</span></p>}
     {(setup.error || cqSetup.error || reqs.error || comp.error) && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{(setup.error || cqSetup.error || reqs.error || comp.error).message}</p>}
@@ -174,8 +190,8 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
 
     <div className="p-5 border border-slate-200 rounded-2xl space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {lbl(tx('Comprador responsable', 'Responsible buyer'), true, 'buyer', <select aria-label={tx('Comprador responsable', 'Responsible buyer')} value={form.buyer} onChange={e => pickBuyer(e.target.value)} className={ctl('buyer', 'border-blue-500 ring-1 ring-blue-200')}><option value="">{tx('Seleccionar comprador...', 'Select buyer...')}</option>{(S.buyers || []).map(b => <option key={b.key} value={b.key}>{b.key === 'unassigned' ? tx('Sin comprador asignado', 'No buyer assigned') : b.name}</option>)}</select>, tx('Selecciona al comprador responsable de la requisición.', 'Select the buyer responsible for the requisition.'))}
-        {lbl(tx('Requisición del cliente', 'Client requisition'), true, 'requisition', <select aria-label={tx('Requisición del cliente', 'Client requisition')} value={form.requisition} disabled={!form.buyer} onChange={e => pickRequisition(e.target.value)} className={ctl('requisition')}><option value="">{form.buyer ? tx('Seleccionar requisición...', 'Select requisition...') : tx('Seleccionar primero un comprador...', 'Select a buyer first...')}</option>{[...(extraReq && extraReq.buyer_key === form.buyer && !(reqs.data?.items || []).some(r => r.id === extraReq.id) ? [extraReq] : []), ...(reqs.data?.items || [])].map(r => { const o = cqReqOption(r, en); return <option key={r.id} value={r.id} data-kind={o.kind}>{o.label}</option>; })}</select>, form.buyer ? (reqs.data ? cqReqSummary(reqs.data.items, reqs.data.total, en) : tx('Consultando requisiciones…', 'Loading requisitions…')) : tx('Solo se muestran requisiciones del comprador seleccionado.', "Only the selected buyer's requisitions are shown."))}
+        {lbl(tx('Comprador responsable', 'Responsible buyer'), !form.buyer_free, 'buyer', <select aria-label={tx('Comprador responsable', 'Responsible buyer')} value={form.buyer} onChange={e => pickBuyer(e.target.value)} className={ctl('buyer', 'border-blue-500 ring-1 ring-blue-200')}><option value="">{tx('Seleccionar comprador...', 'Select buyer...')}</option>{(S.buyers || []).map(b => <option key={b.key} value={b.key}>{b.key === 'unassigned' ? tx('Sin comprador asignado', 'No buyer assigned') : b.name}</option>)}</select>, form.buyer_free ? tx('Requisición importada sin validación del contratista: no tiene comprador responsable; la nueva revisión se guarda igual.', 'Imported requisition without contractor validation: no responsible buyer; the new revision is saved anyway.') : tx('Selecciona al comprador responsable de la requisición.', 'Select the buyer responsible for the requisition.'))}
+        {lbl(tx('Requisición del cliente', 'Client requisition'), true, 'requisition', <select aria-label={tx('Requisición del cliente', 'Client requisition')} value={form.requisition} disabled={!form.buyer} onChange={e => pickRequisition(e.target.value)} className={ctl('requisition')}><option value="">{form.buyer ? tx('Seleccionar requisición...', 'Select requisition...') : tx('Seleccionar primero un comprador...', 'Select a buyer first...')}</option>{[...(extraReq && extraReq.buyer_key === form.buyer && !(reqs.data?.items || []).some(r => r.id === extraReq.id) ? [extraReq.noValidation && R?.id === extraReq.id ? { ...extraReq, folio: R.folio, client_name: R.client_name } : extraReq] : []), ...(reqs.data?.items || [])].map(r => { const o = cqReqOption(r, en); return <option key={r.id} value={r.id} data-kind={o.kind}>{o.label}</option>; })}</select>, form.buyer ? (reqs.data ? cqReqSummary(reqs.data.items, reqs.data.total, en) : tx('Consultando requisiciones…', 'Loading requisitions…')) : tx('Solo se muestran requisiciones del comprador seleccionado.', "Only the selected buyer's requisitions are shown."))}
         {lbl(tx('Folio de cotización', 'Quote folio'), false, null, <input aria-label={tx('Folio de cotización', 'Quote folio')} type="text" readOnly value={base?.folio || ''} placeholder={tx('Automático', 'Automatic')} className={ctl(null, 'font-bold')} />, base ? null : tx('Se asigna al guardar (COT-AAAA-NNNN).', 'Assigned on save (COT-YYYY-NNNN).'))}
         {lbl(tx('Referencia interna', 'Internal reference'), false, null, <input aria-label={tx('Referencia interna', 'Internal reference')} type="text" readOnly value={R ? internalReference(R) : ''} placeholder={tx('Automática desde la requisición', 'Automatic from the requisition')} className={ctl(null)} />)}
         {lbl(tx('Revisión', 'Revision'), true, 'revision', <input aria-label={tx('Revisión', 'Revision')} type="text" readOnly value={form.revision} className={ctl('revision')} />, prior && !prior.editable_draft ? tx(`Vigente: ${prior.folio} (Rev. ${prior.revision}).`, `Current: ${prior.folio} (Rev. ${prior.revision}).`) : tx('Rev. 0 al guardar el borrador; las revisiones siguientes se originan con «Solicitar modificación».', 'Rev. 0 when saving the draft; later revisions start with "Request modification".'))}
@@ -218,7 +234,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
           {!lines.length && <tr><td colSpan={10} className="p-3"><div className="py-8 text-center text-slate-500 border border-slate-200 rounded-xl">{form.requisition ? tx('La requisición no tiene partidas vigentes.', 'The requisition has no active items.') : tx('Selecciona una requisición.', 'Select a requisition.')}</div></td></tr>}
           {lines.map(l => { const p = priceLine(l, form); const e = err(`line:${l.key}`); return <tr key={l.key} data-testid="cq-line" className="align-top">
             <td className="py-2.5 px-3 font-bold text-slate-500">{l.line_number}</td>
-            <td className="py-2.5 px-3"><p className="font-bold text-slate-900 leading-tight">{l.description}</p><p className={`text-[10px] mt-0.5 ${l.source === 'award' ? 'text-emerald-700' : l.source === 'offer' ? 'text-amber-700' : 'text-rose-600'}`}>{l.source === 'award' ? tx(`Adjudicación vigente · ${l.supplier}`, `Current award · ${l.supplier}`) : l.source === 'offer' ? tx(`Mejor oferta (sin adjudicar) · ${l.supplier}`, `Best offer (not awarded) · ${l.supplier}`) : tx('Sin costo: falta cotización del proveedor', 'No cost: supplier quote missing')}</p>{e && <p role="alert" className="text-[10px] text-rose-600 mt-1">{errText(`line:${l.key}`)}</p>}</td>
+            <td className="py-2.5 px-3"><p className="font-bold text-slate-900 leading-tight">{l.description}</p><p className={`text-[10px] mt-0.5 ${l.source === 'award' ? 'text-emerald-700' : l.source === 'previous' ? 'text-indigo-700' : l.source === 'offer' ? 'text-amber-700' : 'text-rose-600'}`}>{l.source === 'award' ? tx(`Adjudicación vigente · ${l.supplier}`, `Current award · ${l.supplier}`) : l.source === 'previous' ? tx(`Costo de la ${l.supplier}`, `Cost of ${l.supplier}`) : l.source === 'offer' ? tx(`Mejor oferta (sin adjudicar) · ${l.supplier}`, `Best offer (not awarded) · ${l.supplier}`) : tx('Sin costo: falta cotización del proveedor', 'No cost: supplier quote missing')}</p>{e && <p role="alert" className="text-[10px] text-rose-600 mt-1">{errText(`line:${l.key}`)}</p>}</td>
             <td className="py-2.5 px-3"><input aria-label={tx(`Marca / modelo partida ${l.line_number}`, `Brand / model item ${l.line_number}`)} type="text" maxLength={255} value={l.brand_model} onChange={ev => setLine(l.key, { brand_model: ev.target.value })} className="w-32 px-2 py-1.5 border border-slate-200 rounded-lg outline-none focus:border-blue-500" /></td>
             <td className="py-2.5 px-3"><input aria-label={tx(`Cantidad partida ${l.line_number}`, `Quantity item ${l.line_number}`)} type="text" inputMode="decimal" value={l.qty} onChange={ev => setLine(l.key, { qty: ev.target.value })} className="w-20 px-2 py-1.5 border border-slate-200 rounded-lg outline-none focus:border-blue-500 text-center" /></td>
             <td className="py-2.5 px-3">{l.unit}</td>
@@ -271,7 +287,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
       {saveTry && !v.ok && <AlertCircle className="w-4 h-4 shrink-0" />}
       <span>{!R ? <strong>{tx('Selecciona una requisición para cargar cliente, partidas, costos adjudicados y moneda.', 'Select a requisition to load client, items, awarded costs and currency.')}</strong>
         : saveTry && !v.ok ? `${tx('No se puede guardar. Pendiente:', 'Cannot save. Pending:')} ${v.first}`
-          : <>{R.folio} · {R.client_name} · {tx(`${lines.length} partida(s): ${srcCount('award')} con adjudicación, ${srcCount('offer')} con mejor oferta, ${srcCount('none')} sin costo.`, `${lines.length} item(s): ${srcCount('award')} awarded, ${srcCount('offer')} best offer, ${srcCount('none')} without cost.`)}{v.ok && !block ? ` ${tx(`Lista para guardarse como borrador interno: total ${money(totals.total, cur, en)}.`, `Ready to be saved as an internal draft: total ${money(totals.total, cur, en)}.`)}` : ''}</>}</span>
+          : <>{R.folio} · {R.client_name} · {tx(`${lines.length} partida(s): ${srcCount('award')} con adjudicación, ${srcCount('offer')} con mejor oferta, ${srcCount('none')} sin costo${srcCount('previous') ? `, ${srcCount('previous')} con el costo de la revisión anterior` : ''}.`, `${lines.length} item(s): ${srcCount('award')} awarded, ${srcCount('offer')} best offer, ${srcCount('none')} without cost.`)}{v.ok && !block ? ` ${tx(`Lista para guardarse como borrador interno: total ${money(totals.total, cur, en)}.`, `Ready to be saved as an internal draft: total ${money(totals.total, cur, en)}.`)}` : ''}</>}</span>
     </div>
     {msg && <div role="status" data-testid="cq-result" data-kind={msg.kind} className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : msg.kind === 'info' ? 'bg-slate-50 border-slate-200 text-slate-700' : msg.kind === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-rose-50 border-rose-300 text-rose-900'}`}>
       {msg.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : msg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0" />}<span>{msg.text}{msg.kind === 'ok' && msg.folio && <> <button type="button" data-testid="cq-see-matrix" onClick={() => onMatrix?.(msg.folio)} className="font-bold underline">{tx('Ver en la tarjeta 8 →', 'See it in card 8 →')}</button></>}</span>

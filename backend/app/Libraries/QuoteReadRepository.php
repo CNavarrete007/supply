@@ -194,7 +194,7 @@ final class QuoteReadRepository
         (SELECT JSON_OBJECT('folio',v.folio,'revision',COALESCE(v.legacy_revision_number,v.version_number-1),'status',COALESCE(v.legacy_status,v.document_status),'document_status',v.document_status,
             'internal_approval_status',v.internal_approval_status,'client_decision_status',v.client_decision_status,'imported',(ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL))
           FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
-          WHERE v.organization_id=r.organization_id AND v.requisition_id=r.id ORDER BY v.version_number DESC,v.id DESC LIMIT 1) AS customer_quote";
+          WHERE v.organization_id=r.organization_id AND v.requisition_id=r.id ORDER BY COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1) AS customer_quote";
     private const RFQ_REQ_FROM = ' JOIN requisitions r ON r.id=V.requisition_id AND r.organization_id=V.org_id JOIN business_entities re ON re.id=r.id AND re.organization_id=r.organization_id
         JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id';
 
@@ -439,7 +439,7 @@ final class QuoteReadRepository
               v.internal_approval_status,ve.row_version AS row_version,(ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported,
               (SELECT COUNT(*) FROM customer_quote_versions x WHERE x.organization_id=v.organization_id AND x.customer_quote_id=v.customer_quote_id) AS versions
             FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
-            WHERE v.organization_id=? AND v.requisition_id=? ORDER BY v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
+            WHERE v.organization_id=? AND v.requisition_id=? ORDER BY COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
         $customerQuote = $cqv ? ['revision' => (int) $cqv[0]['revision'], 'version_number' => (int) $cqv[0]['version_number'], 'versions' => (int) $cqv[0]['versions'], 'row_version' => (int) $cqv[0]['row_version'],
             'imported' => (bool) $cqv[0]['imported'],
             // Tarjeta 6: borrador interno registrado en SupplyFlow que aún no se envía a revisión, autoriza ni envía (se puede editar).
@@ -465,7 +465,7 @@ final class QuoteReadRepository
         // Tarjeta 8: eligibility of MODIFICAR DESDE REQ. (R3A) for the current revision; superseded revisions point to the current one.
         $block = "CASE WHEN NOT {$latest} THEN 'superseded' ELSE " . self::changeBlock((string) $actor) . ' END';
         $person = static fn (string $col): string => "(SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id={$col} AND u.organization_id=v.organization_id)";
-        $res = $this->page("e.public_id AS id,e.row_version,(cq.series_reference LIKE 'sf:%' AND e.imported_at IS NULL AND e.legacy_id IS NULL) AS supplyflow,
+        $res = $this->page("e.public_id AS id,e.row_version,(e.imported_at IS NULL AND e.legacy_id IS NULL AND v.calculation_version='sf-cq-v1') AS supplyflow,
             (SELECT u.public_id FROM users u WHERE u.id=v.prepared_by AND u.organization_id=v.organization_id) AS preparer_id,
             JSON_VALUE(v.people_snapshots,'$.reviewerAssignedId') AS reviewer_assigned_id,JSON_VALUE(v.people_snapshots,'$.reviewerAssigned') AS reviewer_assigned,
             JSON_VALUE(v.people_snapshots,'$.approverAssignedId') AS approver_assigned_id,JSON_VALUE(v.people_snapshots,'$.approverAssigned') AS approver_assigned,
@@ -561,24 +561,38 @@ final class QuoteReadRepository
     }
 
     /** Tarjeta 6: internal data of a SupplyFlow client-quote draft (costs, handling, margin) to keep editing it; null if not a draft. */
+    /** Datos internos de un borrador de SupplyFlow (tarjeta 6 en modo edición); 404 para cualquier otra cotización. */
     public function customerQuoteDraft(int $org, string $id): ?array
+    {
+        return $this->customerQuoteInternal($org, $id, true);
+    }
+
+    /**
+     * Datos internos (costos, gasto, margen, condiciones, responsables) de CUALQUIER versión, para abrirla en el formulario de la
+     * tarjeta 6 como base de una nueva revisión. Solo lectura; uso interno (Master Admin).
+     */
+    public function customerQuoteInternal(int $org, string $id, bool $draftOnly = false): ?array
     {
         $h = $this->rows("SELECT ve.public_id AS id,v.id AS db_id,ve.row_version AS version,v.folio,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision,re.public_id AS requisition_id,
               v.quote_date,v.valid_until,v.currency_code AS currency,v.exchange_rate_date,v.usd_mxn_rate,v.eur_mxn_rate,v.exchange_rate_source,
               (SELECT u.public_id FROM users u WHERE u.id=v.prepared_by AND u.organization_id=v.organization_id) AS preparer_id,
-              JSON_VALUE(v.people_snapshots,'$.reviewerAssignedId') AS reviewer_id,JSON_VALUE(v.people_snapshots,'$.approverAssignedId') AS approver_id,v.delivery_place,v.lead_time_text,v.payment_terms,v.warranty_text,
+              COALESCE(JSON_VALUE(v.people_snapshots,'$.reviewerAssignedId'),(SELECT u.public_id FROM users u WHERE u.id=v.reviewed_by AND u.organization_id=v.organization_id)) AS reviewer_id,
+              COALESCE(JSON_VALUE(v.people_snapshots,'$.approverAssignedId'),(SELECT u.public_id FROM users u WHERE u.id=v.approved_by AND u.organization_id=v.organization_id)) AS approver_id,
+              (ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported,COALESCE(v.legacy_status,v.document_status) AS status,v.document_status,v.internal_approval_status,v.client_decision_status,
+              (SELECT se.public_id FROM business_entities se WHERE se.id=v.supersedes_version_id AND se.organization_id=v.organization_id) AS supersedes_id,v.delivery_place,v.lead_time_text,v.payment_terms,v.warranty_text,
               v.inclusions_text,v.exclusions_text,v.notes,v.discount_rate_pct,v.tax_rate_pct,v.service_fee_enabled,v.service_fee_rate_pct,v.service_fee_comments,v.total_amount,v.approval_evaluation_snapshot
             FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id JOIN business_entities re ON re.id=v.requisition_id AND re.organization_id=v.organization_id
-            WHERE v.organization_id=? AND ve.public_id=? AND ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft' AND v.internal_approval_status='not_requested'
-              AND v.client_decision_status='not_recorded' LIMIT 1", [$org, $id]);
+            WHERE v.organization_id=? AND ve.public_id=? AND ve.archived_at IS NULL" . ($draftOnly ? " AND ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft' AND v.internal_approval_status='not_requested'
+              AND v.client_decision_status='not_recorded'" : '') . ' LIMIT 1', [$org, $id]);
         if (! $h) {
             return null;
         }
         $d = $h[0];
-        $items = $this->rows('SELECT li.public_id AS line_id,i.line_number,i.brand_model,i.quantity,i.extra_amount AS handling,i.charge_pct AS margin,i.cost_source_text,i.original_cost_amount,i.original_cost_currency,i.unit_price,i.line_subtotal
+        $items = $this->rows('SELECT li.public_id AS line_id,i.line_number,i.brand_model,i.quantity,i.extra_amount AS handling,i.charge_pct AS margin,i.cost_source_text,i.cost_amount,i.original_cost_amount,i.original_cost_currency,i.unit_price,i.line_subtotal,(i.award_id IS NOT NULL) AS from_award
             FROM customer_quote_items i JOIN requisition_items li ON li.id=i.requisition_item_id AND li.organization_id=i.organization_id WHERE i.organization_id=? AND i.customer_quote_version_id=? ORDER BY i.line_number,i.id', [$org, (int) $d['db_id']]);
         unset($d['db_id']);
         $d['version'] = (int) $d['version']; $d['revision'] = (int) $d['revision']; $d['service_fee_enabled'] = (bool) $d['service_fee_enabled'];
+        $d['imported'] = (bool) $d['imported']; foreach ($items as &$it) { $it['from_award'] = (bool) $it['from_award']; } unset($it);
         $d['approval_evaluation'] = $d['approval_evaluation_snapshot'] === null ? null : json_decode((string) $d['approval_evaluation_snapshot'], true);
         unset($d['approval_evaluation_snapshot']);
         return ['item' => $d, 'items' => $items];

@@ -190,15 +190,36 @@ test('tarjeta 6: cotización propia en revisión interna → se corrige devolvi�
   assert.match(cqExistingBlock({ imported: false, folio: 'X', revision: 0, legacy_status: 'Autorizada internamente', internal_approval_status: 'approved' }), /Solicitar modificación/);
 });
 
-test('EDITAR (tarjetas 8 y 9): solo el borrador vigente de SupplyFlow se abre en la tarjeta 6; si no, el motivo', async () => {
+test('EDITAR (tarjetas 8 y 9): borrador → edición; importada/autorizada/enviada → nueva revisión; en revisión o sustituida → motivo', async () => {
   const { editTarget } = await import('../../src/views/quotes/cqMatrix.mjs');
-  const d = { folio: 'COT-2026-0009', requisition_id: 'r1', supplyflow: true, is_current: true, status_key: 'draft', document_status: 'draft', internal_approval_status: 'not_requested', client_decision_status: 'not_recorded' };
-  assert.deepEqual(editTarget(d), { ok: true, requisition_id: 'r1', folio: 'COT-2026-0009' });
-  assert.match(editTarget({ ...d, supplyflow: false }).reason, /importó del sistema original.*Registro de requisición/);
+  const d = { id: 'v1', folio: 'COT-2026-0009', requisition_id: 'r1', supplyflow: true, is_current: true, status_key: 'draft', document_status: 'draft', internal_approval_status: 'not_requested', client_decision_status: 'not_recorded' };
+  assert.deepEqual(editTarget(d), { ok: true, mode: 'edit', requisition_id: 'r1', folio: 'COT-2026-0009' });
+  assert.deepEqual(editTarget({ ...d, supplyflow: false, status_key: 'approved', document_status: 'legacy_unresolved', internal_approval_status: 'approved_legacy' }), { ok: true, mode: 'revision', requisition_id: 'r1', folio: 'COT-2026-0009', revision_of: 'v1' });
+  assert.equal(editTarget({ ...d, supplyflow: false }).mode, 'revision', 'importada en «Borrador»: también como nueva revisión (la importada no se toca)');
+  assert.equal(editTarget({ ...d, internal_approval_status: 'approved', status_key: 'authorized' }).mode, 'revision');
+  assert.equal(editTarget({ ...d, document_status: 'sent', client_decision_status: 'pending', status_key: 'sent' }).mode, 'revision');
   assert.match(editTarget({ ...d, internal_approval_status: 'under_review', status_key: 'review' }).reason, /revisión interna.*devuelven a borrador.*tarjeta 9/);
-  assert.match(editTarget({ ...d, internal_approval_status: 'reviewed', status_key: 'review' }).reason, /revisión interna/);
-  assert.match(editTarget({ ...d, internal_approval_status: 'approved', status_key: 'authorized' }).reason, /autorizada internamente.*MODIFICAR DESDE REQ/);
-  assert.match(editTarget({ ...d, is_current: false }).reason, /sustituida/);
-  assert.match(editTarget({ ...d, document_status: 'sent', client_decision_status: 'pending', status_key: 'sent' }).reason, /enviada o decidida/);
-  assert.equal(editTarget({ ...d }, true).ok, true);
+  assert.match(editTarget({ ...d, is_current: false }).reason, /sustituida o cancelada/);
+  assert.match(editTarget({ ...d, supplyflow: false, document_status: 'superseded' }).reason, /sustituida o cancelada/);
+});
+
+test('nueva revisión: el formulario toma los datos de la base y el costo de la revisión anterior cuando no hay adjudicación', async () => {
+  const { cqFromBase, cqPayload, cqFromDraft } = await import('../../src/views/quotes/customerQuoteBuilder.mjs');
+  const base = { item: { id: 'v1', folio: 'COT-2026-0015', revision: 0, currency: 'MXN', usd_mxn_rate: '18.000000', preparer_id: 'u1', reviewer_id: 'u2', approver_id: 'u3', lead_time_text: '5 días',
+    payment_terms: 'Crédito', discount_rate_pct: '0.0000', tax_rate_pct: '16.0000', service_fee_enabled: false, service_fee_rate_pct: '0', quote_date: '2026-09-01', valid_until: '2026-10-01' },
+    items: [{ line_id: 'l1', quantity: '3.000000', handling: '10.00', margin: '20.0000', brand_model: 'ACME', cost_amount: '450.000000', original_cost_amount: '25.000000', original_cost_currency: 'USD' },
+            { line_id: 'l2', quantity: '1.000000', handling: '0', margin: '10', brand_model: '', cost_amount: '9000.000000', original_cost_amount: null, original_cost_currency: null }] };
+  const comp = [{ key: 'l1', line_number: 1, source: 'offer', quote_id: 'Q', cost_unit: '30', cost_currency: 'USD', qty: '3', handling: '0', margin: '' },
+                { key: 'l2', line_number: 2, source: 'award', quote_id: 'AW', cost_unit: '8000', cost_currency: 'MXN', qty: '1', handling: '0', margin: '' },
+                { key: 'l3', line_number: 3, source: 'offer', quote_id: 'Q', cost_unit: '5', cost_currency: 'MXN', qty: '2', handling: '0', margin: '' }];
+  const { form, lines } = cqFromBase(base, comp, { issue_date: '2026-11-30', valid_until: '2026-12-30' });
+  assert.deepEqual([form.revision, form.issue_date, form.valid_until, form.preparer, form.reviewer, form.approver, form.lead_time, form.usd_mxn], ['1', '2026-11-30', '2026-12-30', 'u1', 'u2', 'u3', '5 días', '18']);
+  assert.deepEqual([lines[0].source, lines[0].quote_id, lines[0].cost_unit, lines[0].cost_currency, lines[0].margin, lines[0].handling, lines[0].qty, lines[0].brand_model], ['previous', 'v1', '25', 'USD', '20', '10', '3', 'ACME']);
+  assert.deepEqual([lines[1].source, lines[1].cost_unit, lines[1].margin], ['award', '8000', '10'], 'con adjudicación vigente manda la adjudicación (conserva el margen de la base)');
+  assert.deepEqual([lines[2].source, lines[2].quote_id], ['offer', 'Q'], 'partida que la base no tenía: mejor oferta registrada');
+  const p = cqPayload({ ...form, requisition: 'r1' }, lines, false, 'v1');
+  assert.equal(p.revision_of, 'v1'); assert.equal(p.requisition_id, 'r1'); assert.deepEqual(p.lines[0], { line_id: 'l1', source: 'previous', quote_id: 'v1', qty: '3', handling: '10', margin: '20', brand_model: 'ACME' });
+  assert.equal('revision_of' in cqPayload(form, lines, true, 'v1'), false, 'la edición no lleva revision_of');
+  const dr = cqFromDraft({ item: { id: 'v2', supersedes_id: 'v1', currency: 'MXN' }, items: [{ line_id: 'l1', quantity: '3', handling: '10', margin: '22', cost_source_text: 'Costo de la Rev. 0 (COT-2026-0015)', original_cost_amount: '25', original_cost_currency: 'USD', cost_amount: '450' }] }, comp.slice(0, 1));
+  assert.deepEqual([dr.lines[0].source, dr.lines[0].quote_id, dr.lines[0].cost_unit, dr.lines[0].cost_currency, dr.lines[0].margin], ['previous', 'v1', '25', 'USD', '22'], 'al reabrir la revisión conserva el costo de la revisión anterior');
 });

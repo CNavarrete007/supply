@@ -8,6 +8,7 @@ import { RfqMatrixCard } from './RfqMatrixCard';
 import { SupplierQuoteCard } from './SupplierQuoteCard';
 import { ComparisonCard } from './ComparisonCard';
 import { CustomerQuoteCard } from './CustomerQuoteCard';
+import { editTarget } from './cqMatrix.mjs';
 import { ClientFormatCard } from './ClientFormatCard';
 import { CustomerQuoteMatrixCard } from './CustomerQuoteMatrixCard';
 import { ClientDecisionCard } from './ClientDecisionCard';
@@ -65,6 +66,7 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
   const [blocked, setBlocked] = useState(null);
   // Tarjetas 8/9 → 6: EDITAR abre la tarjeta 6 con la requisición del borrador (se carga solo); tarjeta 6 → 8: «Ver en la tarjeta 8».
   const [cqOpen, setCqOpen] = useState(null); const [cqFocus, setCqFocus] = useState('');
+  const openCq = r => { const t = editTarget(r, en); setCqOpen({ requisition_id: r.requisition_id, folio: r.folio, revision_of: t.mode === 'revision' ? r.id : null, nonce: Date.now() }); go(6); };
   useEffect(() => { const t = setTimeout(() => { const n = input.trim(); if (n !== q) { setQ(n); setPage(1); } }, 300); return () => clearTimeout(t); }, [input]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editQuote, setEditQuote] = useState(''); // tarjeta 4 en modo edición (EDITAR desde la matriz interna)
   const go = id => { setTab(id); setPage(1); setInput(''); setQ(''); setRevStatus('all'); if (id !== 4) setEditQuote(''); };
@@ -175,9 +177,9 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
 
     {tab === 7 && <ClientFormatCard en={en} notify={notify} selectedId={cqId} onSelect={setCqId} refresh={rev} />}
 
-    {tab === 8 && <CustomerQuoteMatrixCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onNew={() => go(6)} onEdit={r => { setCqOpen({ requisition_id: r.requisition_id, folio: r.folio, nonce: Date.now() }); go(6); }} focus={cqFocus} onFocused={() => setCqFocus('')} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
+    {tab === 8 && <CustomerQuoteMatrixCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onNew={() => go(6)} onEdit={openCq} focus={cqFocus} onFocused={() => setCqFocus('')} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
 
-    {tab === 9 && <ClientDecisionCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onEdit={r => { setCqOpen({ requisition_id: r.requisition_id, folio: r.folio, nonce: Date.now() }); go(6); }} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
+    {tab === 9 && <ClientDecisionCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onEdit={openCq} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
 
     {tab === 10 && <DefinitiveAwardCard en={en} notify={notify} refresh={rev} onOpenComparison={reqId => { go(5); if (reqId) setCompReq(reqId); }} onOpenOrders={() => onNavigate?.('purchase_orders')} />}
   </div>;

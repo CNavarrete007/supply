@@ -73,6 +73,31 @@ A petición del usuario, el formulario tiene tres responsables obligatorios, mos
 - La lista sale de `GET /api/v1/quotes/customer-quote-setup` (`people`: id, nombre y puesto). La cuenta `quotewrite` no
   necesitó permisos nuevos (ya leía `users`/`people` y escribe `people_snapshots`).
 
+## Nueva revisión desde EDITAR (30 nov 2026)
+
+Autorizado por el usuario («Nueva revisión editable»): **EDITAR** (tarjeta 8) / **Editar** (tarjeta 9) sobre una cotización
+**importada** (cualquier estatus), **autorizada**, **enviada** o **decidida** ya no manda al PDF: abre esta tarjeta con
+**todos sus datos en el formulario** como **nueva revisión Rev. N+1**, que se edita y se guarda como borrador interno.
+
+- **La original no se modifica** (estatus, importes, firmas y PDF quedan igual). La revisión va en su **misma familia**
+  (`supersedes_version_id` = la original), con folio **«folio-N»** como en el sistema original (`COT-2026-0015` → `COT-2026-0015-1`).
+- **Datos que se copian:** moneda, tipos de cambio, descuento, IVA, Service Fee, condiciones (entrega, pago, garantía, alcance,
+  exclusiones, notas), Comprador/Revisó/Autorizó y, por partida, cantidad, gasto, margen y marca. Fechas: emisión hoy y
+  vigencia +30 días.
+- **Costo por partida:** la adjudicación vigente; si no hay, el **costo guardado en la revisión anterior**
+  («Costo de la Rev. N», con su moneda original); si la revisión anterior no tenía esa partida, la mejor oferta registrada.
+- **Reglas del servidor:** la base debe ser la **revisión vigente** de la requisición (`409 NOT_CURRENT_REVISION` si hay una
+  más reciente); si ya hay un borrador, se edita ese (`409 DRAFT_EXISTS`); una cotización propia en revisión interna se
+  devuelve a borrador en la tarjeta 9 (`409 IN_REVIEW`). Después sigue el mismo flujo: editar, Validar comprador, revisión
+  y autorización.
+- **Requisición importada sin validación del contratista**: se abre igual; el
+  «Comprador responsable» no es obligatorio en ese caso.
+- Servidor: `POST /api/v1/quotes/customer-quotes` acepta `revision_of` (solo en el alta) y la fuente de costo `previous`;
+  lectura interna `GET /api/v1/quotes/customer-quotes/{id}/internal` (cualquier versión, solo lectura). Sin permisos SQL nuevos.
+- Pruebas: `tests/customer_quote_revision_http_check.py` 21/21; `customer_quote_approval_ui_e2e.cjs` 25/25 (EDITAR sobre una
+  autorizada → Rev. 1 → guardar); `quotes_ui_e2e.cjs` 240/240 (EDITAR sobre una enviada sin validación → nueva revisión);
+  integridad SQL 42 verificaciones, 0 anomalías (3 nuevas de revisiones).
+
 ## Abrir desde las tarjetas 8 y 9 y volver a la matriz (30 nov 2026)
 
 - **EDITAR** (tarjeta 8) y **Editar** (tarjeta 9) abren esta tarjeta con el comprador y la requisición del borrador: el
@@ -122,14 +147,13 @@ enviar a revisión, autorizar, emitir/enviar al cliente y registrar su decisión
 
 - **Un borrador por requisición.** Si la requisición ya tiene una cotización al cliente que **no** es un borrador de
   SupplyFlow (importada, enviada, aprobada…), la tarjeta muestra el bloqueo y deshabilita Guardar; el servidor responde
-  `409 CUSTOMER_QUOTE_EXISTS`. Una nueva revisión se origina con **«Solicitar modificación»** (R3A, tarjetas 1 u 8).
-- **Cotizaciones importadas, también las que siguen en «Borrador»** (decisión del usuario, 27 nov 2026): **no** se
-  continúan en la tarjeta 6; pasan por «Solicitar modificación». Como R3A solo aplica a requisiciones capturadas en
-  SupplyFlow (las importadas responden «Expediente histórico importado: permanece en consulta»), en la práctica se
-  conservan como expediente de consulta. Para continuar ese proceso se captura la requisición en **«Registro de
-  requisición»** y se sigue el flujo (validación, RFQ, cotizaciones) hasta esta tarjeta. «Crear desde historial» no
-  sirve aquí: solo toma cotizaciones **aprobadas**. La tarjeta y el servidor muestran este mensaje específico cuando
-  la cotización existente es importada.
+  `409 CUSTOMER_QUOTE_EXISTS`. **Desde el 30 nov 2026** la nueva revisión se crea con **EDITAR** en las tarjetas 8 o 9:
+  abre esta tarjeta con los datos de la cotización vigente como **Rev. N+1** (`revision_of`), sin modificar la original
+  (ver «Nueva revisión desde EDITAR»). «Solicitar modificación» (R3A) sigue siendo el camino para cambiar la
+  **requisición** (partidas, cantidades).
+- **Cotizaciones importadas, también las que siguen en «Borrador»:** no se editan en sitio (el expediente importado no
+  se toca); EDITAR crea su **nueva revisión de SupplyFlow** con todos sus datos (antes, 27 nov 2026, solo se
+  consultaban).
 - Si ya tiene su borrador de SupplyFlow, la tarjeta lo **abre en modo edición** (banner *Editando el borrador … versión N*)
   y `PUT` lo actualiza con `If-Match` = versión; un alta duplicada responde `409 DRAFT_EXISTS`.
 - Edición: solo borradores de SupplyFlow sin enviar (`IMPORTED_READ_ONLY`, `NOT_A_DRAFT` en otro caso). Sin `If-Match`

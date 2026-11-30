@@ -18,8 +18,10 @@ su decisión, la adjudicación y la OC siguen bloqueados**.
   El servidor lo vuelve a comprobar: la firma la hace la **sesión** de la persona asignada.
 - **Segregación de funciones:** Comprador, Revisó y Autorizó deben ser tres personas distintas (se valida al guardar el borrador y
   al firmar).
-- Una cotización **autorizada** ya no se devuelve: un cambio se pide con «Solicitar modificación» (R3A). Solo aplica a
-  cotizaciones **creadas en SupplyFlow**; las importadas se conservan como expediente.
+- Una cotización **autorizada** ya no se devuelve ni se modifica: para cambiarla, **EDITAR** (tarjeta 8 o 9) crea una
+  **nueva revisión Rev. N+1** con sus datos (también para las importadas), que vuelve a pasar por este control interno
+  completo (Validar comprador → Revisó → Autorizó). La autorizada queda intacta con sus firmas. Ver `COTIZACION_CLIENTE.md`
+  → «Nueva revisión desde EDITAR».
 - La evaluación de la política de aprobación (nivel 1 / requiere autorización adicional) sigue siendo informativa: en SupplyFlow
   siempre se registran las tres firmas. *Si quieres que una cotización «Nivel 1 · Solo Comprador» quede autorizada solo con la
   validación del comprador, es un ajuste aparte.*

@@ -96,7 +96,8 @@ export function approvalLevel(policy, lines, f, totals) {
 export function validateCq(f, lines = [], en = false) {
   const m = (es, e) => (en ? e : es);
   const errors = {};
-  if (!f.buyer) errors.buyer = m('Selecciona el comprador responsable.', 'Select the responsible buyer.');
+  // Nueva revisión de una requisición importada sin validación del contratista: no hay comprador responsable que elegir.
+  if (!f.buyer && !f.buyer_free) errors.buyer = m('Selecciona el comprador responsable.', 'Select the responsible buyer.');
   if (!f.requisition) errors.requisition = m('Selecciona la requisición del cliente.', 'Select the client requisition.');
   if (!/^\d{1,3}$/.test(t(f.revision))) errors.revision = m('Revisión: entero 0–999.', 'Revision: integer 0–999.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.issue_date || '')) errors.issue_date = m('Indica la fecha de emisión.', 'Enter the issue date.');
@@ -150,14 +151,38 @@ export function previewData({ form, lines, totals, req, preparerName, preparerPo
 export const CQ_SAVE_STATUS = 'Borrador';
 
 /** Body: the server takes each cost from the award/registered offer and recomputes prices and totals (none are sent). */
-export function cqPayload(f, lines = [], edit = false) {
+export function cqPayload(f, lines = [], edit = false, revisionOf = null) {
   const needs = new Set([f.currency, ...lines.map(l => l.cost_currency).filter(Boolean)]);
   const p = { issue_date: f.issue_date, valid_until: f.valid_until, currency: f.currency, preparer_id: f.preparer, reviewer_id: f.reviewer, approver_id: f.approver, lead_time: t(f.lead_time), delivery_place: t(f.delivery_place),
     payment_terms: t(f.payment_terms), warranty: t(f.warranty), inclusions: t(f.inclusions), exclusions: t(f.exclusions), notes: t(f.notes), fx_date: f.fx_date || null,
     usd_mxn: needs.has('USD') ? t(f.usd_mxn) : null, eur_mxn: needs.has('EUR') ? t(f.eur_mxn) : null, fx_source: t(f.fx_source), discount: t(f.discount), vat: t(f.vat),
     sf_enabled: Boolean(f.sf_enabled), sf_pct: f.sf_enabled ? t(f.sf_pct) : '0', sf_comments: f.sf_enabled ? t(f.sf_comments) : '',
     lines: lines.map(l => ({ line_id: l.key, source: l.source, quote_id: l.quote_id, qty: t(l.qty), handling: t(l.handling), margin: t(l.margin), brand_model: t(l.brand_model) })) };
-  return edit ? p : { requisition_id: f.requisition, ...p };
+  return edit ? p : { requisition_id: f.requisition, ...(revisionOf ? { revision_of: revisionOf } : {}), ...p };
+}
+
+/** Costo guardado en una partida de una revisión anterior: el costo original del proveedor y su moneda, o el costo en la moneda de la cotización. */
+const prevCost = (i, cur) => (i?.original_cost_amount != null && i?.original_cost_currency ? { cost: i.original_cost_amount, currency: i.original_cost_currency } : { cost: i?.cost_amount, currency: cur });
+
+/**
+ * Nueva revisión (Rev. N+1) desde EDITAR sobre una cotización importada o autorizada (autorizado por el usuario, 30 nov 2026):
+ * el formulario toma TODOS los datos de la base (condiciones, tipo de cambio, %, responsables) y cada partida conserva su cantidad,
+ * gasto, margen y marca; el costo es el de la adjudicación vigente o, si no hay, el COSTO GUARDADO en la revisión anterior
+ * («Costo de la Rev. N»); si la base no tiene esa partida, la mejor oferta registrada. La base no se modifica.
+ */
+export function cqFromBase(base, compLines = [], f = {}) {
+  const d = base?.item || {}; const byLine = Object.fromEntries((base?.items || []).map(i => [i.line_id, i]));
+  const n = v => (v === null || v === undefined || v === '' ? '' : normQty(String(v)));
+  const { form } = cqFromDraft(base, [], f);
+  const out = { ...form, revision: String((d.revision ?? 0) + 1), issue_date: f.issue_date || form.issue_date, valid_until: f.valid_until || form.valid_until };
+  const lines = compLines.map(l => {
+    const i = byLine[l.key];
+    const kept = i ? { brand_model: i.brand_model || '', qty: n(i.quantity) || l.qty, handling: n(i.handling) || '0', margin: n(i.margin) } : {};
+    if (l.source === 'award' || !i || i.cost_amount == null) return { ...l, ...kept };
+    const pc = prevCost(i, d.currency);
+    return { ...l, ...kept, source: 'previous', quote_id: d.id, cost_unit: String(Number(pc.cost)), cost_currency: pc.currency, supplier: `Rev. ${d.revision ?? 0} · ${d.folio || ''}` };
+  });
+  return { form: out, lines };
 }
 
 /** Form and lines of a registered draft (GET …/customer-quotes/{id}/draft) over the current lines of the comparison. */
@@ -169,7 +194,16 @@ export function cqFromDraft(draft, compLines = [], f = {}) {
     warranty: d.warranty_text || '', inclusions: d.inclusions_text || '', exclusions: d.exclusions_text || '', notes: d.notes || '', fx_date: String(d.exchange_rate_date || f.fx_date || '').slice(0, 10),
     usd_mxn: d.usd_mxn_rate ? n(d.usd_mxn_rate) : (f.usd_mxn || '1'), eur_mxn: d.eur_mxn_rate ? n(d.eur_mxn_rate) : (f.eur_mxn || '1'), fx_source: d.exchange_rate_source || '',
     discount: n(d.discount_rate_pct) || '0', vat: n(d.tax_rate_pct) || '0', sf_enabled: Boolean(d.service_fee_enabled), sf_pct: n(d.service_fee_rate_pct) || '0.00', sf_comments: d.service_fee_comments || '' };
-  const lines = compLines.map(l => { const i = byLine[l.key]; return i ? { ...l, brand_model: i.brand_model || '', qty: n(i.quantity) || l.qty, handling: n(i.handling) || '0', margin: n(i.margin) } : l; });
+  // Una revisión conserva en sus partidas el «Costo de la Rev. N» (cuando no hay adjudicación vigente).
+  const lines = compLines.map(l => {
+    const i = byLine[l.key]; if (!i) return l;
+    const kept = { ...l, brand_model: i.brand_model || '', qty: n(i.quantity) || l.qty, handling: n(i.handling) || '0', margin: n(i.margin) };
+    if (d.supersedes_id && l.source !== 'award' && /^Costo de la Rev\./.test(t(i.cost_source_text))) {
+      const pc = prevCost(i, d.currency);
+      return { ...kept, source: 'previous', quote_id: d.supersedes_id, cost_unit: String(Number(pc.cost)), cost_currency: pc.currency, supplier: t(i.cost_source_text).replace(/^Costo de la /, '') };
+    }
+    return kept;
+  });
   return { form, lines };
 }
 
