@@ -39,8 +39,8 @@ try:
     get = lambda p: json.loads(adm.open(API + p).read())
     c = get(B)
     t = c['service_types']
-    check('catálogo 200: tipos (code, name, active, uso) y bandera de solo lectura', isinstance(t, list) and all(set(x) == {'code', 'name', 'active', 'requisitions', 'services'} and isinstance(x['active'], bool) for x in t)
-          and c['read_only'] is True and c['write_enabled'] is False and c['reference_rule'] == 'SRV-{PROYECTO}-{AÑO}-{0000}', json.dumps(c)[:300])
+    check('catálogo 200: tipos (code, name, active, uso) y bandera de solo lectura (el guardado se diagnostica en /services/write-status)', isinstance(t, list) and all(set(x) == {'code', 'name', 'active', 'requisitions', 'services'} and isinstance(x['active'], bool) for x in t)
+          and c['read_only'] is True and 'write_enabled' not in c and c['reference_rule'] == 'SRV-{PROYECTO}-{AÑO}-{0000}', json.dumps(c)[:300])
     bad = [B + '?x=1', B + '/reference', B + '/reference?date=2026-02-30', B + '/reference?date=20260101', B + '/reference?date=2026-01-01&x=1',
            B + '/reference?date=2026-01-01&project=' + 'P' * 256, B + '/reference?date=2026-01-01&project=%01', B + '/reference?date[]=2026-01-01',
            B + '/availability', B + '/availability?folio=&reference=', B + '/availability?folio=' + 'F' * 129, B + '/availability?reference=' + 'R' * 256,

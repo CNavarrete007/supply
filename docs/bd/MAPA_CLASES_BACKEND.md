@@ -51,6 +51,12 @@
 > `CustomerQuoteWriteRepository::revisionBase/revisionFolio`); lectura nueva `GET /api/v1/quotes/customer-quotes/{id}/internal`
 > (`QuoteController::customerQuoteInternal` → `QuoteReadRepository::customerQuoteInternal`). Sin permisos SQL nuevos
 > (`quotewrite` sigue en 118). Mapa: **143 rutas, 103 clases PHP, 0 problemas.**
+>
+> **Actualización del 2 dic (Servicios Operativos).** Primer guardado del módulo: `GET /api/v1/services/write-status`,
+> `POST /api/v1/services/requisitions` (requisición maestra de servicio) y `POST /api/v1/services` (expediente en `service_orders`)
+> con clases nuevas `ServiceWriteController`, `ServiceWriteInput` y `ServiceWriteRepository` sobre la cuenta nueva
+> `supplyflow_servicewrite_local` (18 permisos de tabla, sin columna ni DELETE). Ver `docs/servicios/GUARDADO_SERVICIOS.md`.
+> Mapa: **146 rutas, 106 clases PHP, 148 archivos de interfaz, 0 problemas.**
 
 ## Conclusión
 

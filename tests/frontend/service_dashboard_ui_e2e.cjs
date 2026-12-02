@@ -51,7 +51,9 @@ const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', '
     check('el Dashboard consulta la Matriz de MariaDB (200)', (await resp).status() === 200);
     await T('sd-kpi-services').waitFor();
     const page1 = flat(await T('service-dashboard').innerText());
-    check('sin datos de demostración (clientes, folios ni meses fijos del mock)', !/Hornbeck Offshore|Hool Energy|SRV-2026-00001|Oct 25 Nov 25 Dic 25/.test(page1));
+    // SRV-2026-00001 era un folio del mock; desde el 2 dic 2026 también es el primer folio real que asigna el guardado de Servicios.
+    const realFirst = ((await (await page.request.get(UI + '/api/v1/services/matrix?page=1&page_size=10&client=all&buyer=all&q=SRV-2026-00001')).json()).items || []).some(x => x.folio === 'SRV-2026-00001');
+    check('sin datos de demostración (clientes, folios ni meses fijos del mock)', !/Hornbeck Offshore|Hool Energy|Oct 25 Nov 25 Dic 25/.test(page1) && (realFirst || !page1.includes('SRV-2026-00001')));
     check('aviso propio: panel conectado a MariaDB (solo lectura)', (await T('services-notice').innerText()).includes('Panel ejecutivo conectado a MariaDB (solo lectura)'));
     const active = cat.service_types.filter(t => t.active);
     check('encabezado "Servicios configurados" con los tipos activos reales', (await T('services-types-count').innerText()) === `${active.length} tipo(s) activo(s)` && (await T('services-types-list').innerText()) === active.map(t => t.name).join(' · '));

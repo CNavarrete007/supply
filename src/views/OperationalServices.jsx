@@ -523,11 +523,11 @@ export function OperationalServices({ onNotify, onNavigate, lang = 'es', languag
       <div data-testid="services-notice" className={`rounded-xl border px-4 py-3 flex items-start gap-2 text-[11px] ${[1, 3, 4, 5].includes(activeTab) ? 'border-amber-200 bg-amber-50/70 text-amber-900' : 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'}`}>
         <Lock className="w-4 h-4 shrink-0 mt-0.5" />
         <span>{activeTab === 5
-          ? (isEn ? 'New service file with real MariaDB data (read-only): types, clients, suppliers and their current POs. "Save service" validates the capture but does not store it, and files are not uploaded: creating services is an operational write blocked until authorized.' : 'Nuevo servicio con datos reales de MariaDB (solo lectura): tipos, clientes, proveedores y sus OC vigentes. "Guardar servicio" valida la captura pero no la almacena y los archivos no se suben: el alta de servicios es una escritura operativa bloqueada hasta su autorización.')
+          ? (isEn ? 'New service file with real MariaDB data: types, clients, suppliers and their current POs. "Save service" stores the file in MariaDB (folio SRV-YEAR-00000) linked to its service requisition. Files are not uploaded yet (second delivery).' : 'Nuevo servicio con datos reales de MariaDB: tipos, clientes, proveedores y sus OC vigentes. «Guardar servicio» registra el expediente en MariaDB (folio SRV-AÑO-00000) vinculado a su requisición de servicio. Los archivos todavía no se suben (segunda entrega).')
           : activeTab === 4
           ? (isEn ? 'Formats and reports with real MariaDB data (read-only): service request format, by line, general, for the client (without internal cost or margin) and management. They are generated in the browser (preview, print, PDF and data export) and nothing is stored.' : 'Formatos y reportes con datos reales de MariaDB (solo lectura): formato de solicitud, por partidas, general, hacia el cliente (sin costo interno ni margen) y gerencial. Se generan en el navegador (vista previa, impresión, PDF y exportación) y no se guarda nada.')
           : activeTab === 3
-          ? (isEn ? 'Services matrix connected to MariaDB (read-only): services, clients, buyers, authorizations, supplier POs, billing, amounts and evidence are real data. Editing and deleting services validate the capture but do not store it: they are operational writes blocked until authorized.' : 'Matriz de servicios conectada a MariaDB (solo lectura): servicios, clientes, compradores, autorizaciones, OC de proveedor, facturación, importes y evidencias son datos reales. Editar y eliminar servicios validan la captura pero no la almacenan: son escrituras operativas bloqueadas hasta su autorización.')
+          ? (isEn ? 'Services matrix connected to MariaDB: services, clients, buyers, authorizations, supplier POs, billing, amounts and evidence are real data, including the services saved from "+ New request". Editing and deleting services validate the capture but do not store it: they are operational writes still blocked until authorized.' : 'Matriz de servicios conectada a MariaDB: servicios, clientes, compradores, autorizaciones, OC de proveedor, facturación, importes y evidencias son datos reales, incluidos los servicios guardados desde «+ Nueva solicitud». Editar y eliminar servicios validan la captura pero no la almacenan: siguen siendo escrituras operativas bloqueadas hasta su autorización.')
           : activeTab === 1
           ? (isEn ? 'Executive dashboard connected to MariaDB (read-only): every indicator is computed from the real services of the matrix (service_orders with authorization, supplier PO, invoices and evidence); the period filter uses the request date. Nothing is stored.' : 'Panel ejecutivo conectado a MariaDB (solo lectura): todos los indicadores se calculan con los servicios reales de la Matriz (service_orders con autorización, OC de proveedor, facturas y evidencias); el periodo usa la fecha de solicitud. No se guarda nada.')
           : (isEn ? 'Section pending integration: it may show demo data and its forms do not save operations in MariaDB.' : 'Sección pendiente de integración: puede mostrar datos de demostración y sus formularios no guardan operaciones en MariaDB.')}</span>
@@ -552,11 +552,11 @@ export function OperationalServices({ onNotify, onNavigate, lang = 'es', languag
 
         {/* NUEVO SERVICIO: expediente operativo al que redirige "Crear requisición y continuar" */}
         {activeTab === 5 && serviceDraft && (
-          <ServiceForm key={serviceDraft.key} draft={serviceDraft} en={isEn} notify={(title, message, kind) => onNotify && onNotify(title, message, kind)} onNavigate={onNavigate} />
+          <ServiceForm key={serviceDraft.key} draft={serviceDraft} en={isEn} notify={(title, message, kind) => onNotify && onNotify(title, message, kind)} onNavigate={onNavigate} onMatrix={() => setActiveTab(3)} />
         )}
       </div>
 
-      {/* SECCIÓN 2: + NUEVA SOLICITUD (modal de 3 pasos; valida con datos de MariaDB y no crea registros) */}
+      {/* SECCIÓN 2: + NUEVA SOLICITUD (modal de 3 pasos; crea la requisición maestra de servicio en MariaDB y abre «Nuevo servicio») */}
       <NewServiceRequest
         open={newOpen}
         onClose={() => setNewOpen(false)}

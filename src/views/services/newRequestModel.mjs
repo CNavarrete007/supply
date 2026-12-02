@@ -4,9 +4,9 @@
 //  · Referencia "⚙ Generar": GET /api/v1/services/new-request/reference (SRV-{PROYECTO}-{AÑO}-{0000}).
 //  · Disponibilidad del folio: GET /api/v1/services/new-request/availability.
 // Las reglas se derivaron de las requisiciones de servicio que el sistema original ya creó (route_code 'service',
-// tipo de servicio, una partida "1 servicio" con la categoría del tipo). La creación queda BLOQUEADA: el alta RF1
-// existente fija route_code 'supply' y no admite tipo de servicio, y no hay endpoint de escritura autorizado para
-// la requisición maestra de servicio ni para su expediente (service_orders).
+// tipo de servicio, una partida "1 servicio" con la categoría del tipo). Desde el 2 dic 2026 «Crear requisición y continuar»
+// la crea con POST /api/v1/services/requisitions (cuenta servicewrite; requisitionPayload) y el expediente se guarda en el
+// formulario «Nuevo servicio» (POST /api/v1/services).
 
 export const OPERATIONS = [
   { id: 'purchase', icon: '📦', es: 'Compra / renta', en: 'Purchase / rental',
@@ -104,6 +104,8 @@ export function validateRequest(form, { clients = [], option = null, en = false 
   const bad = (field, es, e) => ({ field, message: tx(es, e) });
   if (!option) return bad('service', 'Regresa al paso 2 y selecciona el servicio que se realizará.', 'Go back to step 2 and select the service.');
   if (!form.client_id || !clients.some(c => c.id === form.client_id)) return bad('client_id', 'Selecciona el cliente.', 'Select the client.');
+  const picked = clients.find(c => c.id === form.client_id);
+  if (picked.status && picked.status !== 'active') return bad('client_id', `El cliente tiene estatus "${picked.status}": selecciona un cliente activo del catálogo.`, `The client has status "${picked.status}": select an active client.`);
   const v = k => String(form[k] ?? '').trim();
   if (!v('folio')) return bad('folio', 'Captura el folio / requisición del cliente o usa ⚙ Generar.', 'Enter the client folio / requisition or use ⚙ Generate.');
   for (const [k, max] of Object.entries(FIELD_LIMITS)) {
@@ -125,10 +127,8 @@ export function requestWarnings(form, { client = null, option = null, availabili
   const out = [];
   if (form.need_date && validDate(form.need_date) && validDate(form.request_date) && form.need_date < form.request_date)
     out.push(tx('La fecha requerida es anterior a la fecha de solicitud.', 'The required date is earlier than the request date.'));
-  if (client && client.status && client.status !== 'active')
-    out.push(tx(`El cliente tiene estatus "${client.status}" en el catálogo de clientes.`, `The client has status "${client.status}" in the client catalog.`));
   if (option && !option.inCatalog)
-    out.push(tx(`"${option.label}" no existe en el catálogo service_types de MariaDB: se registraría como tipo de servicio de origen (legacy).`, `"${option.label}" is not in the MariaDB service_types catalog: it would be stored as a legacy service type.`));
+    out.push(tx(`"${option.label}" no existe en el catálogo service_types de MariaDB: se registra como tipo de servicio de origen (legacy).`, `"${option.label}" is not in the MariaDB service_types catalog: it is stored as a legacy service type.`));
   else if (option && option.active === false)
     out.push(tx(`"${option.label}" figura como inactivo en service_types (tipo observado en datos importados).`, `"${option.label}" is inactive in service_types (type observed in imported data).`));
   const used = availability?.reference && !availability.reference.available ? availability.reference.used_by || [] : [];
@@ -159,10 +159,14 @@ export function serviceRequisition(form, option, client) {
   };
 }
 
-export function lockedText(en = false) {
-  return en
-    ? 'Data validated, but the requisition and the service file were NOT created: creating service master requisitions (route "service", service type and the "1 service" line) needs its own write endpoint, which has not been authorized yet. The Requisition registration endpoint only creates supply requisitions. Nothing was stored in MariaDB.'
-    : 'Datos validados, pero no se creó la requisición ni el expediente del servicio: el alta de requisiciones maestras de servicio (ruta Servicio, tipo de servicio y partida «1 servicio») requiere su propio endpoint de escritura, que todavía no está autorizado. El alta de Registro de requisición solo crea requisiciones de suministro. No se guardó nada en MariaDB.';
+/** Cuerpo de POST /api/v1/services/requisitions (el servidor vuelve a validar todo y asigna el tipo por código). */
+export function requisitionPayload(form, option) {
+  const t = k => String(form[k] ?? '').trim();
+  return {
+    service_type_code: option?.code ?? null, service_type: option?.label || '', client_id: form.client_id, folio: t('folio'), internal_reference: t('reference') || null,
+    project: t('project'), contract: t('contract') || null, request_date: form.request_date, need_date: form.need_date || null,
+    requester_name: t('requester_name'), requester_email: t('requester_email'), delivery_place: t('place') || null, description: t('description') || null,
+  };
 }
 
 /** Mensaje claro para errores HTTP de los catálogos / generadores. */

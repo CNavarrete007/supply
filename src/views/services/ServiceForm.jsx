@@ -1,26 +1,32 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { serviceRequestCatalog, serviceContracting } from './api';
+import { serviceRequestCatalog, serviceContracting, createService } from './api';
 import { useLoad } from '../reception/useLoad.js';
 import { clientLabel, httpMessage } from './newRequestModel.mjs';
 import { STATUS_OPTIONS, AUTH_TYPES, AUTH_STATUSES, CURRENCIES, REQUIRES, initialService, authBadge, contractingState, poLabel, totals, totalsText,
-  nextServiceFolio, detailFields, fileProblem, fileSize, validateService, serviceWarnings, serviceRecord, lockedServiceText, money } from './serviceFormModel.mjs';
+  nextServiceFolio, detailFields, fileProblem, fileSize, validateService, serviceWarnings, serviceRecord, servicePayload, savedServiceText, money } from './serviceFormModel.mjs';
 import { mergeOptions } from './serviceMatrix.mjs';
+import { serviceSaveError, newKey } from './writeStatus.mjs';
+import { ServiceWriteStatus } from './ServiceWriteStatus.jsx';
 
 // Servicios Operativos · formulario "Nuevo servicio" (expediente operativo del diseño original). Se abre al validar el
 // paso 3 de "+ Nueva solicitud" con la requisición vinculada. Datos reales: tipos y estatus registrados
 // (GET /services/new-request), clientes (GET /recovery/catalogs, ya cargados en el asistente) y proveedores con sus OC
-// vigentes (GET /services/new-request/contracting). "Guardar servicio" valida y NO guarda (service_orders sin endpoint
-// de escritura ni permiso INSERT); los archivos no se suben.
+// vigentes (GET /services/new-request/contracting). "Guardar servicio" valida y GUARDA el expediente en service_orders
+// (POST /api/v1/services, cuenta servicewrite; CSRF + Idempotency-Key: reintentar no duplica). Un expediente por requisición:
+// después de guardar, el botón queda deshabilitado. Los archivos todavía no se suben (segunda entrega).
 const TONES = { green: 'bg-emerald-50 text-emerald-700 border-emerald-200', amber: 'bg-amber-50 text-amber-800 border-amber-200', red: 'bg-rose-50 text-rose-700 border-rose-200', gray: 'bg-slate-100 text-slate-600 border-slate-200', blue: 'bg-blue-50 text-blue-800 border-blue-200', violet: 'bg-violet-50 text-violet-800 border-violet-200' };
 const Badge = ({ b, testid }) => <span data-testid={testid} className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap ${TONES[b.tone] || TONES.gray}`}>{b.text}</span>;
 
-export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate }) {
+export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate, onMatrix }) {
   const tx = (es, e) => (en ? e : es);
   const record = draft.record;
   const [form, setForm] = useState(() => initialService(record));
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const [reload, setReload] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null); // respuesta del servidor: el expediente ya existe en MariaDB
+  const pending = useRef(null); // { sig, key }: reintentar el MISMO guardado reutiliza su Idempotency-Key
   const evidenceRef = useRef(null);
   const authFileRef = useRef(null);
   const resultRef = useRef(null);
@@ -37,7 +43,7 @@ export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate }
   const fields = detailFields(form.type);
   const ready = catalog.status === 'ready';
 
-  const touch = k => { setResult(null); if (error && (error.field === k || !error.field)) setError(null); };
+  const touch = k => { if (!saved) setResult(null); if (error && (error.field === k || !error.field)) setError(null); };
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); touch(k); };
   const setType = key => {
     const prev = options.find(o => o.key === form.type); const next = options.find(o => o.key === key);
@@ -55,7 +61,8 @@ export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate }
   };
   const removeEvidence = i => { setForm(f => ({ ...f, evidence: f.evidence.filter((_, j) => j !== i) })); touch('evidence'); };
   const clear = () => {
-    setForm(initialService(record)); setError(null); setResult(null);
+    if (saved) return;
+    setForm(initialService(record)); setError(null); setResult(null); pending.current = null;
     if (evidenceRef.current) evidenceRef.current.value = ''; if (authFileRef.current) authFileRef.current.value = '';
     notify(tx('Nuevo servicio', 'New service'), tx('Se limpió la captura; la requisición vinculada se conserva.', 'The capture was cleared; the linked requisition is kept.'), 'info');
   };
@@ -63,13 +70,34 @@ export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate }
     notify(tx('Contratación / OC', 'Contracting / PO'), tx('La contratación y la OC al proveedor se gestionan en Órdenes de Compra. El servicio no se guardó.', 'Contracting and the supplier PO are managed in Purchase Orders. The service was not saved.'), 'info');
     if (typeof onNavigate === 'function') onNavigate('purchase_orders');
   };
-  const save = () => {
+  const focusField = f => setTimeout(() => document.getElementById(`sf-${f}`)?.focus(), 0);
+  const save = async () => {
+    if (saving || saved) return;
     const err = validateService(form, { options, clients, contracting });
-    if (err) { setError(err); setResult(null); setTimeout(() => document.getElementById(`sf-${err.field}`)?.focus(), 0); return; }
-    const rec = serviceRecord(form, { draft: record, option, client, contracting, sequences: cat?.service_folio_sequences });
-    setError(null);
-    setResult({ rec, warnings: serviceWarnings(form, { draft: record, contracting, option }) });
-    notify(tx('Servicio no guardado', 'Service not saved'), tx(`${rec.folio} · ${rec.service_type}: datos validados; el alta del expediente está bloqueada hasta autorizar su endpoint de escritura.`, `${rec.folio} · ${rec.service_type}: data validated; creating the file is blocked until its write endpoint is authorized.`), 'warning');
+    if (err) { setError(err); setResult(null); focusField(err.field); return; }
+    if (!record.id) { setError({ field: null, message: tx('Falta la requisición maestra: vuelve a «+ Nueva solicitud» y créala.', 'The master requisition is missing: create it in "+ New request".') }); return; }
+    const data = servicePayload(form, { draft: record, option, contracting });
+    const sig = JSON.stringify(data);
+    if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
+    setError(null); setSaving(true);
+    let r;
+    try { r = await createService({ data, key: pending.current.key }); }
+    catch { r = { ok: false, status: 0, data: {} }; }
+    finally { setSaving(false); }
+    if (!r.ok) {
+      const e = serviceSaveError(r.status, r.data, en);
+      if (!e.retry) pending.current = null;
+      const field = e.field && e.field !== 'form' ? e.field : null;
+      setError({ field, message: e.text, kind: e.kind }); if (field) focusField(field);
+      notify(tx('Servicio no guardado', 'Service not saved'), e.text, 'warning');
+      return;
+    }
+    pending.current = null;
+    const files = form.evidence.length + (form.auth_file ? 1 : 0);
+    const rec = { ...serviceRecord(form, { draft: record, option, client, contracting, sequences: cat?.service_folio_sequences }), folio: r.data.folio };
+    setSaved(r.data);
+    setResult({ rec, out: r.data, files, warnings: serviceWarnings(form, { draft: record, contracting, option }) });
+    notify(tx('Servicio guardado', 'Service saved'), savedServiceText(r.data, files), 'success');
     setTimeout(() => resultRef.current?.scrollIntoView?.({ block: 'nearest' }), 0);
   };
 
@@ -102,9 +130,10 @@ export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate }
       </div>
       <hr className="my-4 border-slate-200" />
 
-      <div data-testid="sf-link-note" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[12px] text-amber-900 flex gap-2">
-        <span aria-hidden="true">🔒</span>
-        <span><b>{tx(`Requisición ${record.folio} validada, no creada.`, `Requisition ${record.folio} validated, not created.`)}</b> {tx('El alta de requisiciones de servicio y de su expediente está bloqueada hasta autorizar sus endpoints de escritura. Puedes completar y validar el servicio; no se guardará en MariaDB.', 'Creating service requisitions and their file is blocked until their write endpoints are authorized. You can complete and validate the service; it will not be stored in MariaDB.')}
+      <ServiceWriteStatus en={en} className="mb-4" />
+      <div data-testid="sf-link-note" className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-[12px] text-emerald-900 flex gap-2">
+        <span aria-hidden="true">🔗</span>
+        <span><b>{tx(`Requisición ${record.folio} creada en MariaDB.`, `Requisition ${record.folio} created in MariaDB.`)}</b> {tx('Ya aparece en Solicitud / Requisición → Matriz de requisiciones (ruta Servicio). Completa el expediente y presiona «Guardar servicio» para registrarlo vinculado a esta requisición.', 'It already appears in Request / Requisition → Requisitions matrix (Service route). Complete the file and press "Save service" to record it linked to this requisition.')}
           {draft.warnings?.length > 0 && <span className="block mt-1">{draft.warnings.join(' ')}</span>}</span>
       </div>
 
@@ -209,20 +238,21 @@ export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate }
         </ul>
       </div>
 
-      {error && <div role="alert" data-testid="sf-error" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-[12px] font-semibold text-rose-700">{error.message}</div>}
+      {error && <div role="alert" data-testid="sf-error" className={`mt-4 rounded-xl border px-4 py-2.5 text-[12px] font-semibold ${error.kind === 'warn' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>{error.message}</div>}
       <div className="flex flex-wrap gap-2 mt-5">
-        <button type="button" data-testid="sf-save" onClick={save} className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/30"><span className="text-[14px] font-black">💾 {tx('Guardar servicio', 'Save service')}</span></button>
-        <button type="button" data-testid="sf-clear" onClick={clear} className="h-11 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-100 text-slate-800 shadow-md"><span className="text-[14px] font-black">🧹 {tx('Limpiar', 'Clear')}</span></button>
+        <button type="button" data-testid="sf-save" onClick={save} disabled={saving || !!saved} className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/30 disabled:opacity-60 disabled:cursor-not-allowed"><span className="text-[14px] font-black">{saved ? `✅ ${tx('Servicio guardado', 'Service saved')}` : saving ? `⏳ ${tx('Guardando en MariaDB…', 'Saving to MariaDB…')}` : `💾 ${tx('Guardar servicio', 'Save service')}`}</span></button>
+        {!saved && <button type="button" data-testid="sf-clear" onClick={clear} disabled={saving} className="h-11 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-100 text-slate-800 shadow-md disabled:opacity-60"><span className="text-[14px] font-black">🧹 {tx('Limpiar', 'Clear')}</span></button>}
+        {saved && onMatrix && <button type="button" data-testid="sf-see-matrix" onClick={onMatrix} className="h-11 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 shadow-md"><span className="text-[14px] font-black">📑 {tx('Ver en la Matriz de servicios', 'See it in the Services matrix')}</span></button>}
       </div>
 
       {result && (
         <div ref={resultRef} data-testid="sf-result" className="mt-4 space-y-3">
-          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-900 flex gap-2"><span aria-hidden="true">🔒</span><span data-testid="sf-locked">{lockedServiceText(result.rec.folio, result.rec.requisition)}</span></div>
+          <div role="status" data-testid="sf-saved" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-900 flex gap-2"><span aria-hidden="true">✅</span><span>{savedServiceText(result.out, result.files)}</span></div>
           <dl data-testid="sf-summary" className="rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-2.5 p-4 text-[12px]">
             {[[tx('Folio del servicio', 'Service folio'), result.rec.folio], [tx('Requisición vinculada', 'Linked requisition'), result.rec.requisition], [tx('Tipo', 'Type'), result.rec.service_type], [tx('Cliente', 'Client'), result.rec.client],
               [tx('Estatus', 'Status'), result.rec.status], [tx('Autorización', 'Authorization'), `${result.rec.authorization.type || '—'} · ${result.rec.authorization.status}`], [tx('Proveedor / OC', 'Supplier / PO'), result.rec.requires_supplier ? `${result.rec.supplier || tx('Por definir', 'Pending')} · ${result.rec.supplier_po || tx('OC pendiente', 'PO pending')}` : tx('Ejecución interna', 'Internal execution')],
               [tx('Importes', 'Amounts'), `${result.rec.quantity} ${result.rec.unit} · ${tx('costo', 'cost')} ${money(result.rec.cost)} · ${tx('venta', 'sale')} ${money(result.rec.price)} · ${tx('margen', 'margin')} ${money(result.rec.margin)}`],
-              [tx('Datos específicos', 'Specific data'), `${result.rec.detail_schema_code} · ${Object.values(result.rec.details).filter(Boolean).length}/${Object.keys(result.rec.details).length} ${tx('capturados', 'filled')}`], [tx('Evidencias', 'Evidence'), result.rec.evidence.length ? `${result.rec.evidence.length} ${tx('archivo(s), no subidos', 'file(s), not uploaded')}` : '0']]
+              [tx('Datos específicos', 'Specific data'), `${result.rec.detail_schema_code} · ${Object.values(result.rec.details).filter(Boolean).length}/${Object.keys(result.rec.details).length} ${tx('capturados', 'filled')}`], [tx('Evidencias', 'Evidence'), result.rec.evidence.length ? `${result.rec.evidence.length} ${tx('archivo(s), pendientes de subir (segunda entrega)', 'file(s), upload pending (second delivery)')}` : '0']]
               .map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-[10px] font-black uppercase tracking-wide text-slate-500">{k}</dt><dd className="font-semibold text-slate-900 break-words">{v}</dd></div>)}
           </dl>
           {result.warnings.length > 0 && <ul data-testid="sf-warnings" className="rounded-xl border border-amber-200 bg-amber-50/60 py-3 pl-8 pr-4 text-[12px] text-amber-900 list-disc space-y-1">{result.warnings.map(w => <li key={w}>{w}</li>)}</ul>}

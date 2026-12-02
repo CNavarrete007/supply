@@ -1,17 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { serviceRequestCatalog, serviceRequestReference, serviceRequestAvailability, requisitionClients, requisitionFolio } from './api';
+import { serviceRequestCatalog, serviceRequestReference, serviceRequestAvailability, requisitionClients, requisitionFolio, createServiceRequisition } from './api';
 import { OPERATIONS, STEPS, serviceOptions, clientLabel, filterClients, emptyRequest, applyClient, validateRequest, requestWarnings,
-  folioTakenError, serviceRequisition, httpMessage, localToday, validDate } from './newRequestModel.mjs';
+  folioTakenError, serviceRequisition, requisitionPayload, httpMessage, localToday, validDate } from './newRequestModel.mjs';
+import { serviceSaveError, newKey } from './writeStatus.mjs';
+import { ServiceWriteStatus } from './ServiceWriteStatus.jsx';
 
 // Servicios Operativos · sección 2 "+ Nueva solicitud" (diseño del original): modal de 3 pasos.
 //  1 · Operación: Compra / renta continúa en Solicitud / Requisición (flujo real RF1); Servicio sigue al paso 2.
 //  2 · Servicio: los 9 servicios del original vinculados al catálogo service_types de MariaDB.
 //  3 · Requisición: clientes reales, ⚙ Generar folio (regla vigente de Solicitud / Requisición) y referencia interna
 //      (SRV-PROYECTO-AÑO-0000), validación completa y verificación de folio duplicado en MariaDB.
-// "Crear requisición y continuar" valida y redirige al formulario "Nuevo servicio" (ServiceForm) con la requisición
-// vinculada; NO crea la requisición: su alta no tiene endpoint de escritura autorizado (el alta RF1 fija route_code
-// 'supply'). No se escribe nada en MariaDB.
+// "Crear requisición y continuar" valida, CREA la requisición maestra de servicio en MariaDB (POST /api/v1/services/requisitions,
+// cuenta servicewrite; CSRF + Idempotency-Key: reintentar la misma captura no la duplica) y abre el formulario "Nuevo servicio"
+// (ServiceForm) con la requisición vinculada. La requisición aparece en Solicitud / Requisición → Matriz de requisiciones.
 
 export function NewServiceRequest({ open, onClose, en = false, notify = () => {}, onNavigate, onComplete }) {
   const tx = (es, e) => (en ? e : es);
@@ -25,6 +27,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
   const [picker, setPicker] = useState(false);
   const [search, setSearch] = useState('');
   const generatedFolio = useRef('');
+  const pending = useRef(null); // { sig, key }: reintentar la MISMA captura reutiliza su Idempotency-Key
   const serial = useRef(0);
   const pickerRef = useRef(null);
   const closeRef = useRef(onClose);
@@ -41,7 +44,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
   useEffect(() => {
     if (!open) return undefined;
     setStep(1); setOperation('purchase'); setServiceKey(''); setForm(emptyRequest(localToday()));
-    setError(null); setPicker(false); setSearch(''); setBusy(''); generatedFolio.current = '';
+    setError(null); setPicker(false); setSearch(''); setBusy(''); generatedFolio.current = ''; pending.current = null;
     load();
     return () => { serial.current += 1; };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -114,16 +117,35 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
     const err = validateRequest(form, { clients, option, en });
     if (err) return fail(err);
     setBusy('submit'); setError(null);
-    try {
-      const availability = await serviceRequestAvailability({ folio: form.folio.trim(), reference: form.reference.trim() });
-      const taken = folioTakenError(availability, en);
-      if (taken) return fail(taken);
-      const record = serviceRequisition(form, option, client);
-      const warnings = requestWarnings(form, { client, option, availability, en });
-      notify(tx('Requisición de servicio validada', 'Service requisition validated'), tx(`${record.folio} · ${record.service_type}: datos validados; la requisición no se creó (escritura bloqueada). Continúa con el expediente del servicio.`, `${record.folio} · ${record.service_type}: data validated; the requisition was not created (write blocked). Continue with the service file.`), 'warning');
-      closeRef.current?.();
-      if (typeof onComplete === 'function') onComplete({ record, warnings, option, options, clients });
-    } catch (e) { fail({ field: null, message: httpMessage(e, en) }); } finally { setBusy(''); }
+    const data = requisitionPayload(form, option);
+    const sig = JSON.stringify(data);
+    // Reintento de la MISMA captura tras una respuesta perdida: el servidor pudo haberla creado ya, así que no se exige que el folio
+    // esté libre (estaría ocupado por esta misma requisición); se reenvía con la misma clave y el servidor responde sin duplicar.
+    const retrying = pending.current?.sig === sig;
+    let availability = null;
+    const check = { folio: retrying ? '' : form.folio.trim(), reference: form.reference.trim() };
+    if (check.folio || check.reference) {
+      try { availability = await serviceRequestAvailability(check); }
+      catch (e) { setBusy(''); return fail({ field: null, message: httpMessage(e, en) }); }
+    }
+    const taken = retrying ? null : folioTakenError(availability, en);
+    if (taken) { setBusy(''); return fail(taken); }
+    if (!retrying) pending.current = { sig, key: newKey() };
+    let r;
+    try { r = await createServiceRequisition({ data, key: pending.current.key }); }
+    catch { r = { ok: false, status: 0, data: {} }; }
+    finally { setBusy(''); }
+    if (!r.ok) {
+      const e = serviceSaveError(r.status, r.data, en);
+      if (!e.retry) pending.current = null;
+      return fail({ field: e.field, message: e.text });
+    }
+    pending.current = null;
+    const record = { ...serviceRequisition(form, option, client), id: r.data.id, folio: r.data.folio, created: true, replayed: !!r.data.replayed };
+    const warnings = requestWarnings(form, { client, option, availability, en });
+    notify(tx('Requisición de servicio creada', 'Service requisition created'), tx(`${record.folio} · ${record.service_type}: requisición creada en MariaDB (Solicitud / Requisición → Matriz de requisiciones). Continúa con el expediente del servicio.`, `${record.folio} · ${record.service_type}: requisition created in MariaDB. Continue with the service file.`), 'success');
+    closeRef.current?.();
+    if (typeof onComplete === 'function') onComplete({ record, warnings, option, options, clients });
   };
 
   const fieldCls = k => `w-full min-w-0 h-11 px-3 rounded-xl border bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${error?.field === k ? 'border-rose-400 focus:ring-rose-200' : 'border-slate-200 focus:border-blue-500 focus:ring-blue-100'}`;
@@ -220,6 +242,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
                 ? <><b>A single master requisition:</b> the <b>Client folio / requisition</b> and the <b>Internal reference</b>, entered or generated here, are stored in <b>Request / Requisition → Requisitions matrix</b> and linked to the <b>Operational Services → Matrix</b> file. No duplicate requisition is created.</>
                 : <><b>Una sola requisición maestra:</b> el <b>Folio / requisición del cliente</b> y la <b>Referencia interna</b>, sean capturados o generados aquí, se guardarán en <b>Solicitud / Requisición → Matriz de requisiciones</b> y quedarán vinculados al expediente de <b>Servicios Operativos → Matriz</b>. No se crea una requisición duplicada.</>}
             </div>
+            <ServiceWriteStatus en={en} className="mt-3" />
             {catalogState || (
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
                 <div className="relative md:col-span-2" ref={pickerRef}>
@@ -275,7 +298,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
               <b>{tx('Autorización comercial:', 'Commercial authorization:')}</b> {tx('PO, Orden de Servicio, contrato, correo, portal o emergencia se podrá registrar después dentro del expediente del servicio cuando exista.', 'PO, Service Order, contract, email, portal or emergency can be registered later in the service file when it exists.')}
             </div>
             {errorBar}
-            {footer(back(() => go(2)), primary(submit, busy === 'submit' ? tx('Verificando…', 'Checking…') : tx('Crear requisición y continuar →', 'Create requisition and continue →'), 'svc-new-submit', !!busy || cat.status !== 'ready'))}
+            {footer(back(() => go(2)), primary(submit, busy === 'submit' ? tx('Creando requisición…', 'Creating requisition…') : tx('Crear requisición y continuar →', 'Create requisition and continue →'), 'svc-new-submit', !!busy || cat.status !== 'ready'))}
           </div>
         )}
 

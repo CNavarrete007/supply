@@ -19,9 +19,11 @@ ACCOUNTS = {
     'api': 'supplyflow_api_local (solo SELECT)', 'auth': 'supplyflow_auth_local', 'reqwrite': 'supplyflow_reqwrite_local',
     'recovery': 'supplyflow_recovery_local (contrato 52)', 'catalogwrite': 'supplyflow_catalogwrite_local',
     'useradmin': 'supplyflow_useradmin_local', 'mgmtwrite': 'supplyflow_mgmtwrite_local', 'quotewrite': 'supplyflow_quotewrite_local',
+    'servicewrite': 'supplyflow_servicewrite_local',
 }
 ENV_ACCOUNT = {'AUTH_DB_USERNAME': 'auth', 'REQWRITE_DB_USERNAME': 'reqwrite', 'RECOVERY_DB_USERNAME': 'recovery', 'CATALOGWRITE_DB_USERNAME': 'catalogwrite',
-               'USERADMIN_DB_USERNAME': 'useradmin', 'MGMTWRITE_DB_USERNAME': 'mgmtwrite', 'QUOTEWRITE_DB_USERNAME': 'quotewrite'}
+               'USERADMIN_DB_USERNAME': 'useradmin', 'MGMTWRITE_DB_USERNAME': 'mgmtwrite', 'QUOTEWRITE_DB_USERNAME': 'quotewrite',
+               'SERVICEWRITE_DB_USERNAME': 'servicewrite'}
 
 
 def read(path):
@@ -150,6 +152,7 @@ def grants():
         'useradmin': prov('supply-useradmin/provision.py'),
         'mgmtwrite': prov('supply-mgmtwrite/provision.py'),
         'quotewrite': prov('supply-quotewrite/provision.py'),
+        'servicewrite': prov('supply-servicewrite/provision.py'),
         'auth': {(t, 'SELECT') for t in acc['AUTH_TABLES']} | set(acc['AUTH_EXTRA']) | {(t, p) for t, _, p in acc['AUTH_COLUMNS']},
     }
 

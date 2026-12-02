@@ -1,0 +1,46 @@
+# Servicios Operativos (requisición maestra de servicio y expediente en service_orders): overlay aditivo. No modifica db, sus volúmenes ni las cuentas existentes.
+# Requiere ${SUPPLYFLOW_LOCAL_PRIVATE_DIR}/secrets/servicewrite-db-password.txt (64 hex) y aprovisionar una vez con:
+#   docker compose ... -f compose.supply-servicewrite.yml --profile servicewrite-tools run --rm servicewrite-db-tools provision
+services:
+  api:
+    environment:
+      SERVICEWRITE_DB_USERNAME: supplyflow_servicewrite_local
+      SERVICEWRITE_DB_PASSWORD_FILE: /run/secrets/servicewrite_db_password
+    secrets:
+      - servicewrite_db_password
+
+  servicewrite-db-tools:
+    profiles: ["servicewrite-tools"]
+    build:
+      context: ./docker/supply-dev/db-provision
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/servicewrite/provision.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: UTC
+    volumes:
+      - type: volume
+        source: supplyflow_db_socket
+        target: /run/mysqld
+        read_only: true
+      - type: bind
+        source: ./docker/supply-servicewrite
+        target: /servicewrite
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets
+        target: /run/supply-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+
+secrets:
+  servicewrite_db_password:
+    file: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets/servicewrite-db-password.txt

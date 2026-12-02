@@ -1,6 +1,9 @@
 // Servicios Operativos · formulario "Nuevo servicio" (expediente al que redirige la Nueva solicitud) · E2E de interfaz
 // (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Solo lectura: toda petición /api que no sea GET (salvo login/logout)
 // se aborta y se reporta; los archivos se adjuntan desde memoria y no se suben. Valores esperados desde la API.
+// Desde el 2 dic 2026 «Crear requisición y continuar» y «Guardar servicio» envían POST reales: aquí la requisición se responde con un
+// 201 simulado EN EL NAVEGADOR (para abrir el formulario sin escribir en la base) y el POST del expediente primero se aborta (sin
+// respuesta → reintento con la misma clave) y luego se simula su 201. La escritura real se prueba en service_write_ui_e2e.cjs.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/service_form_ui_e2e.cjs
 const { chromium } = require('playwright');
 
@@ -23,12 +26,15 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
-  const writes = [];
+  const writes = []; const writeHeaders = [];
   await context.route('**/api/**', route => {
     const r = route.request();
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
-    writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
+    writes.push(`${r.method()} ${new URL(r.url()).pathname}`); writeHeaders.push(r.headers()); return route.abort('blockedbyclient');
   });
+  let fakeReq = 0;
+  await page.route('**/api/v1/services/requisitions', r => { const b = r.request().postDataJSON(); fakeReq += 1;
+    return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: `00000000-0000-4000-8000-${String(fakeReq).padStart(12, '0')}`, folio: b.folio, internal_reference: b.internal_reference, service_type: b.service_type, route: 'service', line_count: 1, version: 1, replayed: false }) }); });
   const T = id => page.getByTestId(id);
   const val = id => T(id).inputValue();
   const toService = async (key, c0) => {
@@ -68,7 +74,7 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
     const statusOpts = await T('sf-status').locator('option').allInnerTexts();
     check('Estatus = "Solicitado" con los 11 estatus del diseño + los registrados', await val('sf-status') === 'Solicitado' && ['Solicitado', 'Cotizado', 'Autorizado', 'Programado', 'En ejecución', 'Pendiente de información', 'Pendiente de aprobación', 'Completado', 'Listo para facturar', 'Facturado', 'Cancelado', ...cat.statuses].every(x => statusOpts.includes(x)), statusOpts.join('|'));
     check('Responsable con placeholder del diseño', await T('sf-responsible').getAttribute('placeholder') === 'Responsable de la ejecución');
-    check('la requisición queda marcada como validada, no creada', (await T('sf-link-note').innerText()).includes(`Requisición ${folio} validada, no creada.`));
+    check('la requisición queda marcada como creada en MariaDB (respuesta 201 del POST /services/requisitions)', (await T('sf-link-note').innerText()).includes(`Requisición ${folio} creada en MariaDB.`));
     await shot(page, 'sf-top');
 
     // ---- Autorización comercial ----
@@ -141,23 +147,39 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
     await T('sf-evidence-list').getByRole('button', { name: 'Quitar notas.txt' }).click();
     check('quitar una evidencia', (await T('sf-evidence-list').locator('li').count()) === 2);
 
-    // ---- Guardar (bloqueado) ----
-    await T('sf-save').click();
-    await T('sf-result').waitFor();
+    // ---- Guardar: sin respuesta (red) → reintento con la MISMA clave → 201 ----
     const seq = cat.service_folio_sequences[today().slice(0, 4)] || 0;
     const expFolio = `SRV-${today().slice(0, 4)}-${String(seq + 1).padStart(5, '0')}`;
-    check('Guardar servicio → "Datos validados, pero no se guardó el servicio" con folio sugerido y requisición', (await T('sf-locked').innerText()) === `Datos validados, pero no se guardó el servicio (folio sugerido ${expFolio}): el alta del expediente en service_orders requiere un endpoint de escritura y el permiso INSERT, que no están autorizados, y la requisición ${folio} tampoco se creó. Los archivos no se subieron. No se guardó nada en MariaDB.`);
+    await T('sf-save').click();
+    await page.locator('[data-testid=sf-error]', { hasText: 'No se confirmó el guardado' }).waitFor({ timeout: 15000 });
+    const h0 = writeHeaders[writes.lastIndexOf('POST /api/v1/services')] || {};
+    check('Guardar envía POST /api/v1/services con X-SF-CSRF e Idempotency-Key; sin respuesta → «No se confirmó… sin duplicarla»',
+      writes.includes('POST /api/v1/services') && /^[a-f0-9]{64}$/.test(h0['x-sf-csrf'] || '') && /^[0-9a-f-]{36}$/.test(h0['idempotency-key'] || '') && !(await T('sf-result').count()) && await T('sf-save').isEnabled(), JSON.stringify(h0).slice(0, 160));
+    let svcKey = ''; let svcBody = null;
+    await page.route('**/api/v1/services', r => { svcKey = r.request().headers()['idempotency-key']; svcBody = r.request().postDataJSON();
+      return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-0000000005f0', folio: expFolio, requisition: folio, service_type: 'Suministro de agua', status: svcBody.status, status_code: 'x', supplier: null, purchase_order: null, version: 1, replayed: false }) }); });
+    await T('sf-save').click();
+    await T('sf-result').waitFor();
+    await page.unroute('**/api/v1/services');
+    check('reintento con la MISMA Idempotency-Key y cuerpo del expediente (sin archivos ni folio: lo asigna el servidor)', svcKey === h0['idempotency-key'] && svcBody?.requisition_id === '00000000-0000-4000-8000-000000000001'
+      && svcBody?.service_type === 'Suministro de agua' && svcBody?.quantity === '2' && svcBody?.cost === '3500' && svcBody?.price === '3000' && svcBody?.details?.plates === 'QA-123-X' && !('evidence' in svcBody) && !('folio' in svcBody), `${svcKey} · ${JSON.stringify(svcBody).slice(0, 240)}`);
+    check('guardado: «Servicio SRV-… guardado en MariaDB, vinculado a la requisición…» y avisa que los 3 archivos (2 evidencias + autorización) se suben en la segunda entrega',
+      flat(await T('sf-saved').innerText()) === flat(`✅ Servicio ${expFolio} guardado en MariaDB, vinculado a la requisición ${folio} (estatus ${svcBody?.status}). Los 3 archivo(s) adjunto(s) todavía no se suben: se cargarán en la segunda entrega.`), await T('sf-saved').innerText());
+    check('después de guardar: botón «Servicio guardado» deshabilitado, sin Limpiar y con «Ver en la Matriz de servicios»', (await T('sf-save').innerText()).includes('Servicio guardado') && await T('sf-save').isDisabled() && !(await T('sf-clear').count()) && await T('sf-see-matrix').count() === 1);
     const sm = flat(await T('sf-summary').innerText());
-    check('resumen del expediente (folio, requisición, tipo, cliente, autorización, importes, datos específicos, evidencias)', [expFolio, folio, 'Suministro de agua', `${c0.code} · ${c0.name}`, 'Autorizada / recibida', 'Ejecución interna', '2 servicio', 'costo $3,500.00', 'venta $3,000.00', 'margen $-500.00', 'legacy_suministro_de_agua · 1/9 capturados', '2 archivo(s), no subidos'].every(x => sm.includes(x)), sm.slice(0, 500));
+    check('resumen del expediente (folio, requisición, tipo, cliente, autorización, importes, datos específicos, evidencias)', [expFolio, folio, 'Suministro de agua', `${c0.code} · ${c0.name}`, 'Autorizada / recibida', 'Ejecución interna', '2 servicio', 'costo $3,500.00', 'venta $3,000.00', 'margen $-500.00', 'legacy_suministro_de_agua · 1/9 capturados', '2 archivo(s), pendientes de subir (segunda entrega)'].every(x => sm.includes(x)), sm.slice(0, 500));
     check('avisos: margen negativo y autorización sin referencia (hay documento → no)', (await T('sf-warnings').innerText()).includes('Margen negativo') && !(await T('sf-warnings').innerText()).includes('sin número / referencia ni documento'));
     await shot(page, 'sf-result', true);
     await T('sf-price').fill('6500');
-    check('editar después de guardar oculta el resultado anterior', !(await T('sf-result').count()));
+    check('ya guardado: editar un campo conserva el resultado y no vuelve a habilitar Guardar (un expediente por requisición)', await T('sf-result').count() === 1 && await T('sf-save').isDisabled());
+    await T('sf-see-matrix').click(); await T('service-matrix').waitFor();
+    check('«Ver en la Matriz de servicios» abre la Matriz', !(await T('service-form').count()));
 
-    // ---- Limpiar ----
+    // ---- Limpiar (en un expediente nuevo: el ya guardado queda cerrado) ----
+    const again = await toService('agua', c0);
     await T('sf-requires').selectOption('yes'); await T('sf-supplier_id').selectOption(s0.id);
     await T('sf-clear').click();
-    check('🧹 Limpiar restablece la captura y conserva la requisición vinculada', await val('sf-requisition') === folio && await val('sf-type') === 'agua' && await val('sf-cost') === '0' && await val('sf-price') === '0' && await val('sf-quantity') === '1'
+    check('🧹 Limpiar restablece la captura y conserva la requisición vinculada', await val('sf-requisition') === again.folio && await val('sf-type') === 'agua' && await val('sf-cost') === '0' && await val('sf-price') === '0' && await val('sf-quantity') === '1'
       && await val('sf-requires') === 'no' && await val('sf-auth_status') === 'Pendiente de documento' && (await T('sf-evidence-list').innerText()) === 'Sin evidencias cargadas.' && await val('sf-detail-plates') === '' && await val('sf-description') === 'Suministro de agua');
 
     // ---- Estados de error ----
@@ -183,7 +205,7 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
     check('teléfono (390 px): Last Mile sin desplazamiento horizontal', fit && (await T('sf-details').innerText()).includes('Fecha y hora de entrega'));
     await shot(page, 'sf-phone');
 
-    check('ninguna escritura enviada (solo GET)', writes.length === 0, writes.join(', '));
+    check('ninguna escritura llegó al servidor: solo el primer POST del expediente, abortado en el navegador', writes.length === 1 && writes[0] === 'POST /api/v1/services', writes.join(', '));
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 300));
   } catch (e) {
     check('ejecución sin excepciones', false, String(e).slice(0, 400));

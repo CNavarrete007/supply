@@ -1,5 +1,8 @@
 // Servicios Operativos · sección 2 "+ Nueva solicitud" · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
 // Solo lectura: toda petición /api que no sea GET (salvo login/logout) se aborta y se reporta. Valores esperados desde la API.
+// «Crear requisición y continuar» SÍ envía el POST /services/requisitions (2 dic 2026): aquí se aborta (no llega al servidor) para
+// comprobar el aviso «sin respuesta» y que el reintento reusa la MISMA Idempotency-Key; después se responde un 201 simulado en el
+// navegador para abrir «Nuevo servicio» sin escribir en la base. La escritura real se prueba en service_write_ui_e2e.cjs.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/new_service_request_ui_e2e.cjs
 const { chromium } = require('playwright');
 
@@ -18,11 +21,11 @@ const today = () => { const d = new Date(); const p = n => String(n).padStart(2,
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
-  const writes = [];
+  const writes = []; const writeHeaders = [];
   await context.route('**/api/**', route => {
     const r = route.request();
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
-    writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
+    writes.push(`${r.method()} ${new URL(r.url()).pathname}`); writeHeaders.push(r.headers()); return route.abort('blockedbyclient');
   });
   const modal = page.getByTestId('svc-new-modal');
   const open = async () => { await page.getByTestId('services-tab-2').click(); await modal.waitFor(); };
@@ -150,10 +153,23 @@ const today = () => { const d = new Date(); const p = n => String(n).padStart(2,
     await page.getByTestId('svc-need_date').fill('2000-01-01');
     await page.getByTestId('svc-place').fill('Muelle 3, terminal QA');
     await page.getByTestId('svc-new-submit').click();
+    await page.locator('[data-testid=svc-new-error]', { hasText: 'No se confirmó el guardado' }).waitFor({ timeout: 15000 });
+    check('el POST de la requisición no llega (red): «No se confirmó el guardado… sin duplicarla» y el modal sigue abierto',
+      (await page.getByTestId('svc-new-error').innerText()).includes('se repite la misma operación sin duplicarla') && await modal.count() === 1 && !(await page.getByTestId('service-form').count()));
+    const h0 = writeHeaders[0] || {};
+    check('el POST lleva X-SF-CSRF e Idempotency-Key (como Contratista) y va a /api/v1/services/requisitions',
+      writes[0] === 'POST /api/v1/services/requisitions' && /^[a-f0-9]{64}$/.test(h0['x-sf-csrf'] || '') && /^[0-9a-f-]{36}$/.test(h0['idempotency-key'] || '') && /application\/json/.test(h0['content-type'] || ''), JSON.stringify(h0).slice(0, 200));
+    let retryKey = ''; let sentBody = null;
+    await page.route('**/api/v1/services/requisitions', r => { retryKey = r.request().headers()['idempotency-key']; sentBody = r.request().postDataJSON();
+      return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-00000000c0de', folio, internal_reference: ref, service_type: 'Transporte', route: 'service', line_count: 1, version: 1, replayed: false }) }); });
+    await page.getByTestId('svc-new-submit').click();
     await page.getByTestId('service-form').waitFor();
+    await page.unroute('**/api/v1/services/requisitions');
+    check('reintento: MISMA Idempotency-Key y el cuerpo con los campos que valida el servidor', retryKey === h0['idempotency-key'] && sentBody?.folio === folio && sentBody?.internal_reference === ref
+      && sentBody?.client_id === c0.id && sentBody?.service_type === 'Transporte' && sentBody?.need_date === '2000-01-01' && sentBody?.delivery_place === 'Muelle 3, terminal QA', `${retryKey} vs ${h0['idempotency-key']} · ${JSON.stringify(sentBody).slice(0, 200)}`);
     check('Crear requisición y continuar → cierra el modal y redirige a "Nuevo servicio"', !(await modal.count()) && (await page.getByTestId('service-form').innerText()).includes('Nuevo servicio'));
     const link = flat(await page.getByTestId('sf-link-note').innerText());
-    check('la requisición queda validada, no creada (escritura bloqueada) y conserva el aviso no bloqueante', link.includes(`Requisición ${folio} validada, no creada.`) && link.includes('no se guardará en MariaDB') && link.includes('La fecha requerida es anterior a la fecha de solicitud.'), link.slice(0, 300));
+    check('«Requisición … creada en MariaDB» (respuesta 201) y conserva el aviso no bloqueante', link.includes(`Requisición ${folio} creada en MariaDB.`) && link.includes('Matriz de requisiciones') && link.includes('La fecha requerida es anterior a la fecha de solicitud.'), link.slice(0, 300));
     check('el formulario hereda requisición, referencia, tipo, cliente, proyecto, fechas y descripción', await page.getByTestId('sf-requisition').inputValue() === folio && await page.getByTestId('sf-reference').inputValue() === ref
       && await page.getByTestId('sf-type').inputValue() === 'transporte' && await page.getByTestId('sf-client_id').inputValue() === c0.id && await page.getByTestId('sf-project').inputValue() === 'Plataforma Ñandú 7'
       && await page.getByTestId('sf-request_date').inputValue() === today() && await page.getByTestId('sf-need_date').inputValue() === '2000-01-01' && await page.getByTestId('sf-description').inputValue() === 'Transporte');
@@ -193,7 +209,7 @@ const today = () => { const d = new Date(); const p = n => String(n).padStart(2,
     await shot(page, 'nsr-phone');
     await page.keyboard.press('Escape');
 
-    check('ninguna escritura enviada (solo GET)', writes.length === 0, writes.join(', '));
+    check('ninguna escritura llegó al servidor: solo el POST de la requisición, abortado en el navegador', writes.length === 1 && writes[0] === 'POST /api/v1/services/requisitions', writes.join(', '));
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 300));
   } catch (e) {
     check('ejecución sin excepciones', false, String(e).slice(0, 400));

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STATUS_OPTIONS, AUTH_TYPES, AUTH_STATUSES, REQUIRES, DETAIL_SCHEMAS, detailFields, schemaCode, initialService, authBadge, contractingState, poLabel,
-  totals, totalsText, nextServiceFolio, fileProblem, fileSize, validateService, serviceWarnings, serviceRecord, lockedServiceText } from '../../src/views/services/serviceFormModel.mjs';
+  totals, totalsText, nextServiceFolio, fileProblem, fileSize, validateService, serviceWarnings, serviceRecord, servicePayload, savedServiceText } from '../../src/views/services/serviceFormModel.mjs';
 import { serviceOptions, serviceRequisition, emptyRequest } from '../../src/views/services/newRequestModel.mjs';
 
 // Datos sintéticos con la forma de /recovery/catalogs, /services/new-request y /services/new-request/contracting.
@@ -105,5 +105,14 @@ test('avisos no bloqueantes, registro que se guardaría y texto de bloqueo', () 
   const r = serviceRecord({ ...initialService(DRAFT), requires: 'yes', supplier_id: 's1', po_id: 'p1', details: { plates: ' ABC-1 ', ghost: 'x' }, evidence: [{ name: 'ticket.pdf' }] }, { draft: DRAFT, option: opt('agua'), client: CLIENTS[0], contracting: K, sequences: { 2026: 7 } });
   assert.deepEqual([r.folio, r.requisition, r.internal_reference, r.service_type, r.client, r.supplier, r.supplier_po, r.detail_schema_code, r.details.plates, 'ghost' in r.details, Object.keys(r.details).length, r.evidence],
     ['SRV-2026-00008', '9001-REQ-2026-0001', 'SRV-PRY-N-2026-0002', 'Suministro de agua', '9001 · CLIENTE SINTÉTICO NORTE', 'Pipas Sintéticas', 'OC-QA-1', 'legacy_suministro_de_agua', 'ABC-1', false, 9, ['ticket.pdf']]);
-  assert.equal(lockedServiceText('SRV-2026-00008', '9001-REQ-2026-0001'), 'Datos validados, pero no se guardó el servicio (folio sugerido SRV-2026-00008): el alta del expediente en service_orders requiere un endpoint de escritura y el permiso INSERT, que no están autorizados, y la requisición 9001-REQ-2026-0001 tampoco se creó. Los archivos no se subieron. No se guardó nada en MariaDB.');
+  const draft = { ...DRAFT, id: '11111111-2222-4333-8444-555555555555' };
+  const p = servicePayload({ ...initialService(draft), requires: 'yes', supplier_id: 's1', po_id: 'p1', auth_reference: ' SO-9 ', cost: '100', price: '', details: { plates: ' ABC-1 ', ghost: 'x' }, evidence: [{ name: 'ticket.pdf' }] },
+    { draft, option: opt('agua'), contracting: K });
+  assert.deepEqual([p.requisition_id, p.service_type_code, p.service_type, p.client_id, p.status, p.requires_supplier, p.supplier_id, p.purchase_order_id, p.cost, p.price, p.authorization.reference, p.authorization.amount],
+    ['11111111-2222-4333-8444-555555555555', 'svc_type_1', 'Suministro de agua', 'c1', 'Solicitado', true, 's1', 'p1', '100', '0', 'SO-9', '0']);
+  assert.deepEqual([Object.keys(p.details).length, p.details.plates, 'ghost' in p.details, 'evidence' in p, 'folio' in p], [9, 'ABC-1', false, false, false], 'solo las claves del tipo; sin archivos ni folio (lo asigna el servidor)');
+  const internal = servicePayload({ ...initialService(draft), requires: 'no', supplier_id: 's1', po_id: 'p1' }, { draft, option: opt('agua'), contracting: K });
+  assert.deepEqual([internal.requires_supplier, internal.supplier_id, internal.purchase_order_id], [false, null, null], 'ejecución interna: no envía proveedor ni OC');
+  assert.equal(savedServiceText({ folio: 'SRV-2026-00008', requisition: '9001-REQ-2026-0001', status: 'Solicitado' }), 'Servicio SRV-2026-00008 guardado en MariaDB, vinculado a la requisición 9001-REQ-2026-0001 (estatus Solicitado).');
+  assert.match(savedServiceText({ folio: 'SRV-2026-00008', requisition: 'R', status: 'Solicitado' }, 2), /Los 2 archivo\(s\) adjunto\(s\) todavía no se suben: se cargarán en la segunda entrega\.$/);
 });

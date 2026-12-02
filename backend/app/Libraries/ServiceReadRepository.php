@@ -172,9 +172,10 @@ final class ServiceReadRepository
     }
 
     /*
-     * Sección 2 "Nueva solicitud" (asistente Operación → Servicio → Requisición). SOLO LECTURA: catálogo de tipos de
-     * servicio, la referencia interna sugerida y la disponibilidad de folio / referencia. No crea requisiciones ni
-     * expedientes: el alta de la requisición maestra de servicio (route_code 'service') no tiene endpoint autorizado.
+     * Sección 2 "Nueva solicitud" (asistente Operación → Servicio → Requisición). Lecturas: catálogo de tipos de servicio,
+     * la referencia interna sugerida y la disponibilidad de folio / referencia. El alta de la requisición maestra de servicio
+     * (route_code 'service') y del expediente vive en ServiceWriteRepository (cuenta servicewrite; POST /services/requisitions
+     * y POST /services).
      */
 
     /** @return array<string,mixed> */
@@ -213,7 +214,6 @@ final class ServiceReadRepository
             'reference_rule' => 'SRV-{PROYECTO}-{AÑO}-{0000}',
             'folio_rule' => '{NÚMERO DE CLIENTE}-REQ-{AÑO}-{0000}',
             'read_only' => true,
-            'write_enabled' => false,
         ];
     }
 

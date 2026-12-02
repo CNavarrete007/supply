@@ -109,6 +109,10 @@ if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets
 if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets\quotewrite-db-password.txt') -PathType Leaf) {
   $files += 'compose.supply-quotewrite.yml'
 }
+# Servicios Operativos (cuenta servicewrite: requisición maestra de servicio y expediente en service_orders): igual, solo si existe su secreto.
+if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets\servicewrite-db-password.txt') -PathType Leaf) {
+  $files += 'compose.supply-servicewrite.yml'
+}
 $compose = @('compose','-p','supply','--project-directory',$root)
 foreach ($file in $files) {
   $path = Join-Path $root $file

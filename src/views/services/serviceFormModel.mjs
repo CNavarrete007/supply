@@ -4,7 +4,8 @@
 // type, reqFolio, internalReference, clientId, project, contract, requestDate, requiredDate, responsible, status,
 // authorization{Type,Status,Ref,Date,Amount,Currency,ValidUntil}, requiresSupplier, supplierId, supplierPo{Id,Folio,
 // Amount,Currency}, quantity, unit, cost, price, details, description, notes, evidenceFiles.
-// "Guardar servicio" valida y NO guarda: no existe endpoint de escritura ni permiso INSERT en service_orders.
+// "Guardar servicio" valida y, desde el 2 dic 2026, guarda con POST /api/v1/services (cuenta servicewrite; servicePayload).
+// Los archivos (evidencias y documento de autorización) todavía no se suben: segunda entrega.
 import { mergeOptions, money } from './serviceMatrix.mjs';
 import { REPORT_STATUSES } from './serviceReports.mjs';
 import { fold, validDate, clientLabel } from './newRequestModel.mjs';
@@ -152,7 +153,25 @@ export function serviceWarnings(form, { draft = null, contracting, option = null
   return out;
 }
 
-/** Registro que se guardaría en service_orders (vista previa; no se envía). */
+/** Cuerpo de POST /api/v1/services (el servidor vuelve a validar todo, asigna el folio SRV-AÑO-00000 y no recibe archivos). */
+export function servicePayload(form, { draft, option, contracting } = {}) {
+  const c = contractingState(form, contracting);
+  const t = k => String(form[k] ?? '').trim();
+  const details = {};
+  for (const [k] of detailFields(form.type) || []) details[k] = String(form.details?.[k] ?? '').trim();
+  return {
+    requisition_id: draft?.id || null, service_type_code: option?.code ?? null, service_type: option?.label || '', client_id: form.client_id,
+    project: t('project') || null, contract: t('contract') || null, request_date: form.request_date, required_date: form.need_date || null,
+    responsible: t('responsible') || null, status: form.status,
+    authorization: { type: form.auth_type || null, status: form.auth_status, reference: t('auth_reference') || null, date: form.auth_date || null,
+      amount: t('auth_amount') || '0', currency: form.auth_currency, valid_until: form.auth_valid_until || null },
+    requires_supplier: c.external, supplier_id: c.supplier?.id || null, purchase_order_id: c.po?.id || null,
+    quantity: t('quantity'), unit: t('unit'), cost: t('cost') || '0', price: t('price') || '0', details,
+    description: t('description') || null, notes: t('notes') || null,
+  };
+}
+
+/** Resumen del expediente (vista previa con el folio sugerido; al guardar se sustituye por el folio que asigna el servidor). */
 export function serviceRecord(form, { draft, option, client, contracting, sequences } = {}) {
   const c = contractingState(form, contracting);
   const details = {};
@@ -169,5 +188,6 @@ export function serviceRecord(form, { draft, option, client, contracting, sequen
   };
 }
 
-export const lockedServiceText = (folio, requisition) =>
-  `Datos validados, pero no se guardó el servicio${folio ? ` (folio sugerido ${folio})` : ''}: el alta del expediente en service_orders requiere un endpoint de escritura y el permiso INSERT, que no están autorizados${requisition ? `, y la requisición ${requisition} tampoco se creó` : ''}. Los archivos no se subieron. No se guardó nada en MariaDB.`;
+/** Texto de guardado confirmado (out = respuesta 201/200 de POST /api/v1/services). */
+export const savedServiceText = (out, files = 0) =>
+  `Servicio ${out.folio} guardado en MariaDB${out.requisition ? `, vinculado a la requisición ${out.requisition}` : ''} (estatus ${out.status}).${files ? ` Los ${files} archivo(s) adjunto(s) todavía no se suben: se cargarán en la segunda entrega.` : ''}`;

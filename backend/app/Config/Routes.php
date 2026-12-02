@@ -89,6 +89,11 @@ $routes->get('api/v1/notifications', 'NotificationController::index');
 $routes->get('api/v1/settings', 'SettingsController::index');
 $routes->get('api/v1/settings/email-log', 'SettingsController::emailLog');
 $routes->get('api/v1/settings/logo', 'SettingsController::logo');
+// Servicios › escrituras (cuenta servicewrite, Master Admin, CSRF + Idempotency-Key): requisición maestra de servicio y expediente.
+// write-status va ANTES de services/(:segment) para que no se tome como identificador.
+$routes->get('api/v1/services/write-status', 'ServiceWriteController::writeStatus');
+$routes->post('api/v1/services/requisitions', 'ServiceWriteController::createRequisition');
+$routes->post('api/v1/services', 'ServiceWriteController::createService');
 $routes->get('api/v1/services/matrix', 'ServiceController::matrix');
 // Servicios › Nueva solicitud: catálogo de tipos, referencia interna sugerida y disponibilidad (solo lectura).
 $routes->get('api/v1/services/new-request', 'ServiceController::newRequest');

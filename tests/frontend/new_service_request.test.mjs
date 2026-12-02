@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OPERATIONS, SERVICE_OPTIONS, STEPS, serviceOptions, clientLabel, filterClients, emptyRequest, applyClient, validateRequest,
-  requestWarnings, folioTakenError, serviceRequisition, lockedText, httpMessage, validDate, localToday } from '../../src/views/services/newRequestModel.mjs';
+  requestWarnings, folioTakenError, serviceRequisition, requisitionPayload, httpMessage, validDate, localToday } from '../../src/views/services/newRequestModel.mjs';
 
 // Catálogos sintéticos con la forma de GET /recovery/catalogs y GET /services/new-request (los códigos de la base real
 // son svc_type_N y los del sandbox agua/transporte...: el vínculo es por nombre).
@@ -64,6 +64,8 @@ test('validación del paso 3 (campos obligatorios del diseño, longitudes y corr
   assert.equal(validateRequest(valid(), { clients: CLIENTS, option: null }).field, 'service');
   assert.equal(err({ client_id: '' }), 'client_id');
   assert.equal(err({ client_id: 'desconocido' }), 'client_id');
+  assert.equal(err({ client_id: 'c1' }), 'client_id', 'cliente inactivo: bloquea igual que el servidor (CLIENT_UNAVAILABLE)');
+  assert.match(validateRequest({ ...valid(), client_id: 'c1' }, ctx).message, /estatus "inactive": selecciona un cliente activo/);
   assert.equal(err({ folio: '  ' }), 'folio');
   assert.equal(err({ folio: 'x'.repeat(129) }), 'folio');
   assert.equal(err({ folio: 'A\tB' }), 'folio', 'sin caracteres de control');
@@ -82,12 +84,11 @@ test('validación del paso 3 (campos obligatorios del diseño, longitudes y corr
 test('avisos no bloqueantes y folio duplicado bloqueante', () => {
   const o = serviceOptions(TYPES);
   const w = requestWarnings({ ...valid(), need_date: '2026-11-01', reference: '' }, { client: CLIENTS[0], option: o.find(x => x.key === 'transporte_personal'), availability: { reference: { available: false, used_by: ['9002-REQ-2026-0002'] } } });
-  assert.equal(w.length, 5);
+  assert.equal(w.length, 4, 'el cliente inactivo ya no es aviso: lo bloquea validateRequest');
   assert.match(w[0], /anterior a la fecha de solicitud/);
-  assert.match(w[1], /estatus "inactive"/);
-  assert.match(w[2], /inactivo en service_types/);
-  assert.match(w[3], /ya se usa en: 9002-REQ-2026-0002/);
-  assert.match(w[4], /SRV-PROYECTO-AÑO-0000/);
+  assert.match(w[1], /inactivo en service_types/);
+  assert.match(w[2], /ya se usa en: 9002-REQ-2026-0002/);
+  assert.match(w[3], /SRV-PROYECTO-AÑO-0000/);
   assert.match(requestWarnings(valid(), { client: CLIENTS[1], option: o.find(x => x.key === 'agua') })[0], /no existe en el catálogo service_types/);
   assert.deepEqual(requestWarnings(valid(), { client: CLIENTS[1], option: o.find(x => x.key === 'transporte'), availability: { folio: { available: true }, reference: { available: true, used_by: [] } } }), []);
   assert.equal(folioTakenError({ folio: { available: true } }), null);
@@ -96,16 +97,19 @@ test('avisos no bloqueantes y folio duplicado bloqueante', () => {
   assert.deepEqual([e.field, e.message], ['folio', 'El folio 9002-REQ-2026-0002 ya existe en Solicitud / Requisición (cliente 9002). Captura otro o usa ⚙ Generar.']);
 });
 
-test('requisición maestra que se registraría (formato de las requisiciones de servicio del original) y bloqueo', () => {
+test('requisición maestra (formato de las requisiciones de servicio del original) y cuerpo del POST', () => {
   const opt = serviceOptions(TYPES).find(o => o.key === 'last_mile');
   const r = serviceRequisition({ ...valid(), description: '  ', place: ' Muelle 3 ' }, opt, CLIENTS[1]);
   assert.deepEqual([r.folio, r.internal_reference, r.client, r.route, r.service_type, r.service_type_code, r.delivery_place, r.description, r.priority, r.currency],
     ['9002-REQ-2026-0003', 'SRV-PRY-SUR-2026-0002', '9002 · CLIENTE SINTÉTICO SUR', 'service', 'Last Mile Deliveries', 'svc_type_7', 'Muelle 3', 'Last Mile Deliveries', 'normal', 'MXN']);
   assert.deepEqual(r.items, [{ line: 1, description: 'Last Mile Deliveries', quantity: '1', unit: 'servicio', category: 'Last Mile Deliveries' }], 'sin descripción, la partida usa el nombre del servicio');
   assert.equal(serviceRequisition({ ...valid(), description: 'TRASLADO DE PERSONAL' }, opt, CLIENTS[1]).items[0].description, 'TRASLADO DE PERSONAL');
-  assert.match(lockedText(), /^Datos validados, pero no se creó la requisición ni el expediente del servicio/);
-  assert.match(lockedText(), /No se guardó nada en MariaDB\.$/);
-  assert.match(lockedText(true), /^Data validated, but the requisition and the service file were NOT created/);
+  const p = requisitionPayload({ ...valid(), description: '  ', place: ' Muelle 3 ', contract: '' }, opt);
+  assert.deepEqual(p, { service_type_code: 'svc_type_7', service_type: 'Last Mile Deliveries', client_id: 'c2', folio: '9002-REQ-2026-0003', internal_reference: 'SRV-PRY-SUR-2026-0002',
+    project: 'PRY-SUR', contract: null, request_date: '2026-11-23', need_date: null, requester_name: 'Luis Gómez', requester_email: 'luis@sur.invalid', delivery_place: 'Muelle 3', description: null },
+    'POST /services/requisitions: mismos campos que valida el servidor; vacíos → null (el servidor usa el nombre del servicio como alcance)');
+  const legacy = serviceOptions([]).find(o => o.key === 'grua');
+  assert.deepEqual([requisitionPayload(valid(), legacy).service_type_code, requisitionPayload(valid(), legacy).service_type], [null, 'Servicio de grúa'], 'fuera del catálogo: sin código, el servidor lo guarda como tipo de origen');
   assert.deepEqual([httpMessage({ status: 401 }), httpMessage({ status: 403 }), httpMessage({ status: 503, message: 'X' }), httpMessage({})],
     ['Tu sesión expiró. Inicia sesión nuevamente.', 'No tienes acceso a este módulo.', 'X', 'No fue posible consultar MariaDB.']);
 });
