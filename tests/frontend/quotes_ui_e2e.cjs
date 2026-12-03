@@ -48,7 +48,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
     for (const t of ['Revisiones/modificaciones', 'Solicitud a proveedores (RFQ)', 'Matriz de RFQ', 'Cotizaciones recibidas', 'Comparativo y selección preliminar', 'Cotización al cliente', 'Formato para el cliente', 'Matriz de cotizaciones al cliente', 'Decisión del cliente', 'Adjudicación definitiva', 'Matriz interna de proveedores'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t.replace(/[()]/g, '\\$&')) }).first().isVisible());
-    check('aviso de modo consulta visible (qué sigue bloqueado y qué se registra)', await page.getByText(/Modo consulta MariaDB: seleccionar, adjudicar/).isVisible() && await page.getByText(/Se registran las RFQ \(tarjeta 2\), las cotizaciones de proveedores \(tarjeta 4\), la cotización al cliente como borrador \(tarjeta 6\) y su control interno/).isVisible());
+    check('aviso de modo consulta visible (qué sigue bloqueado y qué se registra)', await page.getByText(/Modo consulta MariaDB: la selección preliminar \(tarjeta 5\), la adjudicación definitiva \(tarjeta 10\) y las órdenes de compra/).isVisible() && await page.getByText(/Se registran las RFQ \(tarjeta 2\), las cotizaciones de proveedores \(tarjeta 4\), la cotización al cliente como borrador \(tarjeta 6\) y su control interno/).isVisible());
     const rc = await api('/api/v1/quotes/rfq-contacts');
     await page.getByTestId('rfq-contact').first().waitFor();
     check('una tarjeta por contacto de compras más "Todas las RFQ"', await page.getByTestId('rfq-contact').count() === rc.contacts.length && await page.getByTestId('rfq-contact-all').isVisible());
@@ -698,8 +698,16 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     await page.waitForTimeout(500);
     const auth9 = (attAll.items.find(x => x.status_key === 'authorized') || attSeed.find(x => x.status_key === 'authorized'));
     if (auth9) {
+      // Sin PDF oficial (o importada) se explica el paso que falta; con PDF oficial se abre el diálogo de envío (aquí no se registra).
       await (await q9On(auth9.folio)).getByRole('button', { name: /Enviar al cliente/i }).click();
-      check('ENVIAR AL CLIENTE: escritura bloqueada, no se envió nada', (await page.getByTestId('cqd-notice').innerText()).includes('No se envió nada') && writes.length === 0);
+      await page.locator('[data-testid="cqd-notice"], [data-testid="cqd-send-dialog"]').first().waitFor({ timeout: 15000 });
+      const sd9 = page.getByTestId('cqd-send-dialog');
+      if (await sd9.count()) {
+        check('ENVIAR AL CLIENTE (con PDF oficial): abre el registro del envío; cancelar no registra nada', flat(await sd9.innerText()).includes('SupplyFlow no envía correos') && writes.length === 0);
+        await sd9.getByRole('button', { name: 'Cancelar' }).click();
+      } else {
+        check('ENVIAR AL CLIENTE: explica el paso que falta (PDF oficial en la tarjeta 7 o importada) y no se envía nada', /Primero emite el PDF oficial|se importó o es anterior a SupplyFlow/.test(await page.getByTestId('cqd-notice').innerText()) && writes.length === 0);
+      }
     }
     const sent9 = (attAll.items.find(x => G9.client.includes(x.status_key)) || attSeed.find(x => G9.client.includes(x.status_key)));
     if (sent9) {
@@ -708,6 +716,10 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       check('Ver PDF consulta la revisión (200) y muestra el folio', (await pdf9).status() === 200 && flat(await page.getByTestId('rev-pdf').frameLocator('iframe').locator('body').innerText()).includes(sent9.folio));
       await page.getByTestId('rev-pdf').getByRole('button', { name: 'Cerrar' }).click();
       await (await q9On(sent9.folio)).getByRole('button', { name: /Registrar decisión/i }).click();
+      await page.locator('[data-testid="cqd-notice"], [data-testid="cqd-decision"]').first().waitFor({ timeout: 15000 });
+      if (!sent9.supplyflow) {
+        check('REGISTRAR DECISIÓN en una importada: se explica que no se modifica y no se registra nada', flat(await page.getByTestId('cqd-notice').innerText()).includes('se importó o es anterior a SupplyFlow') && !(await page.getByTestId('cqd-decision').count()) && writes.length === 0);
+      } else {
       const dm = page.getByTestId('cqd-decision'); await dm.waitFor();
       await dm.getByRole('button', { name: /Registrar decisión/ }).click();
       check('decisión: obligatorios (decisión y quién decide)', await dm.getByText('Selecciona la decisión del cliente.').count() === 1 && (sent9.client_id === cc9.id && cc9.contact ? (await dm.getByRole('textbox', { name: 'Quién decide por el cliente' }).inputValue()) === cc9.contact : true));
@@ -720,16 +732,15 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       await dm.getByRole('textbox', { name: 'Fecha de la decisión' }).fill('2099-01-01');
       await dm.getByRole('button', { name: /Registrar decisión/ }).click();
       check('decisión: no admite fecha futura', await dm.getByText('La decisión no puede tener fecha futura.').count() === 1);
-      await dm.getByRole('textbox', { name: 'Fecha de la decisión' }).fill(String(sent9.quote_date).slice(0, 10));
-      await dm.getByRole('button', { name: /Registrar decisión/ }).click();
-      check('decisión válida: escritura bloqueada, no se registró', (await dm.getByTestId('cqd-result').innerText()).includes('no se registró') && writes.length === 0);
       await dm.getByRole('button', { name: 'Cancelar' }).click();
+      check('decisión: cancelar no registra nada (el registro real se prueba en customer_quote_client_ui_e2e)', !(await page.getByTestId('cqd-decision').count()) && writes.length === 0);
+      }
     }
     const chg9 = (attAll.items.find(x => x.status_key === 'change_requested') || attSeed.find(x => x.status_key === 'change_requested'));
     if (chg9) {
       await (await q9On(chg9.folio)).getByRole('button', { name: 'Historial' }).click();
       await (await q9On(chg9.folio)).getByTestId('cqd-history').waitFor();
-      check('Historial: decisión "Cambios solicitados" con canal y nota', /Cambios solicitados.*email/.test(flat(await (await q9On(chg9.folio)).getByTestId('cqd-history').innerText())));
+      check('Historial: decisión "Cambios solicitados" con canal y nota', /Cambios solicitados [0-9-: ]+· (Correo electrónico|Portal del cliente|Teléfono|Reunión|Otro) ·/.test(flat(await (await q9On(chg9.folio)).getByTestId('cqd-history').innerText())), flat(await (await q9On(chg9.folio)).getByTestId('cqd-history').innerText()));
       await (await q9On(chg9.folio)).getByRole('button', { name: /Modificar desde req\./i }).click();
       if (chg9.can_request_change) { const m9 = page.getByTestId('change-modal'); await m9.getByTestId('change-line').first().waitFor(); check('MODIFICAR DESDE REQ. abre la modificación R3A', flat(await m9.innerText()).includes(chg9.requisition)); await m9.getByRole('button', { name: 'X Cerrar' }).click(); }
       else { await page.getByTestId('rev-blocked').waitFor(); check('MODIFICAR DESDE REQ. bloqueado con motivo', /importado|RF1|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText())); await page.getByRole('button', { name: 'Entendido' }).click(); }
@@ -740,7 +751,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     await (await q9On(cur.folio)).getByRole('button', { name: 'Historial' }).click();
     await (await q9On(cur.folio)).getByTestId('cqd-history').waitFor();
     const dt = flat(await (await q9On(cur.folio)).getByTestId('cqd-history').innerText());
-    check('historial de decisión con canal y responsable', ['Aprobada', 'email', 'QA Admin A', 'Aprobación sintética'].every(x => dt.includes(x)), dt);
+    check('historial de decisión con canal y responsable', ['Aprobada', 'Correo electrónico', 'QA Admin A', 'Aprobación sintética'].every(x => dt.includes(x)), dt);
     const byC9 = page.waitForResponse(r => r.url().includes(`client=${cc9.id}`));
     await page.getByTestId('cqd-client-card').filter({ hasText: cc9.name }).click();
     const cl9 = await (await byC9).json(); await page.waitForTimeout(300);

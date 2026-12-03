@@ -37,7 +37,7 @@ export function internalStep(row, me, en = false) {
     return { stage: 'reviewed', pending: m(`Revisada por ${t(row.reviewed_by) || 'Revisó'}. Pendiente: autorización de ${t(row.approver_assigned) || 'Autorizó'}.`, `Reviewed by ${t(row.reviewed_by) || 'reviewer'}. Pending: authorization by ${t(row.approver_assigned) || 'approver'}.`),
       actions: [...(me && me === who.apr ? ['authorize'] : []), ...(mine ? ['return'] : [])] };
   }
-  if (ias === 'approved') return { stage: 'approved', pending: m(`Autorizada internamente por ${t(row.approved_by) || 'Autorizó'}. El envío al cliente sigue bloqueado.`, `Internally authorized by ${t(row.approved_by) || 'approver'}. Sending to the client is still blocked.`), actions: [] };
+  if (ias === 'approved') return { stage: 'approved', pending: m(`Autorizada internamente por ${t(row.approved_by) || 'Autorizó'}. Siguiente: emitir el PDF oficial (tarjeta 7) y registrar el envío (tarjeta 9).`, `Internally authorized by ${t(row.approved_by) || 'approver'}. Next: issue the official PDF (card 7) and record the delivery (card 9).`), actions: [] };
   return { stage: 'none', pending: '', actions: [] };
 }
 

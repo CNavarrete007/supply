@@ -49,3 +49,12 @@ Mientras la cotización **no esté autorizada internamente** (borrador o en revi
 formato, VER PDF y el PDF descargado llevan **«BORRADOR · NO VÁLIDA PARA EL CLIENTE»**. Las firmas muestran «Firmado
 electrónicamente» solo cuando están registradas: el Comprador al validar, Revisó al registrar la revisión y Autorizó al
 autorizar; antes aparecen con el nombre asignado y «Pendiente». Ver `CONTROL_INTERNO_COTIZACION_CLIENTE.md`.
+
+## PDF oficial (3 dic 2026)
+
+Para una cotización **creada en SupplyFlow**, revisión vigente y «Autorizada internamente», la tarjeta muestra **Emitir PDF
+oficial**: genera el mismo PDF en el navegador, lo guarda privado en SupplyFlow con su SHA-256 (`POST …/issue`) y bloquea la
+revisión. Desde entonces el botón principal es **Descargar PDF oficial** (`GET …/issued-document`, el mismo archivo) y el
+recuadro «Entrega al cliente» muestra la fecha de emisión, la huella, el envío y la decisión cuando se registran (tarjeta 9).
+Las importadas y las que no están autorizadas conservan «Descargar PDF» como copia de consulta y explican por qué no se emiten.
+Detalles, contratos, permisos y activación: `ENTREGA_CLIENTE.md`.

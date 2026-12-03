@@ -46,6 +46,9 @@ test('validación del formulario de decisión', () => {
   assert.equal(v.ok, true); assert.match(v.warnings[0], /venció el 2026-10-15/);
   assert.match(validateDecision({ ...f, decision: 'approved', date: '2026-11-18' }, row, '2026-11-17').errors.date, /futura/);
   assert.match(validateDecision({ ...f, decision: 'approved', date: '2026-09-16' }, row, '2026-11-17').errors.date, /anterior a la emisión/);
+  // Con envío registrado, el límite inferior es la fecha del envío (igual que el servidor).
+  assert.match(validateDecision({ ...f, decision: 'approved', date: '2026-10-01' }, { ...row, sent_date: '2026-10-02' }, '2026-11-17').errors.date, /anterior al envío al cliente \(2026-10-02\)/);
+  assert.equal(validateDecision({ ...f, decision: 'approved', date: '2026-10-02' }, { ...row, sent_date: '2026-10-02' }, '2026-11-17').ok, true);
   assert.match(validateDecision({ ...f, decision: 'approved', date: '2026-02-30' }, row, '2026-11-17').errors.date, /inválida/);
   assert.match(validateDecision({ ...f, decision: 'approved', time: '25:00' }, row, '2026-11-17').errors.time, /inválida/);
   assert.match(validateDecision({ ...f, decision: 'rejected', note: 'caro' }, row, '2026-11-17').errors.note, /mínimo 10/);
@@ -53,13 +56,14 @@ test('validación del formulario de decisión', () => {
   assert.match(validateDecision({ ...f, decision: 'approved', actor: ' ' }, row, '2026-11-17').errors.actor, /quién decide/);
   assert.match(validateDecision({ ...f, decision: 'approved', channel: 'fax' }, row, '2026-11-17').errors.channel, /canal/);
   assert.match(validateDecision({ ...f, decision: 'approved', file: { type: 'text/plain', size: 5 } }, row, '2026-11-17').errors.file, /PDF, PNG o JPG/);
-  assert.match(validateDecision({ ...f, decision: 'approved', file: { type: 'application/pdf', size: EVIDENCE_MAX + 1 } }, row, '2026-11-17').errors.file, /10 MB/);
+  assert.match(validateDecision({ ...f, decision: 'approved', file: { type: 'application/pdf', size: EVIDENCE_MAX + 1 } }, row, '2026-11-17').errors.file, /8 MB/);
+  assert.equal(EVIDENCE_MAX, 8 * 1024 * 1024);
   assert.equal(validateDecision({ ...f, decision: 'approved', file: { type: 'image/png', size: 2048 } }, row, '2026-11-17').ok, true);
   assert.match(validateDecision(f, row, '2026-11-17', true).first, /Select the client decision/);
 });
 
 test('efecto informativo de cada decisión', () => {
-  assert.match(decisionEffect('approved'), /habilita la compra/);
+  assert.match(decisionEffect('approved'), /habilita la adjudicación definitiva \(tarjeta 10\)/);
   assert.match(decisionEffect('change_requested'), /MODIFICAR DESDE REQ\./);
   assert.match(decisionEffect('rejected'), /no autorizada/);
   assert.equal(decisionEffect(''), '');

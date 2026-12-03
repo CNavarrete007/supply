@@ -72,3 +72,12 @@ export const customerQuoteStep = op => (uuid(op.id) && ['validate-buyer', 'revie
   : Promise.reject(new Error('Operación inválida.')));
 export const getCustomerQuoteInternal = (id, s) => (uuid(id) ? getJson(`/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/internal`, s) : Promise.reject(new Error('Identificador inválido.')));
 export const getCustomerQuoteDraft = (id, s) => (uuid(id) ? getJson(`/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/draft`, s) : Promise.reject(new Error('Identificador inválido.')));
+// Entrega al cliente (Fase 1, 3 dic 2026) · solo cotizaciones creadas en SupplyFlow, revisión vigente; If-Match = versión.
+// issue (tarjeta 7): { document: { name, data(base64 PDF) } } · send (tarjeta 9): envío hecho por el usuario (SupplyFlow no envía correos)
+// · decision (tarjeta 9): decisión del cliente con evidencia opcional. Un fallo de red lanza; se reintenta con la MISMA clave.
+export const customerQuoteClient = op => (uuid(op.id) && ['issue', 'send', 'decision'].includes(op.action)
+  ? write('POST', `/api/v1/quotes/customer-quotes/${encodeURIComponent(op.id)}/${op.action}`, { data: op.data, key: op.key, version: op.version })
+  : Promise.reject(new Error('Operación inválida.')));
+/** PDF oficial emitido y evidencia de la decisión (descargas privadas, sin caché). */
+export const issuedDocumentUrl = id => (uuid(id) ? `/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/issued-document` : '');
+export const decisionEvidenceUrl = id => (uuid(id) ? `/api/v1/quotes/customer-quotes/${encodeURIComponent(id)}/decision-evidence` : '');

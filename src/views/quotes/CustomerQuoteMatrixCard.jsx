@@ -9,7 +9,7 @@ import { InternalStepDialog } from './InternalStepDialog.jsx';
 // Tarjeta 8 · Matriz de cotizaciones al cliente. Lee de MariaDB todas las revisiones registradas
 // (GET /api/v1/quotes/customer-quotes?scope=all) con filtros en el servidor (cliente, estatus y búsqueda).
 // VER PDF usa el visor de la tarjeta 1; MODIFICAR DESDE REQ. abre la modificación controlada R3A (la API decide).
-// Validar comprador y eliminar son escrituras comerciales bloqueadas: se explica el motivo y nunca se simula el registro.
+// Eliminar es una escritura comercial bloqueada: se explica el motivo y nunca se simula el registro.
 function useLoad(fn, deps) {
   const [st, setSt] = useState({ status: 'idle', data: null, error: null });
   useEffect(() => {

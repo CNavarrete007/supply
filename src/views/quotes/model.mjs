@@ -1,5 +1,5 @@
-// Cotizaciones y Comparativo · lógica pura (sin red). Solo lectura: enviar RFQ, capturar cotizaciones, adjudicar o
-// registrar decisiones sigue bloqueado (escrituras comerciales).
+// Cotizaciones y Comparativo · lógica pura (sin red). Las escrituras habilitadas viven en api.js (RFQ, cotización de proveedor,
+// cotización al cliente, control interno y entrega al cliente); adjudicar y emitir OC siguen bloqueados.
 import { money, escapeHtml } from '../generalMatrix/model.mjs';
 
 export { money };

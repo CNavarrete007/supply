@@ -21,7 +21,7 @@ test('cada paso se ofrece solo a la persona asignada', () => {
   assert.deepEqual(internalStep(rv, 'R').actions, ['return']);
   assert.match(internalStep(rv, 'P').pending, /Pendiente: autorización de Director E/);
   const ap = internalStep(row({ internal_approval_status: 'approved', approved_by: 'Director E' }), 'A');
-  assert.deepEqual([ap.stage, ap.actions], ['approved', []]); assert.match(ap.pending, /envío al cliente sigue bloqueado/);
+  assert.deepEqual([ap.stage, ap.actions], ['approved', []]); assert.match(ap.pending, /emitir el PDF oficial \(tarjeta 7\) y registrar el envío \(tarjeta 9\)/);
 });
 
 test('importadas, enviadas o sin asignar: sin control interno en SupplyFlow', () => {

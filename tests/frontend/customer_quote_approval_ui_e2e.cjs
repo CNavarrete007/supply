@@ -124,7 +124,7 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     check('autorización: 200 «Autorizada internamente»', r3.status() === 200 && (await r3.json()).status === 'Autorizada internamente');
     const rowA2 = await toCard9Row(A, cq.folio);
     await rowA2.getByTestId('cqd-internal').filter({ hasText: 'Autorizada internamente' }).waitFor({ timeout: 10000 });
-    check('tarjeta 9: autorizada, con «Enviar al cliente» (sigue bloqueado) y sin pasos internos', flat(await rowA2.innerText()).includes('Autorizada internamente') && await rowA2.getByRole('button', { name: /Enviar al cliente/i }).count() === 1
+    check('tarjeta 9: autorizada, con «Enviar al cliente» y sin pasos internos', flat(await rowA2.innerText()).includes('Autorizada internamente') && await rowA2.getByRole('button', { name: /Enviar al cliente/i }).count() === 1
       && await rowA2.getByRole('button', { name: 'Autorizar' }).count() === 0);
     await rowA2.getByRole('button', { name: 'Historial' }).click();
     await rowA2.getByTestId('cqd-signature').nth(2).waitFor();

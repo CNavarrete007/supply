@@ -1,6 +1,7 @@
 -- Cotizaciones y Comparativo · verificación de integridad de lo REGISTRADO POR SUPPLYFLOW (solo lectura: únicamente SELECT).
--- Revisa las RFQ (tarjetas 2-3), las cotizaciones de proveedor (tarjeta 4) y los borradores de cotización al cliente (tarjeta 6)
--- creados en SupplyFlow; no toca los expedientes importados del sistema original (imported_at / legacy_id).
+-- Revisa las RFQ (tarjetas 2-3), las cotizaciones de proveedor (tarjeta 4), los borradores de cotización al cliente (tarjeta 6),
+-- su control interno y, desde el 3 dic 2026, la entrega al cliente (PDF oficial, envío y decisión, tarjetas 7 y 9) creados en
+-- SupplyFlow; no toca los expedientes importados del sistema original (imported_at / legacy_id).
 -- Uso: phpMyAdmin → base supplyflow_dev → pestaña SQL → pegar y Continuar. Resultado: una fila por verificación con el número
 -- de anomalías; TODAS deben ser 0. No modifica nada.
 -- (Sandbox: bash $S/sqlq.sh < tests/sql/quotes_integrity_check.sql)
@@ -53,13 +54,20 @@ UNION ALL SELECT '20 · Cot. cliente: folio duplicado en la serie de SupplyFlow'
 UNION ALL SELECT '21 · Cot. cliente: serie ≠ sf:<folio de la Rev. 0> (familias creadas en SupplyFlow)', (SELECT COUNT(*) FROM sf_cq WHERE version_number = 1 AND supersedes_version_id IS NULL AND series_reference <> CONCAT('sf:', folio))
 UNION ALL SELECT '22 · Cot. cliente: la requisición tiene además otra cotización al cliente', (SELECT COUNT(*) FROM sf_cq v WHERE v.supersedes_version_id IS NULL AND EXISTS (SELECT 1 FROM customer_quotes o
           WHERE o.organization_id = v.organization_id AND o.requisition_id = v.requisition_id AND o.id <> v.customer_quote_id))
-UNION ALL SELECT '23 · Cot. cliente: emitida, enviada o con decisión del cliente (siguen bloqueadas)', (SELECT COUNT(*) FROM sf_cq WHERE document_status <> 'draft'
-          OR client_decision_status <> 'not_recorded' OR issued_at IS NOT NULL OR locked_at IS NOT NULL)
+-- Etapas válidas (3 dic 2026): borrador → (control interno) → emitida (PDF oficial) → enviada (pending) → decidida.
+UNION ALL SELECT '23 · Cot. cliente: etapa de entrega inválida (emitida sin autorizar, decisión sin envío, fechas de emisión incoherentes)', (SELECT COUNT(*) FROM sf_cq WHERE NOT (
+          (document_status = 'draft' AND client_decision_status = 'not_recorded' AND issued_at IS NULL AND locked_at IS NULL)
+          OR (document_status = 'issued' AND client_decision_status = 'not_recorded' AND internal_approval_status = 'approved' AND issued_at IS NOT NULL AND locked_at IS NOT NULL)
+          OR (document_status = 'sent' AND client_decision_status IN ('pending', 'approved', 'change_requested', 'rejected') AND internal_approval_status = 'approved'
+              AND issued_at IS NOT NULL AND locked_at IS NOT NULL)))
 UNION ALL SELECT '23b · Cot. cliente: estatus interno inválido o leyenda que no corresponde', (SELECT COUNT(*) FROM sf_cq WHERE NOT (
           (internal_approval_status = 'not_requested' AND legacy_status = 'Borrador' AND reviewed_by IS NULL AND approved_by IS NULL)
           OR (internal_approval_status = 'under_review' AND legacy_status = 'En revisión interna' AND reviewed_by IS NULL AND approved_by IS NULL)
           OR (internal_approval_status = 'reviewed' AND legacy_status = 'En revisión interna' AND reviewed_by IS NOT NULL AND approved_by IS NULL)
-          OR (internal_approval_status = 'approved' AND legacy_status = 'Autorizada internamente' AND reviewed_by IS NOT NULL AND approved_by IS NOT NULL)))
+          OR (internal_approval_status = 'approved' AND reviewed_by IS NOT NULL AND approved_by IS NOT NULL AND legacy_status = CASE
+              WHEN client_decision_status = 'pending' THEN 'Enviada al cliente' WHEN client_decision_status = 'approved' THEN 'Aprobada'
+              WHEN client_decision_status = 'change_requested' THEN 'Solicitud de modificación' WHEN client_decision_status = 'rejected' THEN 'Rechazada'
+              ELSE 'Autorizada internamente' END)))
 UNION ALL SELECT '24 · Cot. cliente: sin partidas', (SELECT COUNT(*) FROM sf_cq v WHERE NOT EXISTS (SELECT 1 FROM customer_quote_items i WHERE i.organization_id = v.organization_id AND i.customer_quote_version_id = v.id))
 UNION ALL SELECT '25 · Cot. cliente: importe de partida ≠ cantidad × precio de venta', (SELECT COUNT(*) FROM sf_cq v JOIN customer_quote_items i ON i.organization_id = v.organization_id
           AND i.customer_quote_version_id = v.id WHERE ABS(i.line_subtotal - ROUND(i.quantity * i.unit_price, 2)) > 0.005)
@@ -99,5 +107,31 @@ UNION ALL SELECT '35 · Revisión: folio repetido en la organización', (SELECT 
 UNION ALL SELECT '40 · Claves de idempotencia de Cotizaciones sin completar (> 1 h)', (SELECT COUNT(*) FROM idempotency_keys k WHERE k.endpoint_code LIKE '%quote%'
           AND k.state_code NOT IN ('completed', 'succeeded', 'done') AND k.created_at < UTC_TIMESTAMP() - INTERVAL 1 HOUR)
 UNION ALL SELECT '41 · Registros de Cotizaciones con versión < 1', (SELECT COUNT(*) FROM business_entities e WHERE e.row_version < 1 AND e.id IN (SELECT id FROM sf_rfq UNION SELECT id FROM sf_sq UNION SELECT id FROM sf_cq))
+-- Entrega al cliente (Fase 1, 3 dic 2026): PDF oficial (tarjeta 7), envío y decisión del cliente (tarjeta 9)
+UNION ALL SELECT '50 · Entrega: cotizaciones de SupplyFlow emitidas, enviadas o decididas (informativo)', (SELECT COUNT(*) FROM sf_cq WHERE document_status IN ('issued', 'sent'))
+UNION ALL SELECT '51 · Entrega: emitida/enviada sin autorización interna ni huella autorizada', (SELECT COUNT(*) FROM sf_cq WHERE document_status IN ('issued', 'sent')
+          AND (internal_approval_status <> 'approved' OR approved_content_sha256 IS NULL))
+UNION ALL SELECT '52 · Entrega: emitida/enviada sin fecha de emisión/bloqueo o sin PDF oficial privado', (SELECT COUNT(*) FROM sf_cq v WHERE v.document_status IN ('issued', 'sent')
+          AND (v.issued_at IS NULL OR v.locked_at IS NULL OR NOT EXISTS (SELECT 1 FROM entity_files ef JOIN files f ON f.id = ef.file_id AND f.organization_id = ef.organization_id
+          WHERE ef.organization_id = v.organization_id AND ef.entity_id = v.id AND ef.file_role = 'issuedDocument' AND f.storage_backend = 'supplyflow_quote_private_v1' AND f.sha256 IS NOT NULL)))
+UNION ALL SELECT '53 · Entrega: más de un PDF oficial en una revisión', (SELECT COUNT(*) FROM (SELECT 1 FROM entity_files ef JOIN sf_cq v ON v.id = ef.entity_id AND v.organization_id = ef.organization_id
+          WHERE ef.file_role = 'issuedDocument' GROUP BY ef.organization_id, ef.entity_id HAVING COUNT(*) > 1) d)
+UNION ALL SELECT '54 · Entrega: enviada sin evento cq.sent o con huella distinta al PDF oficial', (SELECT COUNT(*) FROM sf_cq v WHERE v.document_status = 'sent' AND NOT EXISTS (SELECT 1 FROM workflow_events w
+          JOIN entity_files ef ON ef.organization_id = v.organization_id AND ef.entity_id = v.id AND ef.file_role = 'issuedDocument' JOIN files f ON f.id = ef.file_id AND f.organization_id = ef.organization_id
+          WHERE w.organization_id = v.organization_id AND w.entity_id = v.requisition_id AND w.action_code = 'cq.sent' AND JSON_VALUE(w.payload_json, '$.customer_quote') = v.public_id
+          AND JSON_VALUE(w.payload_json, '$.pdf_sha256') = LOWER(HEX(f.sha256))))
+UNION ALL SELECT '55 · Entrega: decisión sin envío previo o con estatus distinto al registrado', (SELECT COUNT(*) FROM sf_cq v WHERE v.client_decision_status IN ('approved', 'change_requested', 'rejected')
+          AND (v.document_status <> 'sent' OR NOT EXISTS (SELECT 1 FROM customer_quote_decisions d WHERE d.organization_id = v.organization_id AND d.customer_quote_version_id = v.id AND d.decision_code = v.client_decision_status)))
+UNION ALL SELECT '56 · Entrega: decisión no ligada al PDF enviado, sin sesión o sin quién la registró', (SELECT COUNT(*) FROM customer_quote_decisions d JOIN sf_cq v ON v.id = d.customer_quote_version_id AND v.organization_id = d.organization_id
+          JOIN entity_files ef ON ef.organization_id = v.organization_id AND ef.entity_id = v.id AND ef.file_role = 'issuedDocument' JOIN files f ON f.id = ef.file_id AND f.organization_id = ef.organization_id
+          WHERE d.provenance <> 'internal_recorded' OR d.actor_user_id IS NULL OR d.auth_session_id IS NULL OR d.document_sha256 IS NULL OR d.document_sha256 <> f.sha256)
+UNION ALL SELECT '57 · Entrega: más de una decisión del cliente en una revisión de SupplyFlow', (SELECT COUNT(*) FROM (SELECT 1 FROM customer_quote_decisions d JOIN sf_cq v ON v.id = d.customer_quote_version_id AND v.organization_id = d.organization_id
+          GROUP BY d.organization_id, d.customer_quote_version_id HAVING COUNT(*) > 1) d)
+UNION ALL SELECT '58 · Entrega: emisión, envío o decisión sin su bitácora (customer_quote.issue/.send/.decision)', (SELECT COUNT(*) FROM sf_cq v WHERE
+          (v.document_status IN ('issued', 'sent') AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.organization_id = v.organization_id AND a.subject_entity_id = v.id AND a.module_code = 'quotes' AND a.action_code = 'customer_quote.issue'))
+          OR (v.document_status = 'sent' AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.organization_id = v.organization_id AND a.subject_entity_id = v.id AND a.module_code = 'quotes' AND a.action_code = 'customer_quote.send'))
+          OR (v.client_decision_status IN ('approved', 'change_requested', 'rejected') AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.organization_id = v.organization_id AND a.subject_entity_id = v.id AND a.module_code = 'quotes' AND a.action_code = 'customer_quote.decision')))
+UNION ALL SELECT '59 · Entrega: evidencia de decisión fuera del almacenamiento privado de Cotizaciones', (SELECT COUNT(*) FROM customer_quote_decisions d JOIN sf_cq v ON v.id = d.customer_quote_version_id AND v.organization_id = d.organization_id
+          JOIN files f ON f.id = d.evidence_file_id AND f.organization_id = d.organization_id WHERE f.storage_backend <> 'supplyflow_quote_private_v1' OR f.retention_class <> 'customer_quote_decision_evidence')
 UNION ALL SELECT '42 · Adjudicaciones creadas por SupplyFlow (la tarjeta 10 sigue bloqueada: debe ser 0)', (SELECT COUNT(*) FROM awards aw JOIN business_entities e ON e.id = aw.id AND e.organization_id = aw.organization_id
           WHERE e.imported_at IS NULL AND e.legacy_id IS NULL AND aw.supplier_quote_id IN (SELECT id FROM sf_sq));

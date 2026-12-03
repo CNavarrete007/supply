@@ -1,7 +1,7 @@
 // Tarjeta 9 · Decisión del cliente (control de aprobación) · lógica pura (sin red).
 // Agrupa el estatus normalizado del servidor (status_key, ver cqMatrix.mjs) en las etapas del diseño y valida el
-// formulario de decisión. Enviar al cliente y registrar la decisión son escrituras comerciales bloqueadas: se validan
-// y se explica que no se registró nada; nunca se simula el registro.
+// formulario de decisión. Desde el 3 dic 2026 el envío y la decisión se registran en MariaDB (ver cqClient.mjs) solo
+// para cotizaciones creadas en SupplyFlow; el servidor repite todas las validaciones.
 import { initials } from './cqMatrix.mjs';
 
 /** Mismos grupos que QuoteReadRepository::GROUPS. */
@@ -64,7 +64,8 @@ export const CHANNELS = [
   ['other', 'Otro', 'Other'],
 ];
 export const EVIDENCE_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
-export const EVIDENCE_MAX = 10 * 1024 * 1024;
+/** Mismo límite que el servidor (8 MB por archivo, ver CustomerQuoteClientInput::FILE_MAX_BYTES). */
+export const EVIDENCE_MAX = 8 * 1024 * 1024;
 
 export const emptyDecision = (row, today) => ({ decision: '', date: today, time: '', channel: 'email', actor: row?.client_contact || '', note: '', file: null });
 
@@ -79,7 +80,8 @@ export function validateDecision(f, row, today, en = false) {
   if (!f.date) errors.date = m('Indica la fecha de la decisión.', 'Enter the decision date.');
   else if (!validDate(f.date)) errors.date = m('Fecha inválida (AAAA-MM-DD).', 'Invalid date (YYYY-MM-DD).');
   else if (f.date > today) errors.date = m('La decisión no puede tener fecha futura.', 'The decision cannot be dated in the future.');
-  else if (row?.quote_date && f.date < String(row.quote_date).slice(0, 10)) errors.date = m('La decisión no puede ser anterior a la emisión de la cotización.', 'The decision cannot precede the quote issue date.');
+  else if (row?.sent_date && f.date < String(row.sent_date).slice(0, 10)) errors.date = m(`La decisión no puede ser anterior al envío al cliente (${String(row.sent_date).slice(0, 10)}).`, `The decision cannot precede the delivery to the client (${String(row.sent_date).slice(0, 10)}).`);
+  else if (!row?.sent_date && row?.quote_date && f.date < String(row.quote_date).slice(0, 10)) errors.date = m('La decisión no puede ser anterior a la emisión de la cotización.', 'The decision cannot precede the quote issue date.');
   if (f.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(f.time)) errors.time = m('Hora inválida (HH:MM).', 'Invalid time (HH:MM).');
   if (!CHANNELS.some(c => c[0] === f.channel)) errors.channel = m('Selecciona el canal.', 'Select the channel.');
   const actor = String(f.actor || '').trim();
@@ -90,7 +92,7 @@ export function validateDecision(f, row, today, en = false) {
   else if (note.length > 1000) errors.note = m('Máximo 1000 caracteres.', 'Maximum 1000 characters.');
   if (f.file) {
     if (!EVIDENCE_TYPES.includes(f.file.type)) errors.file = m('La evidencia debe ser PDF, PNG o JPG.', 'Evidence must be PDF, PNG or JPG.');
-    else if (f.file.size > EVIDENCE_MAX) errors.file = m('La evidencia no debe exceder 10 MB.', 'Evidence must not exceed 10 MB.');
+    else if (f.file.size > EVIDENCE_MAX) errors.file = m('La evidencia no debe exceder 8 MB.', 'Evidence must not exceed 8 MB.');
     else if (!f.file.size) errors.file = m('El archivo está vacío.', 'The file is empty.');
   }
   if (f.decision === 'approved' && row?.valid_until && f.date && validDate(f.date) && f.date > String(row.valid_until).slice(0, 10)) {
@@ -100,10 +102,10 @@ export function validateDecision(f, row, today, en = false) {
   return { ok: !keys.length, errors, warnings, first: keys.length ? errors[keys[0]] : '' };
 }
 
-/** Efecto que tendría la decisión (texto informativo; no se registra nada). */
+/** Efecto de la decisión (texto informativo del diálogo). */
 export function decisionEffect(code, en = false) {
   const m = (es, e) => (en ? e : es);
-  if (code === 'approved') return m('Una aprobación habilita la compra (adjudicación definitiva y OC).', 'An approval enables purchasing (definitive award and PO).');
+  if (code === 'approved') return m('Una aprobación habilita la adjudicación definitiva (tarjeta 10) y después la OC; ambas se habilitan en fases posteriores.', 'An approval enables the definitive award (card 10) and then the PO; both are enabled in later phases.');
   if (code === 'change_requested') return m('La nueva revisión (Rev. N) se genera después con MODIFICAR DESDE REQ.; la revisión actual se conserva.', 'The new revision (Rev. N) is then created with MODIFY FROM REQ.; the current revision is kept.');
   if (code === 'rejected') return m('La cotización queda como no autorizada; se conserva para trazabilidad.', 'The quote is marked as not authorized; it is kept for traceability.');
   return '';

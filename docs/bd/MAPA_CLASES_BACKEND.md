@@ -63,6 +63,13 @@
 > herramienta `docker/supply-c1/c1.py`); `PUT /contractors/{id}` también edita las registradas (If-Match = `row_version`).
 > catalogwrite: +3 permisos opcionales (35 → 38) solo cuando existe la tabla. Ver `docs/contratista/ALTA_EMPRESAS.md`.
 > Mapa: **147 rutas, 106 clases PHP, 0 problemas.**
+>
+> **Actualización del 3 dic (Cotizaciones · entrega al cliente, Fase 1).** `POST …/customer-quotes/{id}/issue|send|decision`
+> (`SupplierQuoteWriteController::customerQuoteClient`; clases nuevas `CustomerQuoteClientInput` y `CustomerQuoteClientRepository`
+> sobre `QuoteWriteBase`) y las descargas `GET …/{id}/issued-document|decision-evidence` (`QuoteController` →
+> `QuoteReadRepository::customerQuoteFile`). Cuenta `quotewrite` 40 + 85 (125). Interfaz: `cqClient.mjs` (nuevo),
+> `ClientFormatCard.jsx` (tarjeta 7) y `ClientDecisionCard.jsx` (tarjeta 9). Ver `docs/cotizaciones/ENTREGA_CLIENTE.md`.
+> Mapa: **152 rutas, 108 clases PHP, 149 archivos de interfaz, 0 problemas.**
 
 ## Conclusión
 

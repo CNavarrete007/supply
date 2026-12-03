@@ -147,7 +147,7 @@ export function previewData({ form, lines, totals, req, preparerName, preparerPo
 }
 
 // ---- Borrador interno en MariaDB (POST/PUT /api/v1/quotes/customer-quotes) ----
-/** Único estatus que se guarda desde la tarjeta: enviar a revisión, autorizar y enviar al cliente siguen bloqueados. */
+/** Único estatus que se guarda desde la tarjeta: el control interno, la emisión y el envío tienen su propio paso (tarjetas 7, 8 y 9). */
 export const CQ_SAVE_STATUS = 'Borrador';
 
 /** Body: the server takes each cost from the award/registered offer and recomputes prices and totals (none are sent). */

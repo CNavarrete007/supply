@@ -38,8 +38,8 @@ cambia.
 | --- | --- |
 | Editar | en preparación interna abre la tarjeta 6 (preparar/validar la propuesta; guardar sigue bloqueado). Enviada o decidida → no se edita; usar MODIFICAR DESDE REQ. (Rev. N) |
 | Ver PDF | visor formal (iframe aislado, Imprimir PDF) |
-| ENVIAR AL CLIENTE | solo en Autorizada internamente; envío por correo y cambio de estatus = **escritura comercial bloqueada** ("No se envió nada") |
-| REGISTRAR DECISIÓN | en Enviada / Vencida: formulario con decisión (aprobada, solicita modificación, rechazada), fecha (no futura ni anterior a la emisión), hora, canal, quién decide por el cliente (se propone el contacto principal), comentario (obligatorio ≥ 10 caracteres al rechazar o pedir cambios) y evidencia PDF/PNG/JPG ≤ 10 MB (solo se valida, no se sube). Avisa si se aprueba con la vigencia vencida. Al confirmar: "no se registró" (escritura bloqueada) |
+| ENVIAR AL CLIENTE | solo en Autorizada internamente. Sin PDF oficial: explica que primero se emite en la tarjeta 7 (botón «Ir a la tarjeta 7»). Con PDF oficial: **registra el envío** que hizo el usuario (fecha, hora, medio, destinatario, nota) y la cotización pasa a «Enviada al cliente». SupplyFlow no envía correos (3 dic 2026, `ENTREGA_CLIENTE.md`) |
+| REGISTRAR DECISIÓN | en Enviada / Vencida: formulario con decisión (aprobada, solicita modificación, rechazada), fecha (no futura ni anterior a la emisión), hora, canal, quién decide por el cliente (se propone el contacto principal), comentario (obligatorio ≥ 10 caracteres al rechazar o pedir cambios) y evidencia PDF/PNG/JPG ≤ 8 MB (se guarda privada, detectada por su contenido). La fecha no puede ser anterior al envío. Avisa si se aprueba con la vigencia vencida. Al confirmar **se registra** en `customer_quote_decisions`, ligada al PDF enviado (3 dic 2026). Las importadas explican que no se modifican |
 | MODIFICAR DESDE REQ. | en Solicitud de modificación: modificación controlada **R3A** real o motivo del bloqueo |
 | Historial | decisiones y revisiones de la cotización |
 
@@ -61,5 +61,6 @@ Solicitud de modificación y Rechazada) sobre requisiciones sintéticas; nunca s
 Cada cotización de SupplyFlow en preparación interna muestra **quién sigue** («Pendiente: validación del comprador / revisión de
 … / autorización de …») y, solo a esa persona, los botones **Validar comprador**, **Registrar revisión**, **Autorizar** y
 **Devolver a borrador** (con motivo). Cada firma se confirma en un cuadro con la constancia y la huella SHA-256. El **Historial**
-agrega las firmas internas. «Enviar al cliente» y «Registrar decisión» siguen bloqueados. Ver
-`CONTROL_INTERNO_COTIZACION_CLIENTE.md`.
+agrega las firmas internas. Ver `CONTROL_INTERNO_COTIZACION_CLIENTE.md`. Desde el 3 dic 2026 «Enviar al cliente» y «Registrar
+decisión» guardan en MariaDB para las cotizaciones de SupplyFlow y el Historial muestra el PDF oficial, el envío, quién registró
+cada paso y la evidencia: ver `ENTREGA_CLIENTE.md`.

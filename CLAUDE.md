@@ -47,6 +47,7 @@ Continuar el desarrollo real de SupplyFlow (módulo de Compras de Grupo Gerez), 
 - Endpoints con autorización server-side, CSRF, permisos por rol/operación y alcance, idempotencia, concurrencia optimista, razones y auditoría. No reemplazarlo con validaciones frontend.
 - R3B debe conservar independencia entre solicitante y revisor. R3C3 distingue solicitante, registrante de evidencia y revisor; para el flujo completo pueden necesitarse tres identidades autorizadas. No crear autoaprobación.
 - R3C2/R3C3: las consultas GET del expediente pasaron en INT02; **escrituras comerciales aún no validadas de extremo a extremo**. Mantener bloqueadas operaciones de emisión, autorización o enmienda real de RFQ, cotizaciones y OC. No presentar evidencia verificada como confirmación externa.
+- **Excepción autorizada (Cotizaciones Fase 1, 3 dic 2026):** el usuario autorizó y quedaron validadas de extremo a extremo (datos sintéticos) la emisión del PDF oficial (tarjeta 7), el registro del envío y la decisión del cliente (tarjeta 9), **solo** para cotizaciones creadas en SupplyFlow (`calculation_version='sf-cq-v1'`, sin `imported_at`/`legacy_id`) y su revisión vigente; las importadas siguen de consulta. Requiere la cuenta `quotewrite` con **125** permisos (40 tabla + 85 columna; guía `docs/cotizaciones/ENTREGA_CLIENTE.md`). SupplyFlow no envía correos: solo registra el envío. **Siguen bloqueadas:** selección preliminar (tarjeta 5, Fase 3 con migración C2 autorizada una sola vez), adjudicación definitiva (tarjeta 10, Fase 2, condicionada a la aprobación del cliente), OC y enmiendas reales de RFQ/cotizaciones/OC.
 - Conservar formato/flujo del Google Apps Script como referencia; si sus fuentes originales no están presentes, pedir el material necesario para validar reglas complejas, no inventarlas.
 - Si el nuevo equipo usa una DB restaurada, contrastar integridad, permisos, versión, usuarios y documentos antes de activar escrituras.
 
@@ -111,7 +112,7 @@ if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets
 if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets\mgmtwrite-db-password.txt') -PathType Leaf) {
   $files += 'compose.supply-mgmtwrite.yml'
 }
-# Cotizaciones (cuenta quotewrite: registro de RFQ, tarjetas 2-3; cotización del proveedor, tarjeta 4; borrador de la cotización al cliente, tarjeta 6, y su control interno, tarjetas 8-9): igual, solo si existe su secreto.
+# Cotizaciones (cuenta quotewrite: registro de RFQ, tarjetas 2-3; cotización del proveedor, tarjeta 4; borrador de la cotización al cliente, tarjeta 6; su control interno, tarjetas 8-9; PDF oficial, tarjeta 7, y envío/decisión del cliente, tarjeta 9 — 125 permisos): igual, solo si existe su secreto.
 if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets\quotewrite-db-password.txt') -PathType Leaf) {
   $files += 'compose.supply-quotewrite.yml'
 }

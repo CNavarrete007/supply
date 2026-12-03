@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, Printer, X } from 'lucide-react';
-import { getCustomerQuote, listRevisionFamilies } from './api';
+import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, Printer, X, Download } from 'lucide-react';
+import { getCustomerQuote, listRevisionFamilies, issuedDocumentUrl } from './api';
 import { revStatusLabel, revStatusTone, crStatusLabel, familyReference, plainAmount } from './model.mjs';
 import { ChangeRequestModal } from '../recovery/ChangeRequestModal';
 import { RfqRequestCard } from './RfqRequestCard';
@@ -39,7 +39,7 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (t, m, k = 'info') => { if (typeof onNotify === 'function') onNotify(t, m, k); };
-  const LOCK = tx('Modo consulta MariaDB: seleccionar, adjudicar, enviar o emitir la cotización al cliente y registrar su decisión son escrituras comerciales bloqueadas hasta su validación integral. Se registran las RFQ (tarjeta 2), las cotizaciones de proveedores (tarjeta 4), la cotización al cliente como borrador (tarjeta 6) y su control interno: validación del comprador, revisión y autorización (tarjetas 8 y 9). SupplyFlow no envía correos.', 'MariaDB read mode: selecting, awarding, sending or issuing client quotes and recording decisions are commercial writes blocked until fully validated. RFQs (card 2), supplier quotes (card 4), client quote drafts (card 6) and their internal control (buyer validation, review and authorization, cards 8 and 9) are recorded. SupplyFlow does not send e-mails.');
+  const LOCK = tx('Modo consulta MariaDB: la selección preliminar (tarjeta 5), la adjudicación definitiva (tarjeta 10) y las órdenes de compra son escrituras comerciales bloqueadas hasta su validación integral. Se registran las RFQ (tarjeta 2), las cotizaciones de proveedores (tarjeta 4), la cotización al cliente como borrador (tarjeta 6) y su control interno: validación del comprador, revisión y autorización (tarjetas 8 y 9); y, solo para cotizaciones creadas en SupplyFlow, el PDF oficial (tarjeta 7) y el envío y la decisión del cliente (tarjeta 9). SupplyFlow no envía correos.', 'MariaDB read mode: preliminary selection (card 5), definitive award (card 10) and purchase orders are commercial writes blocked until fully validated. RFQs (card 2), supplier quotes (card 4), client quote drafts (card 6) and their internal control (buyer validation, review and authorization, cards 8 and 9) are recorded; and, only for quotes created in SupplyFlow, the official PDF (card 7) and the client delivery and decision (card 9). SupplyFlow does not send e-mails.');
   const tabs = [
     [1, '🔄', tx('Revisiones/modificaciones', 'Revisions & Modifications'), tx('Historial de versiones de la cotización al cliente.', 'Client quote version history.')],
     [2, '📑', tx('Solicitud a proveedores (RFQ)', 'Supplier Request (RFQ)'), tx('Documento sin precios enviado a cada proveedor.', 'Document without prices sent to each supplier.')],
@@ -139,7 +139,7 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
     {pdfId && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onMouseDown={e => { if (e.target === e.currentTarget) setPdfId(''); }}>
       <div role="dialog" aria-modal="true" aria-label={tx('Vista previa de la cotización', 'Quote preview')} data-testid="rev-pdf" className="bg-white w-full max-w-5xl h-[92vh] rounded-xl shadow-2xl flex flex-col overflow-hidden">
         <div className="bg-[#1e4a7a] px-5 py-3 flex justify-between items-center shrink-0 gap-3"><h2 className="text-white font-bold text-sm truncate">{tx('Vista previa', 'Preview')} · {pdf.data?.item?.folio || '…'}{pdf.data?.item ? ` · Rev. ${Number(pdf.data.item.version_number) - 1}` : ''}</h2>
-          <div className="flex gap-2 text-xs font-bold"><button type="button" onClick={() => printCq(pdf.data)} disabled={!pdf.data} className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"><Printer className="w-3.5 h-3.5" />{tx('Imprimir PDF', 'Print PDF')}</button><button type="button" onClick={() => setPdfId('')} className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 rounded text-xs font-bold flex items-center gap-1.5"><X className="w-3.5 h-3.5" />{tx('Cerrar', 'Close')}</button></div></div>
+          <div className="flex gap-2 text-xs font-bold">{pdf.data?.item?.issued && <a data-testid="rev-pdf-official" href={issuedDocumentUrl(pdf.data.item.id)} download className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded text-xs font-bold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />{tx('PDF oficial', 'Official PDF')}</a>}<button type="button" onClick={() => printCq(pdf.data)} disabled={!pdf.data} className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"><Printer className="w-3.5 h-3.5" />{tx('Imprimir PDF', 'Print PDF')}</button><button type="button" onClick={() => setPdfId('')} className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 rounded text-xs font-bold flex items-center gap-1.5"><X className="w-3.5 h-3.5" />{tx('Cerrar', 'Close')}</button></div></div>
         <div className="flex-1 overflow-hidden bg-slate-200/50 p-3 sm:p-6">
           <Wait s={pdf} /><Err s={pdf} />
           {pdf.data && <iframe title={tx('Cotización al cliente', 'Client quote')} srcDoc={quoteDocHtml(docModel(pdf.data, en), en, { logoUrl: `${window.location.origin}/image_923273.svg` }).html} sandbox="" className="w-full h-full rounded-lg border border-slate-200 bg-white" />}
@@ -175,11 +175,11 @@ export function QuotesModule({ lang = 'es', language, isEnglish, onNotify, onNav
 
     {tab === 6 && <CustomerQuoteCard en={en} notify={notify} refresh={rev} openReq={cqOpen} onOpened={() => setCqOpen(null)} onMatrix={f => { setCqFocus(typeof f === 'string' ? f : ''); go(8); }} />}
 
-    {tab === 7 && <ClientFormatCard en={en} notify={notify} selectedId={cqId} onSelect={setCqId} refresh={rev} />}
+    {tab === 7 && <ClientFormatCard en={en} notify={notify} selectedId={cqId} onSelect={setCqId} refresh={rev} onChanged={() => setRev(x => x + 1)} />}
 
     {tab === 8 && <CustomerQuoteMatrixCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onNew={() => go(6)} onEdit={openCq} focus={cqFocus} onFocused={() => setCqFocus('')} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
 
-    {tab === 9 && <ClientDecisionCard en={en} notify={notify} lockText={LOCK} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onEdit={openCq} onOpenPdf={setPdfId} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
+    {tab === 9 && <ClientDecisionCard en={en} notify={notify} refresh={rev} me={me} onChanged={() => setRev(x => x + 1)} onEdit={openCq} onOpenPdf={setPdfId} onOpenFormat={id => { setCqId(id); go(7); }} onRequestChange={setChangeFor} onBlocked={setBlocked} />}
 
     {tab === 10 && <DefinitiveAwardCard en={en} notify={notify} refresh={rev} onOpenComparison={reqId => { go(5); if (reqId) setCompReq(reqId); }} onOpenOrders={() => onNavigate?.('purchase_orders')} />}
   </div>;

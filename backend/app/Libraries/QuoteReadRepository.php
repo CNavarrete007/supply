@@ -609,7 +609,7 @@ final class QuoteReadRepository
         // Firmas electrónicas internas (validación del comprador, revisión, autorización) con la huella del contenido firmado.
         $signatures = $this->rows("SELECT s.signature_role AS role,s.signed_at,LOWER(HEX(s.document_sha256)) AS content_sha256,s.integrity_verification_status AS integrity,
               COALESCE((SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=s.signer_user_id AND u.organization_id=s.organization_id),
-                       JSON_UNQUOTE(JSON_EXTRACT(s.signer_snapshot,'$.name'))) AS signer,JSON_UNQUOTE(JSON_EXTRACT(s.signer_snapshot,'$.position')) AS position
+                       JSON_VALUE(s.signer_snapshot,'$.name')) AS signer,JSON_VALUE(s.signer_snapshot,'$.position') AS position
             FROM signature_evidence s WHERE s.organization_id=? AND s.entity_id=? AND s.signature_role IN ('cq_buyer','cq_reviewer','cq_approver') ORDER BY s.signed_at,s.id", [$org, $vid]);
         return ['item' => $v, 'items' => $items, 'decisions' => $decisions, 'versions' => $versions, 'issuer' => $issuer, 'signatures' => $signatures];
     }

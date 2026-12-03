@@ -59,16 +59,17 @@ Master Admin, CSRF, `Idempotency-Key`. Errores: 428 sin If-Match, 412 versión v
 `quotewrite`. Lecturas: la lista de cotizaciones al cliente agrega `row_version`, `supplyflow`, `preparer_id`,
 `reviewer_assigned(_id)`, `approver_assigned(_id)`; el detalle agrega `signatures`.
 
-**Permisos:** la cuenta `quotewrite` pasa a **37 de tabla + 81 de columna = 118**: `SELECT`/`INSERT` en `signature_evidence`
+**Permisos:** la cuenta `quotewrite` pasó a **37 de tabla + 81 de columna = 118** (desde el 3 dic 2026 son **40 + 85 = 125** por la
+entrega al cliente, ver `ENTREGA_CLIENTE.md`): `SELECT`/`INSERT` en `signature_evidence`
 (nunca `UPDATE`/`DELETE`) y `UPDATE` de `internal_approval_status`, `legacy_status`, `reviewed_by`, `approved_by`,
-`approved_content_sha256`. **Nunca** `document_status`, `client_decision_status`, `issued_at` ni `locked_at`: no puede emitir ni
-enviar la cotización ni registrar la decisión del cliente.
+`approved_content_sha256`. El control interno no escribe `document_status`, `client_decision_status`, `issued_at` ni `locked_at`;
+esas columnas solo las usa la entrega al cliente (PDF oficial, envío y decisión) desde el 3 dic 2026.
 
 ## En tu PC
 
 1. **Permisos:** vuelve a ejecutar `provision` de la cuenta `quotewrite` (agrega solo los 7 que faltan): pasos en
    `REGISTRO_COTIZACION_PROVEEDOR.md` → «Activación en la PC». `verify` debe responder `"grants": 37` y `"column_grants": 81`;
-   `write-status`, `"expected_grants": 118`.
+   `write-status`, `"expected_grants": 118`. (Con la entrega al cliente del 3 dic 2026: 40, 85 y 125; ver `ENTREGA_CLIENTE.md`.)
 2. **Quién firma:** el Comprador, Revisó y Autorizó deben **iniciar sesión** en SupplyFlow y entrar al módulo, que hoy exige
    **Master Admin**. Si asignas a alguien sin ese acceso (p. ej. un analista contable), un Master Admin debe dárselo en
    «Usuarios y roles» (credencial temporal). Con tres personas distintas se necesitan al menos tres usuarios con acceso.

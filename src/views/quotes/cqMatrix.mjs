@@ -1,7 +1,7 @@
 // Tarjeta 8 · Matriz de cotizaciones al cliente · lógica pura (sin red).
 // El estatus de cada revisión (status_key) lo calcula el servidor (QuoteReadRepository::STATUS_KEY); aquí solo se
-// traduce, se colorea y se decide qué acciones muestra la fila. Validar comprador y eliminar son escrituras comerciales
-// bloqueadas: la interfaz explica el motivo y nunca simula el registro.
+// traduce, se colorea y se decide qué acciones muestra la fila. Eliminar sigue siendo una escritura comercial bloqueada:
+// la interfaz explica el motivo y nunca simula el registro.
 import { label } from './model.mjs';
 
 /** Los nueve estatus del filtro original, en el mismo orden. */
