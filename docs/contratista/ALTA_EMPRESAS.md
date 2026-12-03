@@ -89,6 +89,11 @@ Get-Item $backup | Select-Object Name, Length
 & docker.exe @compose --profile c1-tools run --rm c1-db-tools verify
 ```
 
+> **Si `apply` responde `MIGRATION_FILE_CHANGED`** (visto el 3 dic 2026 en Windows): Git con `core.autocrlf=true` entrega el `.sql`
+> con saltos de línea CRLF y la primera versión de la herramienta comparaba el SHA-256 sin normalizarlos. Corregido: ahora se
+> normalizan a LF antes de comparar (cualquier otro cambio en el archivo sigue bloqueando). No se aplicó nada: la base quedó en 77.
+> Actualiza con `git pull` y repite el paso 3.
+
 **Paso 4 · Dar a catalogwrite los 3 permisos de la tabla nueva.** Ambos deben responder `"result": "PASS"`, `"grants": 38` y
 `"optional_tables": ["contractor_companies"]`.
 

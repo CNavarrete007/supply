@@ -20,6 +20,8 @@ import pymysql
 DB = 'supplyflow_dev'
 SECRETS = Path('/run/supply-secrets')
 SQL_FILE = Path('/migrations/C1_contractor_companies.sql')
+# SHA-256 del DDL revisado con saltos de línea LF. Git en Windows (core.autocrlf=true) lo entrega con CRLF: se normaliza antes de
+# comparar, así que solo cambian los saltos de línea; cualquier otra diferencia sigue bloqueando (MIGRATION_FILE_CHANGED).
 SQL_SHA256 = '05261f4265711ccd6523ab0983117acf2666fd413600ab68fe1bc6dd9dfe93ce'
 LOCK_NAME = 'supplyflow_c1_migration_v1'
 TABLE = 'contractor_companies'
@@ -47,6 +49,11 @@ def query(conn, sql, args=None):
     with conn.cursor() as cur:
         cur.execute(sql, args)
         return cur.fetchall()
+
+
+def normalized(raw: bytes) -> bytes:
+    """Line endings CRLF/CR → LF (the only difference a Windows checkout introduces)."""
+    return raw.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
 
 
 def state(conn) -> dict:
@@ -100,7 +107,7 @@ def main() -> int:
                 report.update(result='PASS', status='ALREADY_APPLIED', tables_after=before['tables'], source_rows_changed=False)
                 return 0
             require(before['tables'] == BEFORE, f"WRONG_SCHEMA_{before['tables']}_TABLES_EXPECTED_77")
-            ddl = SQL_FILE.read_bytes()
+            ddl = normalized(SQL_FILE.read_bytes())
             require(hashlib.sha256(ddl).hexdigest() == SQL_SHA256, 'MIGRATION_FILE_CHANGED')
             statements = [s.strip() for s in '\n'.join(l for l in ddl.decode('utf8').splitlines() if not l.lstrip().startswith('--')).split(';') if s.strip()]
             require(len(statements) == 1 and statements[0].upper().startswith('CREATE TABLE CONTRACTOR_COMPANIES'), 'MIGRATION_FILE_UNEXPECTED')
