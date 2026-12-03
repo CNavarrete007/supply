@@ -57,6 +57,12 @@
 > con clases nuevas `ServiceWriteController`, `ServiceWriteInput` y `ServiceWriteRepository` sobre la cuenta nueva
 > `supplyflow_servicewrite_local` (18 permisos de tabla, sin columna ni DELETE). Ver `docs/servicios/GUARDADO_SERVICIOS.md`.
 > Mapa: **146 rutas, 106 clases PHP, 148 archivos de interfaz, 0 problemas.**
+>
+> **Actualización del 3 dic (Contratista · alta de empresas, C1).** `POST /api/v1/contractors` (`ContractorWriteController::create`,
+> `ContractorWriteRepository::create`) registra empresas en la tabla nueva `contractor_companies` (migración C1, 77 → 78 tablas,
+> herramienta `docker/supply-c1/c1.py`); `PUT /contractors/{id}` también edita las registradas (If-Match = `row_version`).
+> catalogwrite: +3 permisos opcionales (35 → 38) solo cuando existe la tabla. Ver `docs/contratista/ALTA_EMPRESAS.md`.
+> Mapa: **147 rutas, 106 clases PHP, 0 problemas.**
 
 ## Conclusión
 

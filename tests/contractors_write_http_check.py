@@ -5,7 +5,7 @@ RFC, teléfono, correo y domicilio originales; si la empresa tenía un logotipo,
 reponer un logotipo importado por la API). Exige SF_SYNTHETIC_WRITES=1.
 Verifica 401/403/CSRF/415/422 por campo/428/404, idempotencia (reintento y conflicto de clave), versión (If-Match → 412),
 lectura posterior en la matriz, guardado sin cambios, logotipo (alta, consulta privada, retiro), bitácora (contractor.update)
-y que no existan rutas de alta ni de baja de empresas.
+y que no existan rutas de baja de empresas (el alta tiene su propia prueba: contractor_companies_http_check.py).
 Uso: SF_API=http://127.0.0.1:8090 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_NONADMIN_USER=<correo>] python3 tests/contractors_write_http_check.py
 """
 import base64, http.cookiejar, json, os, re, struct, sys, urllib.error, urllib.request, uuid, zlib
@@ -82,7 +82,8 @@ try:
     check('el estatus no se edita aquí (campo status rechazado)', got[13][1] == 422)
     check('otra organización: 404', adm.call('PUT', f'{R}/{ZERO}', NEW, ifm=v0)[0] == 404)
     check('identificador inválido: 404', adm.call('PUT', f'{R}/no-es-uuid', NEW, ifm=v0)[0] == 404)
-    check('sin rutas de alta ni baja (POST/DELETE ≠ 2xx)', all(not 200 <= adm.call(m, p, NEW)[0] < 300 for m, p in [('POST', R), ('DELETE', P), ('PATCH', P)]))
+    # Desde el 3 dic 2026 POST /contractors registra empresas (contractor_companies; ver contractor_companies_http_check.py): aquí solo baja y PATCH.
+    check('sin rutas de baja ni PATCH (DELETE/PATCH ≠ 2xx)', all(not 200 <= adm.call(m, p, NEW)[0] < 300 for m, p in [('DELETE', P), ('PATCH', P)]))
     check('validaciones fallidas no cambian la versión', current()['version'] == v0)
 
     key = str(uuid.uuid4())

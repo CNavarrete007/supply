@@ -86,3 +86,25 @@ test('Datos de la empresa: mensajes de guardado y de error', () => {
   const [, net, retry] = companySaveError(0, undefined, 'sin conexión con la API', null);
   assert.ok(retry && /misma operación sin duplicarla/.test(net));
 });
+
+test('alta de empresas (C1): mensaje de registro, insignia con varias empresas y 409 sin reintento', async () => {
+  const { companyCreatedText, matrixBadge, companySaveError, companyPayload, contractorRow } = await import('../../src/views/contractors/model.mjs');
+  assert.equal(companyCreatedText({ id: 'x', version: 1, legal_name: 'Contratista QA S.A.' }), 'Empresa «Contratista QA S.A.» registrada en MariaDB (versión 1). Ya aparece en la Matriz de contratistas.');
+  assert.equal(matrixBadge({ total: 3 }), '3 empresas · 1 activa en esta sesión');
+  assert.equal(matrixBadge({ total: 1 }), '1 empresa(s) · activa en esta sesión');
+  const e = companySaveError(409, 'C1_MIGRATION_REQUIRED', 'Registrar nuevas empresas contratistas requiere aplicar…', null);
+  assert.deepEqual([e[0], e[2]], ['warn', false]);
+  assert.match(e[1], /^Registrar nuevas empresas/);
+  assert.deepEqual(Object.keys(companyPayload({ companyName: '  Nueva  Empresa ', rfc: 'QA1', phone: '', email: '', address: '' })), ['legal_name', 'tax_id', 'phone', 'email', 'address'], 'el alta envía solo los campos de ContractorInput (sin estatus)');
+  const r = contractorRow({ id: 'c', legal_name: 'Contratista Registrada', status: 'active', active: false, kind: 'company' });
+  assert.equal(r.name, 'CONTRATISTA REGISTRADA', 'una empresa registrada se muestra con su razón social (no con la identidad de la sesión)');
+});
+
+test('búsqueda por el nombre mostrado de la empresa de la sesión con empresas registradas (C1)', async () => {
+  const { applyIdentityQuery } = await import('../../src/views/contractors/model.mjs');
+  const data = { items: [{ id: 'o', legal_name: 'Supply Base', active: true }, { id: 'c1', legal_name: 'Contratista Norte', active: false }, { id: 'c2', legal_name: 'Trámites Aduanales del Golfo', active: false }], total: 3 };
+  assert.deepEqual(applyIdentityQuery(data, 'Trámites Aduanales').items.map(x => x.id), ['o', 'c2'], 'la empresa de la sesión y las registradas que también coinciden');
+  assert.equal(applyIdentityQuery(data, 'Trámites Aduanales').total, 2);
+  assert.equal(applyIdentityQuery(data, 'Norte'), data, 'otro texto lo filtra el servidor: sin cambios');
+  assert.equal(applyIdentityQuery(data, ''), data);
+});

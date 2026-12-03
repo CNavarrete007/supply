@@ -30,6 +30,9 @@ HOST = '%'
 TABLES_EXPECTED = 77
 CHECKS_EXPECTED = 55   # named table-level CHECK in 01_schema + R3 migrations (phpMyAdmin omits them)
 FKS_EXPECTED = 256
+# C1 (3 dic 2026, migrations/manual/C1_contractor_companies.sql): migración opcional posterior que agrega 1 tabla, 4 llaves y 2 CHECK.
+# Una base con C1 aplicada se acepta con 78/260/57; las cuentas de este contrato no cambian (la API lee todo el esquema).
+C1_TABLE, C1_FKS, C1_CHECKS = 'contractor_companies', 4, 2
 DOCKER = Path('/docker')
 SECRETS = Path('/run/supply-secrets')
 SOCKET = '/run/mysqld/mysqld.sock'
@@ -127,7 +130,8 @@ def schema_state(db: Db) -> dict:
     if tables:
         for t in ('organizations', 'users', 'clients', 'requisitions', 'requisition_items', 'files'):
             counts[t] = int(db.scalar(f'SELECT COUNT(*) FROM `{DB}`.`{t}`') or 0)
-    return {'version': db.scalar('SELECT VERSION()'), 'tables': tables, 'r3_tables': r3, 'r3c1_hf2_check': hf2,
+    c1 = bool(db.scalar('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s', (DB, C1_TABLE)))
+    return {'version': db.scalar('SELECT VERSION()'), 'tables': tables, 'r3_tables': r3, 'r3c1_hf2_check': hf2, 'c1_contractor_companies': c1,
             'table_checks': table_checks, 'foreign_keys': foreign_keys, 'row_counts': counts}
 
 
@@ -222,16 +226,18 @@ def main() -> int:
             report['status'] = 'INSPECTED'
             report['result'] = 'PASS'
         else:
-            require(schema['tables'] == TABLES_EXPECTED, f"SCHEMA_TABLES_{schema['tables']}_NOT_77")
+            c1 = int(schema['c1_contractor_companies'])
+            tables, checks, fks = TABLES_EXPECTED + c1, CHECKS_EXPECTED + C1_CHECKS * c1, FKS_EXPECTED + C1_FKS * c1
+            require(schema['tables'] == tables, f"SCHEMA_TABLES_{schema['tables']}_NOT_{tables}")
             require(all(schema['r3_tables'].values()), 'R3_TABLES_MISSING')
             require(schema['r3c1_hf2_check'], 'R3C1_HF2_CHECK_MISSING')
-            require(schema['table_checks'] == CHECKS_EXPECTED, f"TABLE_CHECKS_{schema['table_checks']}_NOT_55")
-            require(schema['foreign_keys'] == FKS_EXPECTED, f"FOREIGN_KEYS_{schema['foreign_keys']}_NOT_256")
+            require(schema['table_checks'] == checks, f"TABLE_CHECKS_{schema['table_checks']}_NOT_{checks}")
+            require(schema['foreign_keys'] == fks, f"FOREIGN_KEYS_{schema['foreign_keys']}_NOT_{fks}")
             if op == 'provision':
                 report['provision'] = provision(db, spec_all)
                 db.rows('FLUSH PRIVILEGES')
             report['accounts'] = verify_exact(db, spec_all)
-            report['status'] = 'CONTRACT_77_52_VERIFIED'
+            report['status'] = 'CONTRACT_77_52_VERIFIED' + ('_WITH_C1' if c1 else '')
             report['result'] = 'PASS'
     except Blocked as exc:
         report['error'] = str(exc)

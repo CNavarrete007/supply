@@ -44,7 +44,8 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     check('título y explicación del diseño', head.includes('matriz de contratistas') && head.includes('cada empresa conserva sus datos generales y logotipo. selecciona una como activa para documentos y operaciones.'));
     check('"+ Nuevo contratista", buscador y filtro de estatus', await mx.getByRole('button', { name: /Nuevo contratista/ }).isVisible() && await mx.getByPlaceholder('Buscar por empresa, RFC, correo o dirección...').isVisible()
       && JSON.stringify(await mx.getByLabel('Estatus').locator('option').allInnerTexts()) === '["Todos los estatus","Activo","Inactivo"]');
-    check('sin aviso genérico de "pendiente de integración"; aviso propio de escrituras bloqueadas', await page.getByText('Módulo pendiente de integración').count() === 0 && (await page.getByTestId('contractors-lock').innerText()).includes('Con EDITAR actualizas la razón social') && (await page.getByTestId('contractors-lock').innerText()).includes('Registrar otras empresas'));
+    check('sin aviso genérico de "pendiente de integración"; aviso propio de escrituras bloqueadas', await page.getByText('Módulo pendiente de integración').count() === 0 && (await page.getByTestId('contractors-lock').innerText()).includes('Con EDITAR actualizas la razón social') && (await page.getByTestId('contractors-lock').innerText()).includes('«Guardar contratista» sin EDITAR registra una empresa contratista nueva en MariaDB')
+      && !(await page.getByTestId('contractors-lock').innerText()).includes('Registrar otras empresas'));
     check('sin datos de demostración (CME / ISA)', !head.includes('cme estructuras') && !head.includes('isa piping'));
     const hdr = low(await mx.locator('thead').innerText());
     check('columnas del diseño', ['logo', 'empresa', 'rfc / tax id', 'contacto general', 'dirección', 'responsable', 'personal', 'estatus', 'uso', 'acciones'].every(x => hdr.includes(x)), hdr);
@@ -98,12 +99,15 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     check('Editar precarga la tarjeta 1 con la razón social REGISTRADA y datos reales', await page.locator('input[name="companyName"]').inputValue() === org.legal_name && await page.locator('input[name="rfc"]').inputValue() === (org.tax_identifier || '')
       && await page.locator('textarea[name="address"]').inputValue() === (org.postal_address || ''));
     check('Editar: modo edición y estatus bloqueado', (await page.getByTestId('company-mode').innerText()).includes('Editando') && await page.locator('select[name="status"]').isDisabled());
+    // Desde el 3 dic 2026 «Guardar contratista» sin EDITAR registra la empresa con POST /api/v1/contractors (aquí se aborta: solo lectura).
     await page.getByRole('button', { name: /^.*Limpiar$/ }).click();
     check('Limpiar cancela la edición', (await page.getByTestId('company-mode').innerText()).includes('Captura disponible') && await page.locator('input[name="companyName"]').inputValue() === '');
     await page.locator('input[name="companyName"]').fill('Empresa Nueva Sintética');
     await page.getByRole('button', { name: /Guardar contratista/ }).click();
-    await page.getByTestId('company-msg').waitFor();
-    check('Registrar otra empresa: NO guarda y lo explica (sin PUT/POST)', (await page.getByTestId('company-msg').innerText()).includes('Registrar otra empresa contratista no está habilitado') && await page.getByText(/guardad[oa]s? en MariaDB/).count() === 0);
+    await page.locator('[data-testid=company-msg]', { hasText: 'No se confirmó el guardado' }).waitFor({ timeout: 15000 });
+    check('Registrar otra empresa: sin el aviso amarillo de bloqueo; envía POST /api/v1/contractors (abortado aquí) y avisa que no se confirmó',
+      writes.includes('POST /api/v1/contractors') && !(await page.getByTestId('company-msg').innerText()).includes('no está habilitado') && (await page.getByTestId('company-msg').innerText()).includes('No se confirmó el guardado')
+      && await page.getByText(/registrada en MariaDB/).count() === 0, await page.getByTestId('company-msg').innerText());
     await page.getByRole('button', { name: /Matriz de contratistas/ }).first().click();
     await page.getByTestId('contractor-row').first().waitFor();
     check('la matriz no cambia tras guardar (sigue siendo MariaDB)', await page.getByTestId('contractor-row').count() === all.total);
@@ -113,7 +117,7 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
   } catch (e) {
     check('flujo E2E sin excepciones', false, String(e).slice(0, 400));
   }
-  check('sin escrituras /api intentadas', writes.length === 0, writes.join(', '));
+  check('ninguna escritura llegó al servidor: solo el POST de alta, abortado en el navegador', writes.length === 1 && writes[0] === 'POST /api/v1/contractors', writes.join(', '));
   check('sin errores JS', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 400));
   await browser.close();
   const w = Math.max(...results.map(r => r[0].length));

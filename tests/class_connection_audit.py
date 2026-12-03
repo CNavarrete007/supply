@@ -143,6 +143,7 @@ def grants():
     def prov(rel):
         v = literal_sets(os.path.join(d, rel))
         cols = {(t, 'UPDATE') for t in (v.get('UPDATE_COLUMNS') or {})}  # UPDATE por columna (useradmin, mgmtwrite, quotewrite)
+        cols |= {(t, p) for t, ps in (v.get('OPTIONAL_GRANTS') or {}).items() for p in ps}  # tablas de una migración aparte (C1)
         return {(t, p) for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') for t in v.get(p + '_TABLES', ())} | cols
     acc = literal_sets(os.path.join(d, 'supply-int03', 'accounts.py'))
     return {

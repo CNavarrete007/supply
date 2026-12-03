@@ -34,15 +34,21 @@ try:
     for bad in ['?x=1', '?status=done', '?q=%01x', '?page=1']:
         check(f'422 con parámetro inválido ({bad})', status(adm, R + bad) == 422)
     check('personal: UUID ajeno o inválido → 404; parámetros → 422', status(adm, f'{R}/{ZERO}/personnel') == 404 and status(adm, f'{R}/abc/personnel') == 404)
-    check('sin rutas de escritura (POST/PUT/PATCH/DELETE ≠ 2xx)', all(status(adm, p, m) >= 400 for p in [R, f'{R}/{ZERO}', f'{R}/{ZERO}/personnel'] for m in ['POST', 'PUT', 'PATCH', 'DELETE']))
+    # POST /contractors (alta, C1) y PUT /contractors/{id} existen pero exigen CSRF/JSON/If-Match: sin ellos nunca son 2xx.
+    check('escrituras sin CSRF ni cuerpo: nunca 2xx (POST/PUT/PATCH/DELETE)', all(status(adm, p, m) >= 400 for p in [R, f'{R}/{ZERO}', f'{R}/{ZERO}/personnel'] for m in ['POST', 'PUT', 'PATCH', 'DELETE']))
     d = get(R); items = d['items']
-    check('solo la organización de la sesión', d['total'] == len(items) <= 1 and (not items or items[0]['id'] == d['active_id']) and d['summary']['companies'] == 1)
+    # Desde C1 (3 dic 2026) la matriz también lista las empresas registradas en contractor_companies (kind company, no activas).
+    check('la organización de la sesión primero y activa; el resto son empresas registradas', d['total'] == len(items) and (not items or (items[0]['id'] == d['active_id'] and items[0]['active'] is True))
+          and all(x.get('kind') == 'company' and x['active'] is False for x in items[1:]) and d['summary']['companies'] == len(items))
     check('estructura: contacto, responsable, personal, estatus y uso', all({'legal_name', 'tax_identifier', 'phone', 'email', 'postal_address', 'status', 'has_logo', 'responsible', 'personnel', 'with_access', 'active', 'usage', 'version', 'logo_stored'} <= set(c) for c in items))
     check('sin contraseñas, logins ni rutas de almacenamiento', not re.search(r'password|hash|login|storage_key|logo_file_id|"path"', json.dumps(d), re.I))
     if items:
         c = items[0]
-        check('filtro de texto (nombre parcial) y estatus', get(R + '?q=' + urllib.parse.quote(c['legal_name'][:5]))['total'] == 1 and get(R + '?q=zzz-no-existe')['total'] == 0
-              and get(R + '?status=' + ('active' if c['status'] == 'active' else 'inactive'))['total'] == 1 and get(R + '?status=' + ('inactive' if c['status'] == 'active' else 'active'))['total'] == 0)
+        same = lambda st: [x for x in items if x['status'] == st]
+        qd = get(R + '?q=' + urllib.parse.quote(c['legal_name'][:5]))
+        check('filtro de texto (nombre parcial) y estatus', any(x['id'] == c['id'] for x in qd['items']) and all(c['legal_name'][:5].lower() in ' '.join(str(x.get(k) or '') for k in ('legal_name', 'tax_identifier', 'email', 'postal_address', 'phone')).lower() for x in qd['items'])
+              and get(R + '?q=zzz-no-existe')['total'] == 0
+              and get(R + '?status=' + c['status'])['total'] == len(same(c['status'])) and get(R + '?status=' + ('inactive' if c['status'] == 'active' else 'active'))['total'] == len(items) - len(same(c['status'])))
         p = adm.open(API + f"{R}/{c['id']}/personnel"); pd = json.loads(p.read())
         check('personal de la organización (200)', p.status == 200 and pd['contractor']['id'] == c['id'])
         check('personal: total = personas registradas; activas = columna Personal', pd['total'] == c['personnel_total'] and sum(1 for x in pd['items'] if x['active']) == c['personnel'])

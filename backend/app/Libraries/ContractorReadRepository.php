@@ -8,7 +8,9 @@ use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 
 /**
- * Contratista · read-only (SELECT). The contractor company of SupplyFlow is the organization of the session
+ * Contratista · read-only (SELECT). Since C1 (3 dec 2026) the matrix also lists the contractor companies REGISTERED within the
+ * session organization (`contractor_companies`, only when the C1 migration is applied; kind 'company', never the active one).
+ * The contractor company of SupplyFlow is the organization of the session
  * (`organizations`: legal name, tax id, contact, address, status, logo reference and responsible person), the one used
  * for documents and operations. Its personnel are the people of the organization (`people`, with their system access
  * from `users`). Other companies cannot be read: every query is scoped to the session organization. Password hashes,
@@ -36,6 +38,43 @@ final class ContractorReadRepository
     private static function like(string $q): string
     {
         return '%' . strtr($q, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+    }
+
+    /** Whether the C1 migration (table contractor_companies) is applied. The API account has SELECT on the whole schema. */
+    public function companiesEnabled(): bool
+    {
+        return (int) ($this->rows("SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='contractor_companies'")[0]['n'] ?? 0) === 1;
+    }
+
+    /** Contractor companies registered within the organization (C1), same filters and row shape as the session company. */
+    private function companies(int $org, array $f): array
+    {
+        $where = ''; $binds = [$org];
+        if ($f['q'] !== '') {
+            $l = self::like($f['q']);
+            $where .= " AND (c.legal_name LIKE ? ESCAPE '!' OR c.tax_identifier LIKE ? ESCAPE '!' OR c.email LIKE ? ESCAPE '!' OR c.postal_address LIKE ? ESCAPE '!' OR c.phone LIKE ? ESCAPE '!')";
+            array_push($binds, $l, $l, $l, $l, $l);
+        }
+        if ($f['status'] === 'active') {
+            $where .= " AND c.status_code='active'";
+        } elseif ($f['status'] === 'inactive') {
+            $where .= " AND c.status_code<>'active'";
+        }
+        $rows = $this->rows(<<<SQL
+            SELECT c.public_id AS id,c.legal_name,c.tax_identifier,c.phone,c.email,c.postal_address,c.status_code AS status,
+                   (c.logo_file_id IS NOT NULL) AS has_logo,c.updated_at,c.row_version AS version,
+                   COALESCE((SELECT f.storage_backend='supplyflow_catalog_private_v1' FROM files f WHERE f.id=c.logo_file_id AND f.organization_id=c.organization_id),0) AS logo_stored
+            FROM contractor_companies c WHERE c.organization_id=? {$where} ORDER BY c.legal_name,c.id
+            SQL, $binds);
+        foreach ($rows as &$r) {
+            $r += ['timezone' => null, 'active' => false, 'kind' => 'company', 'responsible' => null, 'personnel' => 0, 'personnel_total' => 0, 'with_access' => 0,
+                'usage' => ['requisitions' => 0, 'purchase_orders' => 0, 'deliveries' => 0, 'invoices' => 0]];
+            $r['has_logo'] = (bool) $r['has_logo'];
+            $r['logo_stored'] = (bool) $r['logo_stored'];
+            $r['version'] = (int) $r['version'];          // If-Match de PUT /contractors/{id} (row_version, 1 al registrarla)
+        }
+        unset($r);
+        return $rows;
     }
 
     /** @param array{q:string,status:string} $f */
@@ -73,6 +112,7 @@ final class ContractorReadRepository
             $r['logo_stored'] = (bool) $r['logo_stored']; // logotipo subido desde SupplyFlow (GET /contractors/{id}/logo); uno importado no se sirve
             $r['version'] = (int) $r['version'];          // If-Match de PUT /contractors/{id}
             $r['active'] = true; // the session organization is the contractor in use for documents and operations
+            $r['kind'] = 'organization';
             $r['responsible'] = $r['responsible_name'] === null ? null
                 : ['name' => $r['responsible_name'], 'position' => $r['responsible_position'], 'email' => $r['responsible_email'], 'phone' => $r['responsible_phone']];
             unset($r['responsible_name'], $r['responsible_position'], $r['responsible_email'], $r['responsible_phone']);
@@ -84,8 +124,14 @@ final class ContractorReadRepository
         }
         unset($r);
         $self = $this->rows('SELECT public_id,status_code FROM organizations WHERE id=?', [$org])[0] ?? null;
-        return ['items' => $items, 'total' => count($items), 'active_id' => $self['public_id'] ?? null,
-            'summary' => ['companies' => $self ? 1 : 0, 'active' => ($self['status_code'] ?? '') === 'active' ? 1 : 0]];
+        $enabled = $this->companiesEnabled();
+        $count = ['n' => 0, 'active' => 0];
+        if ($enabled) {
+            $items = array_merge($items, $this->companies($org, $f));
+            $count = $this->rows("SELECT COUNT(*) AS n,COALESCE(SUM(status_code='active'),0) AS active FROM contractor_companies WHERE organization_id=?", [$org])[0];
+        }
+        return ['items' => $items, 'total' => count($items), 'active_id' => $self['public_id'] ?? null, 'companies_enabled' => $enabled,
+            'summary' => ['companies' => ($self ? 1 : 0) + (int) $count['n'], 'active' => (($self['status_code'] ?? '') === 'active' ? 1 : 0) + (int) $count['active']]];
     }
 
     /** Personnel / contacts of the contractor (people of the session organization). Null when the id is not the session organization. */
@@ -93,7 +139,9 @@ final class ContractorReadRepository
     {
         $o = $this->rows('SELECT id,public_id,legal_name,primary_contact_person_id FROM organizations WHERE id=? AND public_id=?', [$org, $id])[0] ?? null;
         if (! $o) {
-            return null;
+            // A registered contractor company (C1) has no personnel of its own in SupplyFlow yet: empty list, not 404.
+            $c = $this->companiesEnabled() ? ($this->rows('SELECT public_id,legal_name FROM contractor_companies WHERE organization_id=? AND public_id=?', [$org, $id])[0] ?? null) : null;
+            return $c ? ['contractor' => ['id' => $c['public_id'], 'legal_name' => $c['legal_name']], 'items' => [], 'total' => 0] : null;
         }
         $people = $this->rows(<<<'SQL'
             SELECT p.public_id AS id,p.display_name AS name,p.position_title AS position,p.email,p.phone,p.active,

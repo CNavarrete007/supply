@@ -22,7 +22,7 @@ DB = 'supplyflow_dev'
 SECRETS = Path('/run/supply-secrets')
 SECRET_FILE = 'servicewrite-db-password.txt'
 LOCK_NAME = 'supplyflow_servicewrite_provision_v1'
-TABLES_EXPECTED = 77
+TABLES_EXPECTED = (77, 78)  # 78 con la migración C1 (contractor_companies, ajena a esta cuenta)
 SELECT_TABLES = {'business_entities', 'clients', 'currencies', 'idempotency_keys', 'purchase_orders', 'requisitions', 'service_orders',
                  'service_types', 'suppliers'}
 INSERT_TABLES = {'audit_events', 'business_entities', 'idempotency_keys', 'requisition_items', 'requisition_revision_snapshots', 'requisitions',
@@ -60,7 +60,7 @@ def main():
         version = query(conn, 'SELECT VERSION() AS v')[0]['v']
         require(version.startswith('11.8.9-MariaDB'), 'WRONG_DB_VERSION')
         schema = query(conn, "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=%s AND table_type='BASE TABLE'", (DB,))[0]['n']
-        require(int(schema) == TABLES_EXPECTED, 'WRONG_SCHEMA')
+        require(int(schema) in TABLES_EXPECTED, 'WRONG_SCHEMA')
         locked = query(conn, 'SELECT GET_LOCK(%s,10) AS got', (LOCK_NAME,))[0]['got']
         require(locked == 1, 'PROVISION_LOCKED')
         exists = query(conn, 'SELECT Host FROM mysql.global_priv WHERE User=%s', (USER,))

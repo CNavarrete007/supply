@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { listContractors, contractorPersonnel, saveCompany, companyLogoUrl } from './contractors/api';
-import { STATUS_FILTERS, contractorRow, matrixBadge, deleteBlock, activeText, personRow, editPrefill, displayName, serverQuery, validateCompany, companyPayload, companySaveError, companySavedText } from './contractors/model.mjs';
+import { listContractors, contractorPersonnel, saveCompany, createCompany, companyLogoUrl } from './contractors/api';
+import { STATUS_FILTERS, contractorRow, matrixBadge, deleteBlock, activeText, personRow, editPrefill, displayName, serverQuery, applyIdentityQuery, validateCompany, companyPayload, companySaveError, companySavedText, companyCreatedText } from './contractors/model.mjs';
 import { compressLogo } from './catalog/writeApi';
 import { CatalogWriteStatus } from './catalog/CatalogWriteStatus';
 import { WRITE_TABLES } from './catalog/writeStatus.mjs';
@@ -99,7 +99,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     if (activeTab !== 'matrix') return undefined;
     const c = new AbortController();
     setList(x => ({ ...x, status: 'loading', error: null }));
-    listContractors({ q: serverQuery(q), status: statusFilter }, c.signal).then(d => !c.signal.aborted && setList({ status: 'ready', data: d, error: null }))
+    listContractors({ q: serverQuery(q), status: statusFilter }, c.signal).then(d => !c.signal.aborted && setList({ status: 'ready', data: applyIdentityQuery(d, q), error: null }))
       .catch(e => !c.signal.aborted && setList(x => ({ ...x, status: 'error', error: e })));
     return () => c.abort();
   }, [activeTab, q, statusFilter, rev]);
@@ -224,14 +224,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     if (saving) return;
     const tx = (es, en) => (isEs ? es : en);
     const title = tx('Datos de la empresa', 'Company data');
-    if (!editing) {
-      // Registrar OTRA empresa contratista no tiene endpoint autorizado: se valida y no se guarda.
-      const t = tx('Registrar otra empresa contratista no está habilitado (escritura bloqueada hasta su autorización): no se guardó nada. Para actualizar los datos de tu empresa ábrela con EDITAR en la Matriz de contratistas.',
-        'Registering another contractor company is not enabled (write blocked until authorized): nothing was saved. To update your company data, open it with EDIT in the Contractors Matrix.');
-      setFormMsg(['warn', t]);
-      notify(tx('Contratista no guardado', 'Contractor not saved'), t, 'warning');
-      return;
-    }
+    // Sin EDITAR = alta de una empresa contratista nueva (POST /api/v1/contractors); con EDITAR = edición (PUT con If-Match).
     const bad = validateCompany(formData, !isEs);
     if (bad) {
       setFieldErr({ [bad[0]]: bad[1] }); setFormMsg(['danger', bad[1]]); setActiveTab('contractorData');
@@ -239,17 +232,19 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     }
     setFieldErr({});
     const payload = companyPayload(formData, logoNext || (logoRemoved ? { remove: true } : null));
-    const sig = JSON.stringify([editing.id, editing.version, payload]);
+    const sig = JSON.stringify([editing ? editing.id : 'new', editing ? editing.version : 0, payload]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
     setSaving(true); setFormMsg(['info', tx('Guardando en MariaDB…', 'Saving to MariaDB…')]);
     let res;
     try {
-      res = await saveCompany({ id: editing.id, version: editing.version, payload, key: pending.current.key });
+      res = editing ? await saveCompany({ id: editing.id, version: editing.version, payload, key: pending.current.key })
+        : await createCompany({ payload, key: pending.current.key });
     } catch (err) {
       res = { ok: false, status: 0, data: { error: { message: tx('sin conexión con la API', 'no connection to the API') } } };
     } finally { setSaving(false); }
     if (res.ok) {
-      const t = companySavedText(res.data, !isEs);
+      pending.current = null;
+      const t = editing ? companySavedText(res.data, !isEs) : companyCreatedText(res.data, !isEs);
       clearForm(); setFormMsg(null); setActMsg(t); setRev(x => x + 1); setActiveTab('matrix');
       notify(title, t, 'success');
       return;
@@ -321,7 +316,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
       </div>
 
       {/* Estado de integración: la matriz lee MariaDB; las capturas validan y no guardan. */}
-      <div data-testid="contractors-lock" className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{isEs ? 'Matriz de contratistas conectada a MariaDB. Con EDITAR actualizas la razón social, RFC, teléfono, correo, dirección y logotipo de tu empresa (se guardan en MariaDB con bitácora). Registrar otras empresas, cambiar su estatus, eliminarlas y administrar su personal siguen bloqueados hasta su autorización.' : 'Contractors matrix connected to MariaDB. With EDIT you update your company name, tax ID, phone, email, address and logo (saved to MariaDB with an audit log). Registering other companies, changing their status, deleting them and managing personnel remain blocked until authorized.'}</span></div>
+      <div data-testid="contractors-lock" className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{isEs ? 'Matriz de contratistas conectada a MariaDB. Con EDITAR actualizas la razón social, RFC, teléfono, correo, dirección y logotipo de tu empresa (se guardan en MariaDB con bitácora). «Guardar contratista» sin EDITAR registra una empresa contratista nueva en MariaDB. Cambiar el estatus, activar otra empresa, eliminarlas y administrar su personal siguen bloqueados hasta su autorización.' : 'Contractors matrix connected to MariaDB. With EDIT you update your company name, tax ID, phone, email, address and logo (saved to MariaDB with an audit log). "Save contractor" without EDIT registers a new contractor company in MariaDB. Registering other companies, changing their status, deleting them and managing personnel remain blocked until authorized.'}</span></div>
 
       {/* Contenedor dinámico principal */}
       <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
@@ -336,7 +331,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   {editing
                     ? (isEs ? 'Editando los datos de tu empresa registrados en MariaDB. Al guardar se actualiza el registro y vuelves a la matriz.' : 'Editing your company data stored in MariaDB. Saving updates the record and returns to the matrix.')
-                    : (isEs ? 'Captura de una empresa. Para guardar en MariaDB los datos de tu empresa, ábrela con EDITAR en la matriz.' : 'Company entry. To save your company data to MariaDB, open it with EDIT in the matrix.')}
+                    : (isEs ? 'Registro de una empresa contratista nueva: al guardar se registra en MariaDB y pasa a la matriz. Para actualizar una empresa existente, ábrela con EDITAR en la matriz.' : 'New contractor company: saving registers it in MariaDB and moves it to the matrix. To update an existing company, open it with EDIT in the matrix.')}
                 </p>
               </div>
               <span data-testid="company-mode" className={`px-3 py-1 font-bold text-[10px] rounded-full border ${editing ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-100'}`}>
@@ -452,13 +447,13 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                   name="status"
                   value={formData.status}
                   onChange={handleInputChange}
-                  disabled={!!editing}
+                  disabled
                   className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 outline-none font-medium disabled:bg-slate-50 disabled:text-slate-500"
                 >
                   <option value="Activo">{isEs ? 'Activo' : 'Active'}</option>
                   <option value="Inactivo">{isEs ? 'Inactivo' : 'Inactive'}</option>
                 </select>
-                {editing && <p className="text-[10px] text-slate-500 mt-1">{isEs ? 'El estatus de la empresa activa de la sesión no se cambia desde aquí.' : 'The status of the session company is not changed here.'}</p>}
+                <p className="text-[10px] text-slate-500 mt-1">{editing ? (isEs ? 'El estatus no se cambia desde aquí.' : 'The status is not changed here.') : (isEs ? 'Las empresas nuevas se registran como activas.' : 'New companies are registered as active.')}</p>
               </div>
 
               {msgBox}
@@ -569,7 +564,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                 </tbody>
               </table>
             </div>
-            <p className="text-[10px] text-slate-400 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0" />{tx('Fuente: MariaDB (organización de la sesión). EDITAR guarda los datos y el logotipo de tu empresa; registrar, activar o eliminar contratistas y administrar su personal son escrituras bloqueadas hasta su autorización.', 'Source: MariaDB (session organization). EDIT saves your company data and logo; registering, activating or deleting contractors and managing personnel are writes blocked until authorized.')}</p>
+            <p className="text-[10px] text-slate-400 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0" />{tx('Fuente: MariaDB (organización de la sesión y empresas contratistas registradas). EDITAR guarda los datos y el logotipo de la empresa; «Guardar contratista» registra empresas nuevas. Activar o eliminar contratistas y administrar su personal son escrituras bloqueadas hasta su autorización.', 'Source: MariaDB (session organization and registered contractor companies). EDIT saves company data and logo; "Save contractor" registers new companies. Activating or deleting contractors and managing personnel are writes blocked until authorized.')}</p>
 
             {delDlg && <div role="dialog" aria-modal="true" aria-label={tx('Eliminar contratista', 'Delete contractor')} className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={() => setDelDlg(null)}>
               <div className="bg-white rounded-2xl w-full max-w-lg p-5 space-y-3" onClick={e => e.stopPropagation()}>

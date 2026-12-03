@@ -9,8 +9,12 @@ r = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('acc', r / 'docker/supply-int03/accounts.py')
 acc = importlib.util.module_from_spec(spec); spec.loader.exec_module(acc)
 c = acc.contract(r / 'docker')
-ddl = (r / 'docker/supply-db/sql/01_schema.sql').read_text() + ''.join(p.read_text() for p in sorted((r / 'migrations/manual').glob('*.sql')))
+# Contrato INT03 = 01_schema + migraciones R3 (77 tablas). C1 (contractor_companies, 3 dic 2026) es una migración opcional posterior:
+# se valida aparte (78 tablas con ella) y no forma parte del contrato 77/52 de las cuentas.
+manual = sorted((r / 'migrations/manual').glob('*.sql'))
+ddl = (r / 'docker/supply-db/sql/01_schema.sql').read_text() + ''.join(p.read_text() for p in manual if not p.name.startswith('C1_'))
 schema_tables = set(re.findall(r'CREATE TABLE `?([a-z_0-9]+)`?', ddl))
+c1_tables = set(re.findall(r'CREATE TABLE `?([a-z_0-9]+)`?', ''.join(p.read_text() for p in manual if p.name.startswith('C1_'))))
 compose = (r / 'compose.supply-recovery.yml').read_text()
 checks = {
     'recovery 52': len(c['supplyflow_recovery_local']['tables']) == 52,
@@ -18,6 +22,9 @@ checks = {
     'auth 10+2': len(c['supplyflow_auth_local']['tables']) == 10 and len(c['supplyflow_auth_local']['columns']) == 2,
     'api schema SELECT': c['supplyflow_api_local']['schema'] == {'SELECT'} and not c['supplyflow_api_local']['tables'],
     'schema 77 tables': len(schema_tables) == 77,
+    'C1 adds only contractor_companies (78 with it)': c1_tables == {'contractor_companies'} and not (c1_tables & schema_tables),
+    'accounts/restore/dump_inspect accept C1 (78/260/57)': all(x in (r / 'docker/supply-int03' / f).read_text() for f, x in (('accounts.py', "C1_TABLE, C1_FKS, C1_CHECKS = 'contractor_companies', 4, 2"),
+        ('restore.sh', 'TABLES_EXPECTED=78; FKS_EXPECTED=260; CHECKS_EXPECTED=57'), ('dump_inspect.py', "'contractor_companies' in tables"))),
     'all granted tables exist': all(t in schema_tables for s in c.values() for t, _ in s['tables']),
     'only SELECT/INSERT/UPDATE/DELETE': all(p in {'SELECT', 'INSERT', 'UPDATE', 'DELETE'} for s in c.values() for _, p in s['tables']),
     'no REVOKE/DROP in tool SQL': not any(re.search(r'REVOKE|DROP USER|DROP DATABASE|DROP TABLE|DELETE FROM|UPDATE `|TRUNCATE', n.value)

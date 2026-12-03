@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """SupplyFlow · Catálogos de clientes, proveedores y suministros: provision a least-privilege write account on the local MariaDB socket.
 Creates/verifies ONLY the SQL login supplyflow_catalogwrite_local and its table grants (35; categorías since 23 nov 2026: INSERT/UPDATE/DELETE on categories and SELECT on requisition_items
-to check usage before deleting; Contratista since 24 nov 2026: SELECT/UPDATE on organizations, only the session company's data). It does not modify the schema,
+to check usage before deleting; Contratista since 24 nov 2026: SELECT/UPDATE on organizations, only the session company's data; since 3 dec 2026, when the C1
+migration is applied, SELECT/INSERT/UPDATE on contractor_companies to register contractor companies). It does not modify the schema,
 business records, historical data or any other account (api/auth/reqwrite/recovery keep their 77/52 contract).
 Usage (profile catalogwrite-tools): provision | verify
 """
@@ -20,7 +21,7 @@ GRANT_DB = DB
 SECRETS = Path('/run/supply-secrets')
 SECRET_FILE = 'catalogwrite-db-password.txt'
 LOCK_NAME = 'supplyflow_catalogwrite_provision_v1'
-TABLES_EXPECTED = 77
+TABLES_EXPECTED = (77, 78)  # 78 con la migración C1 (contractor_companies); ver OPTIONAL_GRANTS
 SELECT_TABLES = {
     'clients', 'business_entities', 'party_contacts', 'party_contact_channels', 'idempotency_keys', 'files', 'entity_files',
     'suppliers', 'categories', 'supplier_offerings', 'requisition_items', 'organizations',
@@ -35,6 +36,9 @@ UPDATE_TABLES = {
 }
 # categories: solo se eliminan categorías nunca usadas (CategoryWriteRepository lo verifica; las FK lo impiden de todos modos).
 DELETE_TABLES = {'party_contact_channels', 'categories'}
+# Tablas que llegan con una migración aparte (C1, 3 dic 2026: alta de empresas contratistas): sus permisos solo se conceden y
+# exigen cuando la tabla existe. Deben coincidir con CatalogWriteBase::OPTIONAL_GRANTS.
+OPTIONAL_GRANTS = {'contractor_companies': ('SELECT', 'INSERT', 'UPDATE')}
 EXPECTED = {(table, privilege) for privilege, tables in
             [('SELECT', SELECT_TABLES), ('INSERT', INSERT_TABLES),
              ('UPDATE', UPDATE_TABLES), ('DELETE', DELETE_TABLES)] for table in tables}
@@ -65,7 +69,9 @@ def main():
         version = query(conn, 'SELECT VERSION() AS v')[0]['v']
         require(version.startswith('11.8.9-MariaDB'), 'WRONG_DB_VERSION')
         schema = query(conn, "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=%s AND table_type='BASE TABLE'", (DB,))[0]['n']
-        require(int(schema) == TABLES_EXPECTED, 'WRONG_SCHEMA')
+        require(int(schema) in TABLES_EXPECTED, 'WRONG_SCHEMA')
+        present = {t for t in OPTIONAL_GRANTS if int(query(conn, 'SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=%s AND table_name=%s', (DB, t))[0]['n'])}
+        expected = EXPECTED | {(t, p) for t in present for p in OPTIONAL_GRANTS[t]}
         require(int(query(conn, 'SELECT COUNT(*) AS n FROM supplyflow_dev.users')[0]['n']) >= 1, 'USERS_MISSING')
         locked = query(conn, 'SELECT GET_LOCK(%s,10) AS got', (LOCK_NAME,))[0]['got']
         require(locked == 1, 'PROVISION_LOCKED')
@@ -85,14 +91,14 @@ def main():
             require(all(row['TABLE_SCHEMA'] in (DB,GRANT_DB) and row['IS_GRANTABLE']=='NO' for row in rows), 'OTHER_DB_PRIVILEGES_FORBIDDEN')
             require(not query(conn,'SELECT * FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=%s',(grantee,)), 'COLUMN_PRIVILEGES_FORBIDDEN')
             actual = {(row['TABLE_NAME'],row['PRIVILEGE_TYPE']) for row in rows}
-            require(actual <= EXPECTED, 'UNEXPECTED_TABLE_PRIVILEGES')
+            require(actual <= expected, 'UNEXPECTED_TABLE_PRIVILEGES')
             return actual
         current = privileges()
         if report['action'] == 'provision':
-            for table, priv in sorted(EXPECTED-current):
+            for table, priv in sorted(expected-current):
                 query(conn, f'GRANT {priv} ON `{GRANT_DB}`.`{table}` TO %s@%s', (USER,HOST))
-        require(privileges() == EXPECTED, 'PRIVILEGES_INCOMPLETE')
-        report.update(result='PASS', status='CATALOGWRITE_PROVISIONED', account=USER, grants=len(EXPECTED),
+        require(privileges() == expected, 'PRIVILEGES_INCOMPLETE')
+        report.update(result='PASS', status='CATALOGWRITE_PROVISIONED', account=USER, grants=len(expected), optional_tables=sorted(present),
                       database=DB, source_rows_changed=False, account_status='EXISTING_VERIFIED' if exists else 'CREATED')
     except Blocked as error:
         report.update(error_code=str(error))

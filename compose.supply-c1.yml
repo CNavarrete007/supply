@@ -1,0 +1,41 @@
+# C1 · Contratista (tabla contractor_companies): SOLO la herramienta de migración, en el perfil c1-tools. No cambia los servicios
+# (db, api, frontend, web), sus volúmenes ni las cuentas. Uso, con respaldo previo y autorización (docs/contratista/ALTA_EMPRESAS.md):
+#   docker compose ... -f compose.supply-c1.yml --profile c1-tools run --rm c1-db-tools inspect | apply | verify
+services:
+  c1-db-tools:
+    profiles: ["c1-tools"]
+    build:
+      context: ./docker/supply-dev/db-provision
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/c1/c1.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: UTC
+    volumes:
+      - type: volume
+        source: supplyflow_db_socket
+        target: /run/mysqld
+        read_only: true
+      - type: bind
+        source: ./docker/supply-c1
+        target: /c1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/manual
+        target: /migrations
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets
+        target: /run/supply-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m

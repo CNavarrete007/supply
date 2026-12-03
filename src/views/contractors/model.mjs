@@ -1,7 +1,8 @@
 // Contratista · lógica pura (sin red).
-// La empresa contratista es la organización de la sesión (GET /api/v1/contractors). Sus datos (razón social, RFC, teléfono,
-// correo, domicilio y logotipo) se editan con PUT /api/v1/contractors/{id} (24 nov 2026). Registrar otras empresas, cambiar el
-// estatus o eliminar contratistas y administrar su personal siguen sin endpoint.
+// La empresa contratista ACTIVA es la organización de la sesión (GET /api/v1/contractors). Sus datos (razón social, RFC,
+// teléfono, correo, domicilio y logotipo) se editan con PUT /api/v1/contractors/{id} (24 nov 2026). Desde el 3 dic 2026 se
+// registran otras empresas contratistas con POST /api/v1/contractors (tabla contractor_companies, migración C1) y se editan con
+// el mismo PUT. Cambiar el estatus, activar otra empresa, eliminar contratistas y administrar su personal siguen sin endpoint.
 import { writeConfigErrorText } from '../catalog/writeStatus.mjs';
 
 const clean = v => String(v ?? '').trim();
@@ -24,6 +25,15 @@ export const registeredName = c => (c?.active && clean(c?.legal_name) && fold(c.
 
 /** Text sent to the server search: the session organization is also found by its displayed identity name. */
 export const serverQuery = q => (clean(q) && fold(CONTRACTOR_IDENTITY.name).includes(fold(q)) ? '' : clean(q));
+/**
+ * Búsqueda por el nombre mostrado de la empresa de la sesión («Trámites Aduanales…»): el servidor no conoce ese nombre (se consulta
+ * sin texto), así que aquí se deja solo la empresa de la sesión y las registradas cuyo nombre también coincide (C1).
+ */
+export function applyIdentityQuery(data, q) {
+  if (!clean(q) || serverQuery(q) !== '' || !Array.isArray(data?.items)) return data;
+  const items = data.items.filter(x => x.active || fold(x.legal_name).includes(fold(q)));
+  return { ...data, items, total: items.length };
+}
 export const STATUS_FILTERS = [['all', 'Todos los estatus', 'All statuses'], ['active', 'Activo', 'Active'], ['inactive', 'Inactivo', 'Inactive']];
 
 /** Display model of a contractor row (columns of the design). */
@@ -48,7 +58,8 @@ export function contractorRow(c, en = false) {
 /** Matrix badge: "1 empresa · activa en esta sesión". */
 export const matrixBadge = (data, en = false) => {
   const n = Number(data?.total) || 0;
-  return en ? `${n} company(ies) · active in this session` : `${n} empresa(s) · activa en esta sesión`;
+  return n > 1 ? (en ? `${n} companies · 1 active in this session` : `${n} empresas · 1 activa en esta sesión`)
+    : (en ? `${n} company(ies) · active in this session` : `${n} empresa(s) · activa en esta sesión`);
 };
 
 /** Why the contractor cannot be deleted (the session organization owns every document). */
@@ -96,7 +107,7 @@ export function validateCompany(f, en = false) {
   if (clean(f.address).length > 4000) return ['address', m('El domicilio admite hasta 4,000 caracteres.', 'The address allows up to 4,000 characters.')];
   return null;
 }
-/** Body of PUT /api/v1/contractors/{id}. logo: {data,name} (nuevo) · {remove:true} · null (sin cambio). */
+/** Body of POST /api/v1/contractors and PUT /api/v1/contractors/{id} (mismas reglas: ContractorInput.php). logo: {data,name} (nuevo) · {remove:true} · null (sin cambio). */
 export const companyPayload = (f, logo = null) => ({ legal_name: clean(f.companyName).replace(/\s+/g, ' '), tax_id: clean(f.rfc), phone: clean(f.phone), email: clean(f.email),
   address: String(f.address ?? '').replace(/\t/g, ' ').trim(), ...(logo ? { logo } : {}) });
 
@@ -106,6 +117,12 @@ export function companySavedText(res, en = false) {
   const names = (res?.changed || []).map(k => (FIELD_LABEL[k] || [k, k])[en ? 1 : 0]);
   return names.length ? (en ? `Company data saved to MariaDB (${names.join(', ')}).` : `Datos de la empresa guardados en MariaDB (${names.join(', ')}).`)
     : (en ? 'No changes to save.' : 'No había cambios por guardar.');
+}
+/** Message after registering a new company (POST 201/200). */
+export function companyCreatedText(res, en = false) {
+  const name = clean(res?.legal_name);
+  return en ? `Company «${name}» registered in MariaDB (version ${Number(res?.version) || 1}). It now appears in the Contractors Matrix.`
+    : `Empresa «${name}» registrada en MariaDB (versión ${Number(res?.version) || 1}). Ya aparece en la Matriz de contratistas.`;
 }
 /** Server error → [tone, message, retry with the same operation?]. */
 export function companySaveError(status, code, message, field, en = false) {
@@ -117,5 +134,6 @@ export function companySaveError(status, code, message, field, en = false) {
   if (status === 412) return ['warn', m('Otra persona modificó los datos de la empresa. Vuelve a abrirlos con EDITAR desde la matriz y aplica tus cambios.', 'Someone else changed the company data. Reopen it with EDIT from the matrix.'), false];
   if (status === 422) return ['danger', field && FIELD_LABEL[field] ? m(`Revisa el campo ${FIELD_LABEL[field][0]}: el servidor no lo aceptó.`, `Check the ${FIELD_LABEL[field][1]} field.`) : (message || m('Revisa los datos de la empresa.', 'Check the company data.')), false];
   if (status === 404) return ['danger', m('La empresa ya no existe en MariaDB. Recarga la matriz.', 'The company no longer exists. Reload the matrix.'), false];
+  if (status === 409) return ['warn', message || m('No se guardó: el servidor rechazó la operación.', 'Not saved: the server rejected the operation.'), false];
   return ['danger', m(`No se confirmó el guardado (${message || 'sin respuesta del servidor'}). «Guardar contratista» repite exactamente la misma operación sin duplicarla.`, `The save was not confirmed. Saving again repeats the same operation without duplicating it.`), true];
 }

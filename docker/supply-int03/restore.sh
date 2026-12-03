@@ -39,12 +39,21 @@ log "1/5 Restaurando respaldo en $DB..."
 q "CREATE DATABASE \`$DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_nopad_ai_ci"
 if ! $SQL "$DB" < "$FILE"; then say FAILED import "La importacion fallo. No reintentar: la base quedo parcial; revisar antes de continuar"; exit 1; fi
 TABLES=$(q "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$DB' AND TABLE_TYPE='BASE TABLE'")
+# C1 (3 dic 2026): un respaldo tomado después de aplicar migrations/manual/C1_contractor_companies.sql trae 1 tabla, 4 llaves y
+# 2 CHECK más; la referencia se construye entonces también con C1 y se exige 78/260/57 en lugar de 77/256/55.
+C1=$(q "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$DB' AND TABLE_NAME='contractor_companies'")
+if [ "$C1" = "1" ]; then
+  [ -f /migrations/manual/C1_contractor_companies.sql ] || { say BLOCKED preflight "El respaldo trae contractor_companies y falta migrations/manual/C1_contractor_companies.sql"; exit 1; }
+  TABLES_EXPECTED=78; FKS_EXPECTED=260; CHECKS_EXPECTED=57
+fi
 [ "$TABLES" = "$TABLES_EXPECTED" ] || { say FAILED verify "Se restauraron $TABLES tablas, se esperaban $TABLES_EXPECTED"; exit 1; }
 
 log "2/5 Construyendo referencia temporal vacia desde el DDL versionado..."
 q "CREATE DATABASE \`$REF\` CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_nopad_ai_ci"
 $SQL "$REF" < /docker/supply-db/sql/01_schema.sql || { say FAILED reference "No se pudo crear la referencia desde 01_schema.sql"; exit 1; }
-for m in R3C1_requisition_change_add_check R3C2_commercial_assessment_ledger R3C3_commercial_execution_evidence; do
+MIGRATIONS="R3C1_requisition_change_add_check R3C2_commercial_assessment_ledger R3C3_commercial_execution_evidence"
+[ "$C1" = "1" ] && MIGRATIONS="$MIGRATIONS C1_contractor_companies"
+for m in $MIGRATIONS; do
   $SQL "$REF" < "/migrations/manual/$m.sql" || { say FAILED reference "No se pudo aplicar $m a la referencia vacia"; exit 1; }
 done
 

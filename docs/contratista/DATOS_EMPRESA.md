@@ -24,7 +24,7 @@ Ahí se guardan en MariaDB (tabla `organizations`):
 
 ## Qué NO hace (sigue bloqueado)
 
-- **Registrar otras empresas** contratistas: «Guardar contratista» sin haber abierto EDITAR lo explica y no envía nada.
+- ~~Registrar otras empresas~~ **Habilitado el 3 dic 2026** (tabla `contractor_companies`, migración C1): ver `ALTA_EMPRESAS.md`.
 - **Cambiar el estatus** de la empresa activa (el selector queda deshabilitado), **eliminarla** o **activar otra**.
 - **Personal / contactos** (`people`): depende de la escritura de Usuarios y roles.
 - **Formatos impresos**: la OC, las cotizaciones, el formato de entrega y los reportes siguen usando la identidad

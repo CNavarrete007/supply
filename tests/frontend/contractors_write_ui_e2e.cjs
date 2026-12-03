@@ -45,7 +45,7 @@ function png(w, h, rgb) {
     oid = org.id; had = !!org.has_logo;
     orig = { legal_name: org.legal_name, tax_id: org.tax_identifier || '', phone: org.phone || '', email: org.email || '', address: org.postal_address || '' };
     const ws = await api('/api/v1/catalogs/write-status');
-    check('guardado de catálogos habilitado (35 permisos)', ws.code === 'OK' && ws.expected_grants === 35, JSON.stringify(ws));
+    check('guardado de catálogos habilitado (35 permisos; 38 con la migración C1)', ws.code === 'OK' && [35, 38].includes(ws.expected_grants), JSON.stringify(ws));
 
     await page.locator('nav button').filter({ hasText: /^[^A-Za-z]*Contratista$/ }).click();
     await page.getByRole('button', { name: /Matriz de contratistas/ }).first().click();
@@ -93,8 +93,10 @@ function png(w, h, rgb) {
     const c1 = await current();
     check('MariaDB: datos guardados tal cual (domicilio con salto de línea)', c1.legal_name === NEW.name && c1.tax_identifier === NEW.rfc && c1.phone === NEW.phone && c1.email === NEW.email && c1.postal_address === NEW.address && c1.version === b1.version, JSON.stringify(c1).slice(0, 300));
     if (!had) {
-      await page.getByTestId('contractor-row-logo-stored').waitFor({ timeout: 10000 });
-      check('matriz: muestra el logotipo guardado', c1.logo_stored === true && await page.getByTestId('contractor-row-logo-stored').isVisible());
+      // Fila de la empresa de la sesión (la primera): desde C1 otras empresas registradas también pueden tener logotipo.
+      const own = page.getByTestId('contractor-row').first().getByTestId('contractor-row-logo-stored');
+      await own.waitFor({ timeout: 10000 });
+      check('matriz: muestra el logotipo guardado', c1.logo_stored === true && await own.isVisible());
     }
     await shot(page, 'contractor_company_saved');
 
@@ -146,7 +148,7 @@ function png(w, h, rgb) {
         && (fin.email || '') === orig.email && (fin.postal_address || '') === orig.address && fin.has_logo === had, `${r.status()}`);
     }
   } catch (e) { check('restauración de los datos originales', false, String(e).slice(0, 300)); }
-  check('sin POST/DELETE de empresas', puts.every(x => x.startsWith('PUT ')), puts.join(', '));
+  check('esta prueba solo edita la empresa de la sesión (sin POST/DELETE; el alta se prueba en contractor_companies_ui_e2e.cjs)', puts.every(x => x.startsWith('PUT ')), puts.join(', '));
   check('sin errores JS', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 400));
   await browser.close();
   const w = Math.max(...results.map(r => r[0].length));

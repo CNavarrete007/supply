@@ -249,7 +249,12 @@ final class CatalogReadRepository
     /** Logotipo de la organización de la sesión (Contratista): archivo apuntado por organizations.logo_file_id. */
     public function organizationLogo(int $organizationId, string $publicId): ?array
     {
-        return $this->queryOne('SELECT f.storage_backend,f.storage_key,f.detected_mime AS mime,LOWER(HEX(f.sha256)) AS sha256 FROM organizations o JOIN files f ON f.id=o.logo_file_id AND f.organization_id=o.id WHERE o.id=? AND o.public_id=?', [$organizationId, $publicId]);
+        $own = $this->queryOne('SELECT f.storage_backend,f.storage_key,f.detected_mime AS mime,LOWER(HEX(f.sha256)) AS sha256 FROM organizations o JOIN files f ON f.id=o.logo_file_id AND f.organization_id=o.id WHERE o.id=? AND o.public_id=?', [$organizationId, $publicId]);
+        if ($own !== null || ! (new ContractorReadRepository($this->db))->companiesEnabled()) {
+            return $own;
+        }
+        // Empresa contratista registrada dentro de la organización (C1, tabla contractor_companies).
+        return $this->queryOne('SELECT f.storage_backend,f.storage_key,f.detected_mime AS mime,LOWER(HEX(f.sha256)) AS sha256 FROM contractor_companies c JOIN files f ON f.id=c.logo_file_id AND f.organization_id=c.organization_id WHERE c.organization_id=? AND c.public_id=?', [$organizationId, $publicId]);
     }
 
     public function entityLogo(int $organizationId, string $entityKind, string $role, string $publicId): ?array

@@ -31,6 +31,11 @@ abstract class CatalogWriteBase
             'party_contacts', 'supplier_offerings', 'suppliers'],
         'DELETE' => ['categories', 'party_contact_channels'],
     ];
+    /**
+     * Permisos de tablas que llegan con una migración aparte y solo se exigen cuando la tabla existe (C1, 3 dic 2026:
+     * contractor_companies, alta de empresas contratistas). Deben coincidir con OPTIONAL_* de provision.py.
+     */
+    public const OPTIONAL_GRANTS = ['contractor_companies' => ['SELECT', 'INSERT', 'UPDATE']];
     /** Errores de MariaDB que indican que la cuenta no existe, su contraseña no coincide o no tiene acceso al esquema. */
     private const ACCOUNT_REJECTED_ERRNO = [1044, 1045, 1698];
     protected const LOGO_ROLE = '';
@@ -69,9 +74,11 @@ abstract class CatalogWriteBase
     /**
      * Diagnóstico de solo lectura: permisos del contrato que la cuenta en uso NO tiene (["INSERT clients", ...]).
      * Consulta information_schema.TABLE_PRIVILEGES, donde cada cuenta ve sus propios permisos; no modifica nada.
+     * $present: tablas opcionales que existen en la base (las demás de OPTIONAL_GRANTS no se exigen).
+     * @param list<string> $present
      * @return list<string>
      */
-    public function missingGrants(): array
+    public function missingGrants(array $present = []): array
     {
         $user = (string) ($this->one('SELECT CURRENT_USER() AS u')['u'] ?? '');
         $at = strrpos($user, '@');
@@ -88,7 +95,27 @@ abstract class CatalogWriteBase
                 }
             }
         }
+        foreach (self::OPTIONAL_GRANTS as $table => $privileges) {
+            if (! in_array($table, $present, true)) {
+                continue;
+            }
+            foreach ($privileges as $privilege) {
+                if (! isset($have[$privilege . ' ' . $table])) {
+                    $missing[] = $privilege . ' ' . $table;
+                }
+            }
+        }
         return $missing;
+    }
+
+    /** Número de permisos exigidos con las tablas opcionales presentes. */
+    public static function expectedGrants(array $present = []): int
+    {
+        $n = array_sum(array_map('count', self::GRANTS));
+        foreach (self::OPTIONAL_GRANTS as $table => $privileges) {
+            $n += in_array($table, $present, true) ? count($privileges) : 0;
+        }
+        return $n;
     }
 
     public function __destruct()

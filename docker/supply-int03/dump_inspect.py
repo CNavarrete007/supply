@@ -25,17 +25,20 @@ R3_TABLES = ('requisition_change_commercial_assessments', 'requisition_change_co
 NAME = r'`?([A-Za-z0-9_$]+)`?'
 DDL_FILES = [Path('/docker/supply-db/sql/01_schema.sql'), Path('/migrations/manual/R3C1_requisition_change_add_check.sql'),
              Path('/migrations/manual/R3C2_commercial_assessment_ledger.sql'), Path('/migrations/manual/R3C3_commercial_execution_evidence.sql')]
+# C1 (3 dic 2026): migración opcional posterior (contractor_companies); si el respaldo trae esa tabla se suma a lo esperado.
+C1_DDL = Path('/migrations/manual/C1_contractor_companies.sql')
 PMA_FOOTER = '/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;'
 
 
-def expected_from_repository() -> dict:
-    """Counts from the versioned DDL; falls back to the 77/256/55 contract if the files are not mounted."""
-    if all(p.is_file() for p in DDL_FILES):
-        ddl = '\n'.join(re.sub(r'--[^\n]*', '', p.read_text(encoding='utf8')) for p in DDL_FILES)
+def expected_from_repository(c1: bool = False) -> dict:
+    """Counts from the versioned DDL (+ C1 when the dump has contractor_companies); falls back to the 77/256/55 (78/260/57) contract."""
+    files = DDL_FILES + ([C1_DDL] if c1 else [])
+    if all(p.is_file() for p in files):
+        ddl = '\n'.join(re.sub(r'--[^\n]*', '', p.read_text(encoding='utf8')) for p in files)
         return {'source': 'repository_ddl', 'tables': len(set(re.findall(r'CREATE TABLE\s+`?(\w+)', ddl))),
                 'foreign_keys': len(re.findall(r'\bFOREIGN KEY\b', ddl)),
                 'named_checks': len(set(re.findall(r'CONSTRAINT\s+`?(\w+)`?\s+CHECK', ddl)))}
-    return {'source': 'contract_constants', 'tables': 77, 'foreign_keys': 256, 'named_checks': 55}
+    return {'source': 'contract_constants', 'tables': 77 + c1, 'foreign_keys': 256 + 4 * c1, 'named_checks': 55 + 2 * c1}
 
 
 def inspect(path: Path) -> dict:
@@ -115,6 +118,10 @@ def inspect(path: Path) -> dict:
                    'tables': len(set(tables)), 'distinct_tables': len(set(tables)), 'databases': sorted(databases),
                    'use': sorted(uses), 'r3_tables': {t: t in tables for t in R3_TABLES}, 'named_checks': len(checks),
                    'r3c1_hf2_check': hf2, 'counts': counts, 'completed_marker': complete})
+    if 'contractor_companies' in tables:
+        expected = expected_from_repository(True)
+        report['expected'] = expected
+        report['c1_contractor_companies'] = True
     reasons, notes = report['reasons'], report['notes']
     if fmt == 'desconocido':
         reasons.append('UNKNOWN_DUMP_FORMAT_USE_MARIADB_DUMP_OR_PHPMYADMIN')

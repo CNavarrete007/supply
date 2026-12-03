@@ -70,6 +70,12 @@ La variable `SUPPLYFLOW_LOCAL_PRIVATE_DIR` apunta a un directorio externo al pro
 
 Para restaurar un respaldo posterior a INT03 en una PC sin volumen de base usar `SupplyFlow-Restore-INT03.ps1` (`-Phase Inspect`, `Restore -Confirmar`, `Start`) y las herramientas `docker/supply-int03/` (perfil Compose `int03-tools`). `accounts.py` es el contrato vigente 77/52; **no** usar `auth_tool.py` ni `docker/supply-recovery/provision.py` sobre 77 tablas. El respaldo va en `SUPPLYFLOW_LOCAL_PRIVATE_DIR\backups\`, nunca en el proyecto (`.gitignore` ignora `/*.sql`). Los respaldos de phpMyAdmin 5.2.3 **omiten las 55 CHECK**: `restore.sh` las repone desde el DDL versionado y valida los datos; nunca restaurar uno de esos respaldos a mano sin ese paso. Guía: `docs/int03/INT03_ARRANQUE_Y_D1.md`.
 
+**Migración opcional C1 (3 dic 2026, `contractor_companies`, alta de empresas contratistas):** se aplica UNA sola vez con
+`docker/supply-c1/c1.py` (overlay `compose.supply-c1.yml`, perfil `c1-tools`: `inspect | apply | verify`; `apply` exige 77 tablas y
+responde `ALREADY_APPLIED` si ya está). Con ella la base tiene **78 tablas / 260 llaves / 57 CHECK**; `accounts.py`, `restore.sh`,
+`dump_inspect.py` y los aprovisionadores aceptan 77 o 78. Nunca crear filas en `organizations` para registrar empresas: es la raíz
+de los datos de cada organización. Guía: `docs/contratista/ALTA_EMPRESAS.md`.
+
 ### Precondiciones en Windows
 
 - Docker Desktop con motor **Linux**, WSL2 configurado y Compose moderno compatible con `!override` (el proyecto exige al menos Compose 2.24.4). No se requiere Node o PHP de Windows: las aplicaciones se ejecutan en contenedores.

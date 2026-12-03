@@ -140,7 +140,7 @@ function Test-Inspect {
   if ($d.result -ne 'PASS') { Fail ('Respaldo no apto: ' + (($d.reasons) -join ', ')); return $false }
   if ($d.notes) { $d.notes | ForEach-Object { Say 'NOTA' $_ } }
   if ($d.format -eq 'phpmyadmin') { Say 'NOTA' 'phpMyAdmin omite las 55 reglas CHECK. Restore las repone desde el DDL versionado y MariaDB valida que tus datos las cumplan; si alguna fila no cumple, se detiene sin modificar datos.' }
-  Say 'OK' 'Respaldo apto: 77 tablas, 256 llaves foraneas, R3C2/R3C3, UTF-8, completo, sin cuentas SQL'
+  Say 'OK' 'Respaldo apto: 77 tablas y 256 llaves foraneas (78 y 260 si trae la migracion C1), R3C2/R3C3, UTF-8, completo, sin cuentas SQL'
   if ($script:Problems.Count) { return $false }
   return [bool]$true
 }
@@ -208,7 +208,7 @@ switch ($Phase) {
     Wait-DbHealthy
     $a = Invoke-Json @('--profile', 'int03-tools', 'run', '-T', '--rm', 'int03-accounts-tools', 'verify')
     if (-not $a.Json -or $a.Json.result -ne 'PASS') { Say 'INFO' $a.Text; Stop-Blocked 'La base/cuentas no cumplen 77/52. No se levanta la aplicacion.' }
-    Say 'OK' 'Base 77 tablas y cuentas 52/27/10+2 verificadas'
+    Say 'OK' 'Base 77 tablas (78 con la migracion C1) y cuentas 52/27/10+2 verificadas'
     Say 'INFO' 'Levantando api, frontend y web (la primera vez npm ci puede tardar varios minutos)...'
     & docker @Compose --profile dev up -d --build api frontend web | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Blocked 'docker compose up fallo. Revisa: docker compose ps -a y logs del servicio.' }

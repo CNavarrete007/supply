@@ -1,5 +1,6 @@
-// Contratista · cliente HTTP: consulta (GET) y edición de los datos de la empresa de la sesión (PUT con CSRF, If-Match e
-// Idempotency-Key; la misma clave se reutiliza al reintentar la misma operación para que el servidor no la duplique).
+// Contratista · cliente HTTP: consulta (GET), alta de empresas contratistas (POST, desde el 3 dic 2026) y edición de los datos de
+// una empresa (PUT con If-Match). Todas las escrituras llevan X-SF-CSRF e Idempotency-Key; la misma clave se reutiliza al reintentar
+// la misma operación para que el servidor no la duplique.
 async function getJson(path, signal) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
   const body = await response.json().catch(() => ({}));
@@ -17,6 +18,15 @@ export async function saveCompany({ id, version, payload, key }) {
   const t = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
   const r = await fetch(`/api/v1/contractors/${encodeURIComponent(id)}`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': t.csrf_token || '', 'Idempotency-Key': key, 'If-Match': `"${version}"` },
+    body: JSON.stringify(payload) });
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data };
+}
+/** POST /api/v1/contractors · registra una empresa contratista nueva (201 con {id, version: 1}); misma forma de respuesta que saveCompany. */
+export async function createCompany({ payload, key }) {
+  const t = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+  const r = await fetch('/api/v1/contractors', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': t.csrf_token || '', 'Idempotency-Key': key },
     body: JSON.stringify(payload) });
   const data = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data };

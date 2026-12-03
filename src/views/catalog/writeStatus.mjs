@@ -12,7 +12,7 @@ export const WRITE_TABLES = {
   suppliers: ['suppliers', 'business_entities', 'party_contacts', 'party_contact_channels', 'files', 'entity_files', 'categories', 'audit_events', 'idempotency_keys'],
   supplies: ['supplier_offerings', 'suppliers', 'business_entities', 'categories', 'audit_events', 'idempotency_keys'],
   categories: ['categories', 'requisition_items', 'suppliers', 'supplier_offerings', 'audit_events', 'idempotency_keys'],
-  company: ['organizations', 'files', 'audit_events', 'idempotency_keys'],
+  company: ['organizations', 'contractor_companies', 'files', 'audit_events', 'idempotency_keys'], // contractor_companies: alta de empresas (C1)
 };
 
 /** entity: { es: 'clientes', en: 'clients', tables?, guide? }. Returns null when saving is enabled for that screen (or the status is unknown). */
