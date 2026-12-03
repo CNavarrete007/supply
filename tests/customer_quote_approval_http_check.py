@@ -49,7 +49,7 @@ try:
     ids = {buy.me['public_id'], rev.me['public_id'], apr.me['public_id']}
     if len(ids) != 3: raise SystemExit('BLOCKED: Comprador, Revisó y Autorizó deben ser tres usuarios distintos')
     st = buy.get(f'{B}/write-status')
-    check('write-status: OK y 118 permisos', st.get('code') == 'OK' and st.get('expected_grants') == 118, json.dumps(st)[:200])
+    check('write-status: OK y 125 permisos', st.get('code') == 'OK' and st.get('expected_grants') == 125, json.dumps(st)[:200])
 
     def draft():
         """Requisición sintética con su validación, RFQ enviada y cotización de proveedor; borrador al cliente con Comprador=buy."""
@@ -94,7 +94,7 @@ try:
     check('sin If-Match: 428', buy.call('POST', f'{P}/validate-buyer', {})[0] == 428)
     check('con datos en el cuerpo: 422', buy.call('POST', f'{P}/validate-buyer', {'x': 1}, ifm=ver)[0] == 422)
     check('cotización inexistente: 404', buy.call('POST', f'{C}/{ZERO}/validate-buyer', {}, ifm=1)[0] == 404)
-    check('paso inexistente: sin ruta (≠ 2xx)', not 200 <= buy.call('POST', f'{P}/send', {}, ifm=ver)[0] < 300 and not 200 <= buy.call('POST', f'{P}/decision', {}, ifm=ver)[0] < 300)
+    check('borrador: envío y decisión del cliente no proceden (≠ 2xx; ver customer_quote_client_http_check.py)', not 200 <= buy.call('POST', f'{P}/send', {}, ifm=ver)[0] < 300 and not 200 <= buy.call('POST', f'{P}/decision', {}, ifm=ver)[0] < 300)
 
     # ---- Orden de los pasos y firmante asignado ----
     r = rev.call('POST', f'{P}/review', {}, ifm=ver)

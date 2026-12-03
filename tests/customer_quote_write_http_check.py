@@ -88,7 +88,7 @@ def expected(lines_in, fx, p):
 adm = S(USER)
 try:
     st = adm.get(f'{B}/write-status')
-    check('write-status: OK, 118 permisos, sin faltantes, sin secretos', st.get('code') == 'OK' and st.get('expected_grants') == 118 and st.get('missing_grants') == []
+    check('write-status: OK, 125 permisos, sin faltantes, sin secretos', st.get('code') == 'OK' and st.get('expected_grants') == 125 and st.get('missing_grants') == []
           and not re.search(r'(?i)password|secret|/run/|[0-9a-f]{64}', json.dumps(st)), json.dumps(st)[:300])
     req, lines, quotes, buyer = fixtures(adm)
     qa, qb = quotes
@@ -205,7 +205,7 @@ try:
             s, r = adm.call('PUT', f"{C}/{oc['id']}", E, ifm=oc.get('row_version') or 1)
             check('cotización importada o ya no borrador: 409 al editar', s == 409 and r['error']['code'] in ('IMPORTED_READ_ONLY', 'NOT_A_DRAFT'), f'{s} {r}')
             check('sin datos internos de borrador para una no editable (404)', adm.call('GET', f"{C}/{oc['id']}/draft", key=None)[0] == 404)
-    check('sin rutas para emitir, enviar ni decidir (≠ 2xx; autorizar es el paso interno de la tarjeta 9)', all(not 200 <= adm.call(m, p, {})[0] < 300 for m, p in [('POST', f'{P}/send'), ('POST', f'{P}/issue'), ('POST', f'{P}/approve'),
+    check('borrador: emitir/enviar/decidir no proceden y no hay rutas para aprobar ni eliminar (≠ 2xx; ver customer_quote_client_http_check.py)', all(not 200 <= adm.call(m, p, {})[0] < 300 for m, p in [('POST', f'{P}/send'), ('POST', f'{P}/issue'), ('POST', f'{P}/approve'),
           ('POST', f'{P}/decision'), ('DELETE', P)]))
     log = adm.get('/api/v1/audit-events?module=quotes&page_size=50')['items']
     acts = {x['action'] for x in log if a['folio'] in json.dumps(x, ensure_ascii=False)}

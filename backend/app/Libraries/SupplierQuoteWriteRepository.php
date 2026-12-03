@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Libraries;
 
-use RuntimeException;
 use Throwable;
 
 /**
@@ -19,7 +18,7 @@ use Throwable;
  */
 final class SupplierQuoteWriteRepository extends QuoteWriteBase
 {
-    public const STORAGE = 'supplyflow_quote_private_v1';
+    public const STORAGE = self::QUOTE_STORAGE;
     public const STATUS = 'recibida';
     public const STATUS_LABEL = 'Recibida';
     public const CALCULATION = 'sf-quote-v1';
@@ -62,34 +61,7 @@ final class SupplierQuoteWriteRepository extends QuoteWriteBase
     /** Stores the PDF privately (content-addressed) or reuses the same file already registered, and links it to the quote. */
     private function document(int $org, int $actor, int $entity, int $version, array $doc): array
     {
-        $file = $this->one('SELECT id,public_id,scan_status,storage_backend FROM files WHERE organization_id=? AND sha256=? AND size_bytes=?', [$org, hex2bin($doc['sha256']), $doc['size']]);
-        if ($file && $file['scan_status'] === 'quarantined') {
-            throw new QuoteConflict('DOCUMENT_QUARANTINED', 'Ese PDF está en cuarentena y no puede adjuntarse.', 422, 'document');
-        }
-        if ($file && ! in_array($file['storage_backend'], [self::STORAGE, 'supplyflow_rf1_private', 'supplyflow_local_private_v1'], true)) {
-            throw new QuoteConflict('FILE_STORAGE_UNKNOWN', 'Ese PDF ya está registrado en un almacenamiento que requiere conciliación.', 422, 'document');
-        }
-        if (! $file || $file['storage_backend'] === self::STORAGE) {
-            $key = $org . '/' . $doc['sha256'];
-            $path = $this->root . '/' . $key;
-            if (! is_file($path) || filesize($path) !== $doc['size'] || ! hash_equals($doc['sha256'], (string) hash_file('sha256', $path))) {
-                $dir = dirname($path);
-                if (! is_dir($dir) && ! mkdir($dir, 0750, true) && ! is_dir($dir)) {
-                    throw new RuntimeException('QUOTE_STORAGE_UNAVAILABLE');
-                }
-                $tmp = $dir . '/.' . bin2hex(random_bytes(8)) . '.tmp';
-                if (file_put_contents($tmp, $doc['bytes'], LOCK_EX) !== $doc['size'] || ! chmod($tmp, 0640) || ! rename($tmp, $path)) {
-                    @unlink($tmp);
-                    throw new RuntimeException('QUOTE_STORAGE_UNAVAILABLE');
-                }
-            }
-            if (! $file) {
-                $public = self::uuid();
-                $id = $this->insert('files', ['organization_id' => $org, 'public_id' => $public, 'storage_backend' => self::STORAGE, 'storage_key' => $key, 'detected_mime' => 'application/pdf',
-                    'size_bytes' => $doc['size'], 'sha256' => hex2bin($doc['sha256']), 'scan_status' => 'pending', 'retention_class' => 'supplier_quote', 'created_by' => $actor, 'created_at' => gmdate('Y-m-d H:i:s')]);
-                $file = ['id' => $id, 'public_id' => $public];
-            }
-        }
+        $file = $this->privateFile($org, $actor, $doc, 'application/pdf', 'supplier_quote', 'document');
         $this->exec("UPDATE entity_files SET file_role='documentFile.history' WHERE organization_id=? AND entity_id=? AND file_role='documentFile'", [$org, $entity]);
         $this->insert('entity_files', ['organization_id' => $org, 'entity_id' => $entity, 'file_id' => $file['id'], 'association_key' => 'sf-quote-document-v' . $version, 'file_role' => 'documentFile',
             'original_filename' => $doc['name'], 'declared_mime' => 'application/pdf', 'declared_size_bytes' => $doc['size'], 'created_at' => gmdate('Y-m-d H:i:s')]);

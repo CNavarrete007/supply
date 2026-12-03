@@ -6,6 +6,8 @@ namespace App\Controllers;
 
 use App\Libraries\ClientInput;
 use App\Libraries\CustomerQuoteApprovalRepository;
+use App\Libraries\CustomerQuoteClientInput;
+use App\Libraries\CustomerQuoteClientRepository;
 use App\Libraries\CustomerQuoteInput;
 use App\Libraries\CustomerQuoteWriteRepository;
 use App\Libraries\QuoteConflict;
@@ -30,7 +32,10 @@ use Throwable;
  * - PUT  /api/v1/quotes/supplier-quotes/{id}         edición (If-Match = versión) de las registradas en SupplyFlow sin adjudicar.
  * - POST /api/v1/quotes/customer-quotes              tarjeta 6: cotización al cliente como BORRADOR INTERNO (Rev. 0, folio COT).
  * - PUT  /api/v1/quotes/customer-quotes/{id}         edición del borrador (If-Match); no emite, no autoriza ni envía.
- * Sesión, CSRF, JSON, Idempotency-Key y errores comunes. No adjudica, no emite ni autoriza cotizaciones al cliente ni crea OC.
+ * - POST /api/v1/quotes/customer-quotes/{id}/validate-buyer|review|authorize|return   control interno (30 nov 2026).
+ * - POST /api/v1/quotes/customer-quotes/{id}/issue|send|decision   entrega al cliente (Fase 1, 3 dic 2026): PDF oficial (tarjeta 7),
+ *                                                    registro del envío y de la decisión del cliente (tarjeta 9).
+ * Sesión, CSRF, JSON, Idempotency-Key y errores comunes. No adjudica ni crea OC; SupplyFlow no envía correos.
  */
 final class SupplierQuoteWriteController extends BaseController
 {
@@ -281,6 +286,39 @@ final class SupplierQuoteWriteController extends BaseController
         }
         try {
             return $this->reply(200, (new CustomerQuoteApprovalRepository())->transition((int) $this->actor['organization_id'], $this->actor, strtolower($id), (int) $m[1], $action, $reason, $key));
+        } catch (Throwable $e) {
+            return $this->handle($e, 'INVALID_CUSTOMER_QUOTE');
+        }
+    }
+
+    /**
+     * POST …/customer-quotes/{id}/issue | send | decision (Fase 1, 3 dic 2026). If-Match = versión de la cotización.
+     * issue {document}; send {sent_date, sent_time, channel, recipient, recipient_contact, note};
+     * decision {decision, date, time, channel, actor, note, evidence}. Solo cotizaciones de SupplyFlow, revisión vigente.
+     */
+    public function customerQuoteClient(string $id, string $action): ResponseInterface
+    {
+        $b = $this->boundary();
+        if ($b instanceof ResponseInterface) {
+            return $b;
+        }
+        [$json, $key] = $b;
+        if (! in_array($action, CustomerQuoteClientRepository::ACTIONS, true) || ! CustomerQuoteInput::uuid(strtolower($id))) {
+            return $this->fail(404, 'NOT_FOUND', 'Cotización al cliente no encontrada.');
+        }
+        if (preg_match('/^"([1-9][0-9]{0,8})"$/D', $this->request->getHeaderLine('If-Match'), $m) !== 1) {
+            return $this->fail(428, 'IF_MATCH_REQUIRED', 'Se necesita la versión vigente de la cotización.');
+        }
+        try {
+            $p = match ($action) {
+                'issue' => CustomerQuoteClientInput::issue($json),
+                'send' => CustomerQuoteClientInput::send($json),
+                'decision' => CustomerQuoteClientInput::decision($json),
+            };
+            $org = (int) $this->actor['organization_id'];
+            $clockRepo = new RequisitionHistoryReadRepository();
+            $clock = ['today' => $clockRepo->businessToday($org), 'tz' => $clockRepo->businessTimezone($org)];
+            return $this->reply(200, (new CustomerQuoteClientRepository())->run($org, $this->actor, strtolower($id), (int) $m[1], $action, $p, $key, $clock));
         } catch (Throwable $e) {
             return $this->handle($e, 'INVALID_CUSTOMER_QUOTE');
         }

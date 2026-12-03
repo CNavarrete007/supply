@@ -364,6 +364,14 @@ final class QuoteReadRepository
             return null;
         }
         $f = $r[0];
+        $path = $this->privatePath($f);
+        $ok = $f['scan_status'] !== 'quarantined' && $path !== '' && is_file($path) && ! is_link($path) && filesize($path) === (int) $f['size_bytes'] && hash_equals((string) $f['sha256'], (string) hash_file('sha256', $path));
+        return ['available' => $ok, 'path' => $ok ? $path : null, 'name' => $f['name'], 'size' => (int) $f['size_bytes']];
+    }
+
+    /** Path of a private quote file on this machine ('' when its storage is unknown). Needs storage_backend and storage_key. */
+    private function privatePath(array $f): string
+    {
         $path = '';
         if ($f['storage_backend'] === 'supplyflow_quote_private_v1' && preg_match('~^[1-9][0-9]*/[a-f0-9]{64}$~D', (string) $f['storage_key'])) {
             $path = WRITEPATH . 'supplyflow_quotes/files/' . $f['storage_key'];
@@ -372,8 +380,32 @@ final class QuoteReadRepository
         } elseif ($f['storage_backend'] === 'supplyflow_local_private_v1' && preg_match('~^imports/' . RequisitionRecoveryRepository::SOURCE_HASH . '/files/([a-f0-9]{64}\.(?:pdf|png|jpg|bin))$~D', (string) $f['storage_key'], $m)) {
             $path = '/run/supply-import-files/' . $m[1];
         }
+        return $path;
+    }
+
+    /**
+     * Private file of a client-quote version (Fase 1): the official PDF ('issued') or the evidence of the client's decision
+     * ('evidence'). null when the quote does not exist or has no such file.
+     */
+    public function customerQuoteFile(int $org, string $id, string $kind): ?array
+    {
+        $sql = $kind === 'issued'
+            ? "SELECT f.scan_status,f.storage_backend,f.storage_key,f.size_bytes,f.detected_mime AS mime,LOWER(HEX(f.sha256)) AS sha256,ef.original_filename AS name
+               FROM customer_quote_versions v JOIN business_entities e ON e.id=v.id AND e.organization_id=v.organization_id
+               JOIN entity_files ef ON ef.entity_id=v.id AND ef.organization_id=v.organization_id AND ef.file_role='issuedDocument'
+               JOIN files f ON f.id=ef.file_id AND f.organization_id=ef.organization_id WHERE v.organization_id=? AND e.public_id=? ORDER BY ef.id DESC LIMIT 1"
+            : "SELECT f.scan_status,f.storage_backend,f.storage_key,f.size_bytes,f.detected_mime AS mime,LOWER(HEX(f.sha256)) AS sha256,JSON_VALUE(d.external_actor_snapshot,'$.evidence_name') AS name
+               FROM customer_quote_versions v JOIN business_entities e ON e.id=v.id AND e.organization_id=v.organization_id
+               JOIN customer_quote_decisions d ON d.customer_quote_version_id=v.id AND d.organization_id=v.organization_id
+               JOIN files f ON f.id=d.evidence_file_id AND f.organization_id=d.organization_id WHERE v.organization_id=? AND e.public_id=? ORDER BY d.id DESC LIMIT 1";
+        $r = $this->rows($sql, [$org, $id]);
+        if (! $r) {
+            return null;
+        }
+        $f = $r[0];
+        $path = $this->privatePath($f);
         $ok = $f['scan_status'] !== 'quarantined' && $path !== '' && is_file($path) && ! is_link($path) && filesize($path) === (int) $f['size_bytes'] && hash_equals((string) $f['sha256'], (string) hash_file('sha256', $path));
-        return ['available' => $ok, 'path' => $ok ? $path : null, 'name' => $f['name'], 'size' => (int) $f['size_bytes']];
+        return ['available' => $ok, 'path' => $ok ? $path : null, 'name' => (string) ($f['name'] ?: ($kind === 'issued' ? 'cotizacion.pdf' : 'evidencia')), 'mime' => (string) $f['mime'], 'size' => (int) $f['size_bytes']];
     }
 
     /** Without requisition: requisitions with supplier quotes. With requisition: items × offers (comparativo). */
@@ -470,7 +502,7 @@ final class QuoteReadRepository
             JSON_VALUE(v.people_snapshots,'$.reviewerAssignedId') AS reviewer_assigned_id,JSON_VALUE(v.people_snapshots,'$.reviewerAssigned') AS reviewer_assigned,
             JSON_VALUE(v.people_snapshots,'$.approverAssignedId') AS approver_assigned_id,JSON_VALUE(v.people_snapshots,'$.approverAssigned') AS approver_assigned,
             v.folio,cq.series_reference AS series,v.version_number,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision,r.client_reference,v.quote_date,v.valid_until,v.currency_code AS currency,v.subtotal_amount,v.tax_amount,v.total_amount,
-            v.document_status,v.internal_approval_status,v.client_decision_status,v.legacy_status,v.legacy_client_decision,v.service_fee_enabled,
+            v.document_status,v.internal_approval_status,v.client_decision_status,v.legacy_status,v.legacy_client_decision,v.service_fee_enabled,v.issued_at,
             r.folio AS requisition,ce.public_id AS client_id,c.legal_name AS client_name,{$person('v.prepared_by')} AS prepared_by,{$person('v.approved_by')} AS approved_by,
             {$person('v.reviewed_by')} AS reviewed_by,(SELECT p.position_title FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=v.prepared_by AND u.organization_id=v.organization_id) AS prepared_by_position,
             r.internal_reference,re.public_id AS requisition_id,({$key}) AS status_key,JSON_VALUE(v.approval_evaluation_snapshot,'$.level') AS approval_level,IF({$latest},1,0) AS is_current,
@@ -536,7 +568,9 @@ final class QuoteReadRepository
             (SELECT p.position_title FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=v.reviewed_by AND u.organization_id=v.organization_id) AS reviewed_by_position,
             (SELECT p.position_title FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=v.approved_by AND u.organization_id=v.organization_id) AS approved_by_position,
             JSON_VALUE(v.people_snapshots,\'$.reviewerAssigned\') AS reviewer_assigned,JSON_VALUE(v.people_snapshots,\'$.reviewerAssignedPosition\') AS reviewer_assigned_position,
-            JSON_VALUE(v.people_snapshots,\'$.approverAssigned\') AS approver_assigned,JSON_VALUE(v.people_snapshots,\'$.approverAssignedPosition\') AS approver_assigned_position
+            JSON_VALUE(v.people_snapshots,\'$.approverAssigned\') AS approver_assigned,JSON_VALUE(v.people_snapshots,\'$.approverAssignedPosition\') AS approver_assigned_position,
+            e.row_version AS version,(e.imported_at IS NULL AND e.legacy_id IS NULL AND v.calculation_version=\'sf-cq-v1\') AS supplyflow,v.issued_at,
+            NOT EXISTS (SELECT 1 FROM customer_quote_versions nx WHERE nx.organization_id=v.organization_id AND nx.customer_quote_id=v.customer_quote_id AND nx.version_number>v.version_number) AS is_current
             FROM customer_quote_versions v JOIN business_entities e ON e.id=v.id AND e.organization_id=v.organization_id' . sprintf(self::REQ, 'v') . ' WHERE v.organization_id=? AND e.public_id=? LIMIT 1', [$org, $id]);
         if (! $h) {
             return null;
@@ -546,9 +580,29 @@ final class QuoteReadRepository
         unset($v['db_id'], $v['cq_id']);
         $v['service_fee_enabled'] = (bool) $v['service_fee_enabled'];
         $v['revision'] = (int) $v['revision'];
+        $v['version'] = (int) $v['version']; $v['supplyflow'] = (bool) $v['supplyflow']; $v['is_current'] = (bool) $v['is_current'];
         $items = $this->rows('SELECT line_number,description,brand_model,unit_label,quantity,unit_price,line_subtotal FROM customer_quote_items WHERE organization_id=? AND customer_quote_version_id=? ORDER BY line_number,id', [$org, $vid]);
-        $decisions = $this->rows('SELECT d.decision_code,d.decision_at,d.decision_channel,d.note,d.provenance,(SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=d.actor_user_id AND u.organization_id=d.organization_id) AS actor
-            FROM customer_quote_decisions d WHERE d.organization_id=? AND d.customer_quote_version_id=? ORDER BY d.decision_at,d.id', [$org, $vid]);
+        // Registradas en SupplyFlow: «actor» es quien decide por el cliente (declarado) y «recorded_by» quien lo registró con su sesión.
+        $decisions = $this->rows("SELECT d.decision_code,d.decision_at,d.decision_channel,d.note,d.provenance,
+              COALESCE(JSON_VALUE(d.external_actor_snapshot,'$.client_actor'),(SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=d.actor_user_id AND u.organization_id=d.organization_id)) AS actor,
+              (SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=d.actor_user_id AND u.organization_id=d.organization_id) AS recorded_by,
+              d.recorded_at,(d.evidence_file_id IS NOT NULL) AS has_evidence,JSON_VALUE(d.external_actor_snapshot,'$.evidence_name') AS evidence_name,
+              LOWER(HEX(d.document_sha256)) AS document_sha256,JSON_VALUE(d.external_actor_snapshot,'$.time_declared') AS time_declared
+            FROM customer_quote_decisions d WHERE d.organization_id=? AND d.customer_quote_version_id=? ORDER BY d.decision_at,d.id", [$org, $vid]);
+        foreach ($decisions as &$d) { $d['has_evidence'] = (bool) $d['has_evidence']; $d['time_declared'] = $d['time_declared'] === null ? null : $d['time_declared'] === 'true'; } unset($d);
+        // PDF oficial (tarjeta 7) y registro del envío (tarjeta 9): solo existen en cotizaciones de SupplyFlow.
+        $pdf = $this->rows("SELECT LOWER(HEX(f.sha256)) AS sha256,f.size_bytes AS size,ef.original_filename AS name,ef.created_at AS at FROM entity_files ef
+            JOIN files f ON f.id=ef.file_id AND f.organization_id=ef.organization_id WHERE ef.organization_id=? AND ef.entity_id=? AND ef.file_role='issuedDocument' ORDER BY ef.id DESC LIMIT 1", [$org, $vid])[0] ?? null;
+        $v['issued'] = $pdf === null ? null : ['at' => $v['issued_at'], 'sha256' => $pdf['sha256'], 'size' => (int) $pdf['size'], 'name' => $pdf['name']];
+        $sent = $this->rows("SELECT w.payload_json,w.recorded_at,(SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=w.actor_user_id AND u.organization_id=w.organization_id) AS recorded_by
+            FROM workflow_events w JOIN customer_quote_versions x ON x.id=? AND x.organization_id=w.organization_id
+            WHERE w.organization_id=? AND w.entity_id=x.requisition_id AND w.workflow_code='customer_quote' AND w.action_code='cq.sent' AND JSON_VALUE(w.payload_json,'$.customer_quote')=? ORDER BY w.id DESC LIMIT 1", [$vid, $org, $id])[0] ?? null;
+        if ($sent !== null) {
+            $sp = json_decode((string) $sent['payload_json'], true) ?: [];
+            $sent = ['at' => $sp['sent_at'] ?? null, 'channel' => $sp['channel'] ?? null, 'recipient' => $sp['recipient'] ?? null, 'recipient_contact' => $sp['recipient_contact'] ?? '',
+                'note' => $sp['note'] ?? '', 'pdf_sha256' => $sp['pdf_sha256'] ?? null, 'recorded_by' => $sent['recorded_by'], 'recorded_at' => $sent['recorded_at']];
+        }
+        $v['sent'] = $sent;
         $versions = $this->rows('SELECT e.public_id AS id,x.folio,x.version_number,x.quote_date,x.total_amount,x.currency_code AS currency,x.client_decision_status,x.document_status FROM customer_quote_versions x JOIN business_entities e ON e.id=x.id AND e.organization_id=x.organization_id WHERE x.organization_id=? AND x.customer_quote_id=? ORDER BY x.version_number', [$org, $cq]);
         // Issuer block ("COTIZA") from the organization record; additive and read-only.
         $issuer = $this->rows('SELECT legal_name,tax_identifier,phone,email,postal_address FROM organizations WHERE id=? LIMIT 1', [$org])[0] ?? null;
@@ -612,6 +666,7 @@ final class QuoteReadRepository
      */
     /** Status of a client quote version (alias v); public so Órdenes de Compra applies the same client-approval rule. */
     public const STATUS_KEY = "CASE WHEN v.document_status IN ('superseded','cancelled') THEN 'superseded'
+        WHEN v.calculation_version='sf-cq-v1' AND v.document_status='sent' AND v.client_decision_status='pending' AND v.valid_until IS NOT NULL AND v.valid_until<CURDATE() THEN 'expired'
         WHEN NULLIF(TRIM(v.legacy_status),'') IS NOT NULL THEN CASE WHEN v.legacy_status LIKE '%borrador%' THEN 'draft'
           WHEN v.legacy_status LIKE '%revisi_n interna%' OR v.legacy_status LIKE 'en revisi_n%' THEN 'review' WHEN v.legacy_status LIKE '%autorizada%' THEN 'authorized'
           WHEN v.legacy_status LIKE '%enviada%' THEN 'sent' WHEN v.legacy_status LIKE '%modificaci_n%' OR v.legacy_status LIKE '%cambios%' THEN 'change_requested'

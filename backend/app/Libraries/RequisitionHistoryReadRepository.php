@@ -48,13 +48,18 @@ final class RequisitionHistoryReadRepository
     /** Today's date in the organization's business time zone (validity of historical prices), fallback America/Mexico_City. */
     public function businessToday(int $org): string
     {
+        return (new \DateTimeImmutable('now', new \DateTimeZone($this->businessTimezone($org))))->format('Y-m-d');
+    }
+
+    /** Valid IANA zone of the organization (America/Mexico_City by default). */
+    public function businessTimezone(int $org): string
+    {
         $tz = $this->rows('SELECT business_timezone FROM organizations WHERE id = ?', [$org])[0]['business_timezone'] ?? null;
         try {
-            $zone = new \DateTimeZone(is_string($tz) && $tz !== '' ? $tz : 'America/Mexico_City');
+            return (new \DateTimeZone(is_string($tz) && $tz !== '' ? $tz : 'America/Mexico_City'))->getName();
         } catch (\Throwable) {
-            $zone = new \DateTimeZone('America/Mexico_City');
+            return 'America/Mexico_City';
         }
-        return (new \DateTimeImmutable('now', $zone))->format('Y-m-d');
     }
 
     /** @return array<string,mixed>|null null when the client does not exist in the organization. */

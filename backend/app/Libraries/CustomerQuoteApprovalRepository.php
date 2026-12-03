@@ -23,20 +23,6 @@ final class CustomerQuoteApprovalRepository extends QuoteWriteBase
     public const ACTIONS = ['validate_buyer', 'review', 'authorize', 'return'];
     private const LABEL = ['validate_buyer' => 'Validación del comprador', 'review' => 'Revisión', 'authorize' => 'Autorización', 'return' => 'Devolución a borrador'];
 
-    /** Canonical content of the version that is signed (amounts, conditions, people and items), SHA-256. */
-    private function contentHash(int $org, array $v): string
-    {
-        $items = $this->rows('SELECT line_number,requisition_item_id,description,brand_model,unit_label,quantity,unit_price,line_subtotal FROM customer_quote_items
-            WHERE organization_id=? AND customer_quote_version_id=? ORDER BY line_number,id', [$org, $v['id']]);
-        $people = json_decode((string) ($v['people_snapshots'] ?? '{}'), true) ?: [];
-        $doc = ['schema' => 'sf-cq-sign-v1', 'folio' => $v['folio'], 'version_number' => (int) $v['version_number'], 'requisition_id' => (int) $v['requisition_id'],
-            'currency' => $v['currency_code'], 'quote_date' => $v['quote_date'], 'valid_until' => $v['valid_until'], 'usd_mxn' => $v['usd_mxn_rate'], 'eur_mxn' => $v['eur_mxn_rate'],
-            'subtotal' => $v['subtotal_amount'], 'discount' => $v['discount_amount'], 'tax' => $v['tax_amount'], 'service_fee' => $v['service_fee_total_amount'], 'total' => $v['total_amount'],
-            'conditions' => [$v['delivery_place'], $v['lead_time_text'], $v['payment_terms'], $v['warranty_text'], $v['inclusions_text'], $v['exclusions_text'], $v['notes']],
-            'prepared_by' => (int) $v['prepared_by'], 'reviewer' => $people['reviewerAssignedId'] ?? null, 'approver' => $people['approverAssignedId'] ?? null, 'items' => $items];
-        return hash('sha256', self::json($doc), true);
-    }
-
     private function person(int $org, int $id): array
     {
         return $this->one('SELECT u.id,u.public_id,p.display_name AS name,p.position_title AS position FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
@@ -92,7 +78,7 @@ final class CustomerQuoteApprovalRepository extends QuoteWriteBase
             };
             $names = function (string $pub): string { $u = $this->one('SELECT p.display_name AS n FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.public_id=? LIMIT 1', [$pub]); return $u['n'] ?? 'la persona asignada'; };
             $set = []; $role = null; $to = $state; $label = (string) $v['legacy_status'];
-            $content = $this->contentHash($org, $v);
+            $content = $this->customerQuoteContentHash($org, $v);
             $buyerHash = function () use ($org, $v): ?string {
                 $s = $this->one("SELECT document_sha256 FROM signature_evidence WHERE organization_id=? AND entity_id=? AND signature_role='cq_buyer' ORDER BY signed_at DESC,id DESC LIMIT 1", [$org, $v['id']]);
                 return $s['document_sha256'] ?? null;

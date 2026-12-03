@@ -12,10 +12,12 @@ grants (26 nov 2026):
   and edit that draft (column-level UPDATE on its data/amount columns).
 - Internal control (30 nov 2026): buyer validation, review and authorization by the ASSIGNED people (column-level UPDATE on
   internal_approval_status, legacy_status, reviewed_by, approved_by, approved_content_sha256; INSERT into signature_evidence).
-  Never document_status, client_decision_status, issued_at or locked_at: it cannot issue or send a client quote nor record the
-  client's decision.
-No DELETE. It cannot change RFQ lines, issue or send client quotes, register client decisions, award or create POs, and it does not modify
-the schema, business records or any other account (77/52, catalogwrite, useradmin and mgmtwrite keep their own).
+- Client delivery (3 dic 2026, authorized by the user, only for client quotes created in SupplyFlow): issue the official PDF of an
+  authorized quote (card 7: document_status, issued_at, locked_at; private file), record that it was sent to the client and the
+  client's decision with optional evidence (card 9: document_status, client_decision_status; INSERT into customer_quote_decisions;
+  SELECT on workflow_events to read the recorded send date). SupplyFlow does not e-mail anything.
+No DELETE. It cannot change RFQ lines, award or create POs, and it does not modify the schema, imported records or any other account
+(77/52, catalogwrite, useradmin and mgmtwrite keep their own).
 Usage (profile quotewrite-tools): provision | verify
 """
 from __future__ import annotations
@@ -35,9 +37,11 @@ LOCK_NAME = 'supplyflow_quotewrite_provision_v1'
 TABLES_EXPECTED = (77, 78)  # 78 con la migración C1 (contractor_companies, ajena a esta cuenta)
 SELECT_TABLES = {'business_entities', 'requisitions', 'requisition_items', 'requisition_reviews', 'rfqs', 'rfq_items', 'suppliers',
                  'supplier_quotes', 'supplier_quote_items', 'awards', 'currencies', 'files', 'entity_files', 'idempotency_keys',
-                 'users', 'people', 'user_roles', 'roles', 'customer_quote_versions', 'customer_quote_items', 'approval_policy_versions', 'signature_evidence'}
+                 'users', 'people', 'user_roles', 'roles', 'customer_quote_versions', 'customer_quote_items', 'approval_policy_versions', 'signature_evidence',
+                 'customer_quote_decisions', 'workflow_events'}
 INSERT_TABLES = {'business_entities', 'rfqs', 'rfq_items', 'supplier_quotes', 'supplier_quote_items', 'files', 'entity_files',
-                 'workflow_events', 'audit_events', 'idempotency_keys', 'customer_quotes', 'customer_quote_versions', 'customer_quote_items', 'signature_evidence'}
+                 'workflow_events', 'audit_events', 'idempotency_keys', 'customer_quotes', 'customer_quote_versions', 'customer_quote_items', 'signature_evidence',
+                 'customer_quote_decisions'}
 UPDATE_TABLES = {'idempotency_keys'}
 DELETE_TABLES = set()
 UPDATE_COLUMNS = {
@@ -47,8 +51,9 @@ UPDATE_COLUMNS = {
     'business_entities': {'updated_at', 'updated_by', 'row_version'},
     'entity_files': {'file_role'},
     'rfqs': {'status_code', 'legacy_status'},
-    # Card 6 internal draft of the client quote: data and amounts only; never status, issue, lock or authorization columns.
-    'customer_quote_versions': {'approval_evaluation_snapshot', 'approval_policy_snapshot', 'approval_policy_version_id', 'approved_by', 'approved_content_sha256', 'currency_code', 'delivery_place', 'discount_amount', 'discount_kind', 'discount_rate_pct', 'eur_mxn_rate', 'exchange_rate_date', 'exchange_rate_label_snapshot', 'exchange_rate_source', 'exclusions_text', 'inclusions_text', 'internal_approval_status', 'lead_time_text', 'legacy_status', 'notes', 'payment_terms', 'people_snapshots', 'prepared_by', 'quote_date', 'reviewed_by', 'service_fee_base_amount', 'service_fee_comments', 'service_fee_enabled', 'service_fee_rate_pct', 'service_fee_subtotal_amount', 'service_fee_tax_amount', 'service_fee_tax_rate_pct', 'service_fee_total_amount', 'service_fee_unit_price', 'subtotal_amount', 'tax_amount', 'tax_rate_pct', 'third_party_tax_amount', 'third_party_taxable_amount', 'third_party_total_amount', 'total_amount', 'usd_mxn_rate', 'valid_until', 'warranty_text'},
+    # Card 6 internal draft (data and amounts), internal control (approval columns), card 7 official PDF (document_status, issued_at,
+    # locked_at) and card 9 send/decision (document_status, client_decision_status).
+    'customer_quote_versions': {'approval_evaluation_snapshot', 'approval_policy_snapshot', 'approval_policy_version_id', 'approved_by', 'approved_content_sha256', 'client_decision_status', 'currency_code', 'delivery_place', 'discount_amount', 'discount_kind', 'discount_rate_pct', 'document_status', 'eur_mxn_rate', 'exchange_rate_date', 'exchange_rate_label_snapshot', 'exchange_rate_source', 'exclusions_text', 'inclusions_text', 'internal_approval_status', 'issued_at', 'lead_time_text', 'legacy_status', 'locked_at', 'notes', 'payment_terms', 'people_snapshots', 'prepared_by', 'quote_date', 'reviewed_by', 'service_fee_base_amount', 'service_fee_comments', 'service_fee_enabled', 'service_fee_rate_pct', 'service_fee_subtotal_amount', 'service_fee_tax_amount', 'service_fee_tax_rate_pct', 'service_fee_total_amount', 'service_fee_unit_price', 'subtotal_amount', 'tax_amount', 'tax_rate_pct', 'third_party_tax_amount', 'third_party_taxable_amount', 'third_party_total_amount', 'total_amount', 'usd_mxn_rate', 'valid_until', 'warranty_text'},
     'customer_quote_items': {'award_id', 'brand_model', 'charge_pct', 'cost_amount', 'cost_source_text', 'exchange_rate', 'exchange_rate_date', 'exchange_rate_source', 'extra_amount', 'line_subtotal', 'original_cost_amount', 'original_cost_currency', 'quantity', 'unit_price'},
 }
 EXPECTED = {(table, privilege) for privilege, tables in

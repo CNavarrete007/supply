@@ -24,17 +24,22 @@ g = re.search(r'public const GRANTS = \[(.*?)\n    \];', php, re.S); c = re.sear
 check('GRANTS y COLUMN_GRANTS existen en el PHP', g and c)
 grants = {(t, p) for p, ts in re.findall(r"'(SELECT|INSERT|UPDATE|DELETE)' => \[([^\]]*)\]", g.group(1)) for t in re.findall(r"'([a-z_]+)'", ts)} if g else set()
 gcols = {(t, x) for t, xs in re.findall(r"'([a-z_]+)' => \[([^\]]*)\]", c.group(1)) for x in re.findall(r"'([a-z_0-9]+)'", xs)} if c else set()
-check('provision.py concede 37 permisos de tabla y 81 de columna (118)', len(expected) == 37 and len(expected_cols) == 81, f'{len(expected)} / {len(expected_cols)}')
+check('provision.py concede 40 permisos de tabla y 85 de columna (125)', len(expected) == 40 and len(expected_cols) == 85, f'{len(expected)} / {len(expected_cols)}')
 check('GRANTS del PHP = permisos de tabla de provision.py', grants == expected, f'faltan en PHP: {sorted(expected - grants)} · sobran: {sorted(grants - expected)}')
 check('COLUMN_GRANTS del PHP = UPDATE por columna de provision.py', gcols == expected_cols, f'faltan en PHP: {sorted(expected_cols - gcols)} · sobran: {sorted(gcols - expected_cols)}')
 check('sin DELETE ni privilegios fuera de SELECT/INSERT/UPDATE', not prov.get('DELETE') and set(prov) <= {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}, str(prov.get('DELETE')))
 check('UPDATE de tabla completa solo en idempotency_keys', prov.get('UPDATE') == {'idempotency_keys'}, str(prov.get('UPDATE')))
-check('no escribe adjudicaciones, decisiones del cliente ni OC', not any(t in prov.get('INSERT', set()) | prov.get('UPDATE', set()) | set(cols) for t in
-      ('awards', 'award_items', 'customer_decisions', 'customer_quote_decisions', 'purchase_orders', 'purchase_order_items')), str(sorted(prov.get('INSERT', set()))))
-# Tarjeta 6: borrador interno. Puede insertar la cotización/versión/partidas y editar datos e importes, nunca estatus, emisión, bloqueo ni aprobación.
-# Desde el 30 nov: control interno (internal_approval_status, legacy_status, reviewed_by, approved_by, approved_content_sha256)
-# sí; emitir/enviar (document_status, issued_at, locked_at, sent_at) y la decisión del cliente (client_decision_status) NUNCA.
-FORBIDDEN_CQ = {'document_status', 'client_decision_status', 'issued_at', 'locked_at', 'sent_at', 'folio', 'version_number', 'requisition_id', 'customer_quote_id', 'organization_id', 'series_reference',
+check('no escribe adjudicaciones ni OC (Fase 2 y módulo de OC siguen bloqueados)', not any(t in prov.get('INSERT', set()) | prov.get('UPDATE', set()) | set(cols) for t in
+      ('awards', 'award_items', 'purchase_orders', 'purchase_order_items', 'purchase_order_requisitions')), str(sorted(prov.get('INSERT', set()))))
+check('decisión del cliente (3 dic, autorizada): customer_quote_decisions solo SELECT/INSERT, nunca UPDATE/DELETE ni por columna; workflow_events solo SELECT/INSERT',
+      'customer_quote_decisions' in prov.get('INSERT', set()) and 'customer_quote_decisions' in prov.get('SELECT', set()) and 'customer_quote_decisions' not in prov.get('UPDATE', set())
+      and 'customer_quote_decisions' not in cols and 'workflow_events' not in prov.get('UPDATE', set()) and 'workflow_events' not in cols, str(sorted(prov.get('INSERT', set()))))
+# Tarjeta 6: borrador interno. Puede insertar la cotización/versión/partidas y editar datos e importes.
+# Desde el 30 nov: control interno (internal_approval_status, legacy_status, reviewed_by, approved_by, approved_content_sha256).
+# Desde el 3 dic (autorizado por el usuario, Fase 1): PDF oficial y envío/decisión del cliente (document_status, issued_at, locked_at,
+# client_decision_status). NUNCA folio, versión, dueño, serie, sustitución, cambio controlado ni la decisión importada.
+CLIENT_DELIVERY = {'document_status', 'client_decision_status', 'issued_at', 'locked_at'}
+FORBIDDEN_CQ = {'sent_at', 'folio', 'version_number', 'requisition_id', 'customer_quote_id', 'organization_id', 'series_reference',
                 'legacy_client_decision', 'supersedes_version_id', 'change_request_id', 'client_snapshot', 'calculation_version'}
 check('cotización al cliente: alta del borrador (customer_quotes, versiones, partidas) sin UPDATE de tabla completa',
       {'customer_quotes', 'customer_quote_versions', 'customer_quote_items'} <= prov.get('INSERT', set()) and not {'customer_quotes', 'customer_quote_versions', 'customer_quote_items'} & prov.get('UPDATE', set())
@@ -43,8 +48,10 @@ check('control interno: UPDATE solo de internal_approval_status, legacy_status, 
       {'internal_approval_status', 'legacy_status', 'reviewed_by', 'approved_by', 'approved_content_sha256'} <= cols.get('customer_quote_versions', set()), str(sorted(cols.get('customer_quote_versions', set()))))
 check('firma electrónica: signature_evidence solo SELECT/INSERT (nunca UPDATE/DELETE ni por columna)', 'signature_evidence' in prov.get('INSERT', set()) and 'signature_evidence' not in prov.get('UPDATE', set())
       and 'signature_evidence' not in cols and not prov.get('DELETE'), str(sorted(prov.get('INSERT', set()))))
-check('cotización al cliente: el UPDATE por columna excluye emisión/envío, decisión del cliente, bloqueo, folio y versión (44 + 14 columnas)',
-      len(cols.get('customer_quote_versions', set())) == 44 and len(cols.get('customer_quote_items', set())) == 14
+check('PDF oficial, envío y decisión del cliente: UPDATE solo de document_status, issued_at, locked_at y client_decision_status',
+      CLIENT_DELIVERY <= cols.get('customer_quote_versions', set()), str(sorted(cols.get('customer_quote_versions', set()) & CLIENT_DELIVERY)))
+check('cotización al cliente: el UPDATE por columna excluye folio, versión, dueño, sustitución y la decisión importada (48 + 14 columnas)',
+      len(cols.get('customer_quote_versions', set())) == 48 and len(cols.get('customer_quote_items', set())) == 14
       and not (cols.get('customer_quote_versions', set()) | cols.get('customer_quote_items', set())) & FORBIDDEN_CQ
       and not {'customer_quote_version_id', 'requisition_item_id', 'line_number'} & cols.get('customer_quote_items', set()), str(sorted(cols.get('customer_quote_versions', set()) & FORBIDDEN_CQ)))
 check('RFQ: alta (rfqs, rfq_items) y solo el estatus se actualiza; las partidas de la RFQ no se modifican', {'rfqs', 'rfq_items'} <= prov.get('INSERT', set()) and cols.get('rfqs') == {'status_code', 'legacy_status'} and 'rfq_items' not in cols,

@@ -46,7 +46,7 @@ $routes->put('api/v1/catalogs/suppliers/(:segment)', 'SupplierWriteController::u
 $routes->get('api/v1/catalogs/suppliers/(:segment)/logo', 'SupplierWriteController::logo/$1');
 $routes->get('api/v1/catalogs/suppliers/(:segment)', 'CatalogDirectoryController::supplier/$1');
 // SupplyFlow v0.5: read-only requisition matrix scoped by Master Admin organization.
-// Cotizaciones y Comparativo: read-only, Master Admin only (RFQ sending, quote capture, awards and decisions stay blocked).
+// Cotizaciones y Comparativo: consultas Master Admin; las escrituras habilitadas están abajo (adjudicación y OC siguen bloqueadas).
 $routes->get('api/v1/invoices', 'InvoiceController::index');
 $routes->get('api/v1/invoices/control', 'InvoiceController::control');
 $routes->get('api/v1/invoices/requisitions', 'InvoiceController::requisitions');
@@ -119,7 +119,7 @@ $routes->put('api/v1/quotes/supplier-quotes/(:segment)', 'SupplierQuoteWriteCont
 // Cotizaciones › Solicitud a proveedores (tarjeta 2): registro de la RFQ y Borrador → Enviada (tarjeta 3). Sin envío de correo.
 $routes->post('api/v1/quotes/rfqs', 'SupplierQuoteWriteController::createRfq');
 $routes->post('api/v1/quotes/rfqs/(:segment)/mark-sent', 'SupplierQuoteWriteController::markRfqSent/$1');
-// Cotizaciones › Cotización formal al cliente (tarjeta 6): BORRADOR INTERNO (alta y edición). Emitir, autorizar y enviar siguen bloqueados.
+// Cotizaciones › Cotización formal al cliente (tarjeta 6): BORRADOR INTERNO (alta y edición). Autorizar, emitir, enviar y decidir: rutas propias abajo.
 $routes->get('api/v1/quotes/customer-quotes/(:segment)/draft', 'QuoteController::customerQuoteDraft/$1');
 $routes->get('api/v1/quotes/customer-quotes/(:segment)/internal', 'QuoteController::customerQuoteInternal/$1');
 $routes->post('api/v1/quotes/customer-quotes', 'SupplierQuoteWriteController::createCustomerQuote');
@@ -129,6 +129,12 @@ $routes->post('api/v1/quotes/customer-quotes/(:segment)/validate-buyer', 'Suppli
 $routes->post('api/v1/quotes/customer-quotes/(:segment)/review', 'SupplierQuoteWriteController::customerQuoteStep/$1/review');
 $routes->post('api/v1/quotes/customer-quotes/(:segment)/authorize', 'SupplierQuoteWriteController::customerQuoteStep/$1/authorize');
 $routes->post('api/v1/quotes/customer-quotes/(:segment)/return', 'SupplierQuoteWriteController::customerQuoteStep/$1/return');
+// Cotizaciones › entrega al cliente (Fase 1, 3 dic 2026): PDF oficial (tarjeta 7), envío y decisión del cliente (tarjeta 9).
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/issue', 'SupplierQuoteWriteController::customerQuoteClient/$1/issue');
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/send', 'SupplierQuoteWriteController::customerQuoteClient/$1/send');
+$routes->post('api/v1/quotes/customer-quotes/(:segment)/decision', 'SupplierQuoteWriteController::customerQuoteClient/$1/decision');
+$routes->get('api/v1/quotes/customer-quotes/(:segment)/issued-document', 'QuoteController::issuedDocument/$1');
+$routes->get('api/v1/quotes/customer-quotes/(:segment)/decision-evidence', 'QuoteController::decisionEvidence/$1');
 $routes->get('api/v1/quotes/comparison', 'QuoteController::comparison');
 $routes->get('api/v1/quotes/customer-quotes', 'QuoteController::customerQuotes');
 $routes->get('api/v1/quotes/customer-quotes/(:segment)', 'QuoteController::customerQuote/$1');

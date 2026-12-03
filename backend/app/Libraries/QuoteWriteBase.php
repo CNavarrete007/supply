@@ -21,8 +21,8 @@ abstract class QuoteWriteBase
 {
     /** Contrato de permisos (debe coincidir con docker/supply-quotewrite/provision.py; tests/quotewrite_contract_check.py). */
     public const GRANTS = [
-        'SELECT' => ['approval_policy_versions', 'awards', 'business_entities', 'currencies', 'customer_quote_items', 'customer_quote_versions', 'entity_files', 'files', 'idempotency_keys', 'people', 'requisition_items', 'requisition_reviews', 'requisitions', 'rfq_items', 'rfqs', 'roles', 'signature_evidence', 'supplier_quote_items', 'supplier_quotes', 'suppliers', 'user_roles', 'users'],
-        'INSERT' => ['audit_events', 'business_entities', 'customer_quote_items', 'customer_quote_versions', 'customer_quotes', 'entity_files', 'files', 'idempotency_keys', 'rfq_items', 'rfqs', 'signature_evidence', 'supplier_quote_items', 'supplier_quotes', 'workflow_events'],
+        'SELECT' => ['approval_policy_versions', 'awards', 'business_entities', 'currencies', 'customer_quote_decisions', 'customer_quote_items', 'customer_quote_versions', 'entity_files', 'files', 'idempotency_keys', 'people', 'requisition_items', 'requisition_reviews', 'requisitions', 'rfq_items', 'rfqs', 'roles', 'signature_evidence', 'supplier_quote_items', 'supplier_quotes', 'suppliers', 'user_roles', 'users', 'workflow_events'],
+        'INSERT' => ['audit_events', 'business_entities', 'customer_quote_decisions', 'customer_quote_items', 'customer_quote_versions', 'customer_quotes', 'entity_files', 'files', 'idempotency_keys', 'rfq_items', 'rfqs', 'signature_evidence', 'supplier_quote_items', 'supplier_quotes', 'workflow_events'],
         'UPDATE' => ['idempotency_keys'],
     ];
     public const COLUMN_GRANTS = [
@@ -31,10 +31,13 @@ abstract class QuoteWriteBase
         'business_entities' => ['row_version', 'updated_at', 'updated_by'],
         'entity_files' => ['file_role'],
         'rfqs' => ['legacy_status', 'status_code'],
-        // Tarjeta 6 · borrador interno de la cotización al cliente: datos y montos; NUNCA estatus, emisión, bloqueo ni autorizaciones.
-        'customer_quote_versions' => ['approval_evaluation_snapshot', 'approval_policy_snapshot', 'approval_policy_version_id', 'approved_by', 'approved_content_sha256', 'currency_code', 'delivery_place', 'discount_amount', 'discount_kind', 'discount_rate_pct', 'eur_mxn_rate', 'exchange_rate_date', 'exchange_rate_label_snapshot', 'exchange_rate_source', 'exclusions_text', 'inclusions_text', 'internal_approval_status', 'lead_time_text', 'legacy_status', 'notes', 'payment_terms', 'people_snapshots', 'prepared_by', 'quote_date', 'reviewed_by', 'service_fee_base_amount', 'service_fee_comments', 'service_fee_enabled', 'service_fee_rate_pct', 'service_fee_subtotal_amount', 'service_fee_tax_amount', 'service_fee_tax_rate_pct', 'service_fee_total_amount', 'service_fee_unit_price', 'subtotal_amount', 'tax_amount', 'tax_rate_pct', 'third_party_tax_amount', 'third_party_taxable_amount', 'third_party_total_amount', 'total_amount', 'usd_mxn_rate', 'valid_until', 'warranty_text'],
+        // Tarjeta 6 · borrador interno (datos y montos); tarjetas 8-9 · control interno (aprobación interna); tarjeta 7 · PDF oficial
+        // (document_status, issued_at, locked_at) y tarjeta 9 · envío y decisión del cliente (document_status, client_decision_status).
+        'customer_quote_versions' => ['approval_evaluation_snapshot', 'approval_policy_snapshot', 'approval_policy_version_id', 'approved_by', 'approved_content_sha256', 'client_decision_status', 'currency_code', 'delivery_place', 'discount_amount', 'discount_kind', 'discount_rate_pct', 'document_status', 'eur_mxn_rate', 'exchange_rate_date', 'exchange_rate_label_snapshot', 'exchange_rate_source', 'exclusions_text', 'inclusions_text', 'internal_approval_status', 'issued_at', 'lead_time_text', 'legacy_status', 'locked_at', 'notes', 'payment_terms', 'people_snapshots', 'prepared_by', 'quote_date', 'reviewed_by', 'service_fee_base_amount', 'service_fee_comments', 'service_fee_enabled', 'service_fee_rate_pct', 'service_fee_subtotal_amount', 'service_fee_tax_amount', 'service_fee_tax_rate_pct', 'service_fee_total_amount', 'service_fee_unit_price', 'subtotal_amount', 'tax_amount', 'tax_rate_pct', 'third_party_tax_amount', 'third_party_taxable_amount', 'third_party_total_amount', 'total_amount', 'usd_mxn_rate', 'valid_until', 'warranty_text'],
         'customer_quote_items' => ['award_id', 'brand_model', 'charge_pct', 'cost_amount', 'cost_source_text', 'exchange_rate', 'exchange_rate_date', 'exchange_rate_source', 'extra_amount', 'line_subtotal', 'original_cost_amount', 'original_cost_currency', 'quantity', 'unit_price'],
     ];
+    /** Private storage of quote files (supplier PDFs, official client PDF, decision evidence). */
+    public const QUOTE_STORAGE = 'supplyflow_quote_private_v1';
     private const ACCOUNT_REJECTED_ERRNO = [1044, 1045, 1698];
     protected mysqli $db;
     protected string $root;
@@ -233,6 +236,61 @@ abstract class QuoteWriteBase
     {
         $this->insert('audit_events', ['organization_id' => $org, 'public_id' => self::uuid(), 'subject_entity_id' => $entity, 'actor_user_id' => $actor, 'module_code' => 'quotes',
             'action_code' => $action, 'result_code' => 'success', 'occurred_at' => gmdate('Y-m-d H:i:s'), 'recorded_at' => gmdate('Y-m-d H:i:s'), 'changes_json' => self::json($detail), 'source_kind' => 'system']);
+    }
+
+    /**
+     * Canonical content of a client-quote version (amounts, conditions, people and items), SHA-256 (binary). The internal control
+     * signs it (CustomerQuoteApprovalRepository) and the official PDF is only issued while it still equals approved_content_sha256.
+     */
+    protected function customerQuoteContentHash(int $org, array $v): string
+    {
+        $items = $this->rows('SELECT line_number,requisition_item_id,description,brand_model,unit_label,quantity,unit_price,line_subtotal FROM customer_quote_items
+            WHERE organization_id=? AND customer_quote_version_id=? ORDER BY line_number,id', [$org, $v['id']]);
+        $people = json_decode((string) ($v['people_snapshots'] ?? '{}'), true) ?: [];
+        $doc = ['schema' => 'sf-cq-sign-v1', 'folio' => $v['folio'], 'version_number' => (int) $v['version_number'], 'requisition_id' => (int) $v['requisition_id'],
+            'currency' => $v['currency_code'], 'quote_date' => $v['quote_date'], 'valid_until' => $v['valid_until'], 'usd_mxn' => $v['usd_mxn_rate'], 'eur_mxn' => $v['eur_mxn_rate'],
+            'subtotal' => $v['subtotal_amount'], 'discount' => $v['discount_amount'], 'tax' => $v['tax_amount'], 'service_fee' => $v['service_fee_total_amount'], 'total' => $v['total_amount'],
+            'conditions' => [$v['delivery_place'], $v['lead_time_text'], $v['payment_terms'], $v['warranty_text'], $v['inclusions_text'], $v['exclusions_text'], $v['notes']],
+            'prepared_by' => (int) $v['prepared_by'], 'reviewer' => $people['reviewerAssignedId'] ?? null, 'approver' => $people['approverAssignedId'] ?? null, 'items' => $items];
+        return hash('sha256', self::json($doc), true);
+    }
+
+    /**
+     * Private quote storage (supplyflow_quote_private_v1, outside the public site, addressed by SHA-256): stores the bytes once and
+     * returns the `files` row (reuses an existing one with the same content when its storage is known). $doc = {bytes, sha256, size}.
+     * @return array{id:int,public_id:string}
+     */
+    protected function privateFile(int $org, int $actor, array $doc, string $mime, string $retention, string $field): array
+    {
+        $file = $this->one('SELECT id,public_id,scan_status,storage_backend FROM files WHERE organization_id=? AND sha256=? AND size_bytes=?', [$org, hex2bin($doc['sha256']), $doc['size']]);
+        if ($file && $file['scan_status'] === 'quarantined') {
+            throw new QuoteConflict('DOCUMENT_QUARANTINED', 'Ese archivo está en cuarentena y no puede adjuntarse.', 422, $field);
+        }
+        if ($file && ! in_array($file['storage_backend'], [self::QUOTE_STORAGE, 'supplyflow_rf1_private', 'supplyflow_local_private_v1'], true)) {
+            throw new QuoteConflict('FILE_STORAGE_UNKNOWN', 'Ese archivo ya está registrado en un almacenamiento que requiere conciliación.', 422, $field);
+        }
+        if (! $file || $file['storage_backend'] === self::QUOTE_STORAGE) {
+            $key = $org . '/' . $doc['sha256'];
+            $path = $this->root . '/' . $key;
+            if (! is_file($path) || filesize($path) !== $doc['size'] || ! hash_equals($doc['sha256'], (string) hash_file('sha256', $path))) {
+                $dir = dirname($path);
+                if (! is_dir($dir) && ! mkdir($dir, 0750, true) && ! is_dir($dir)) {
+                    throw new RuntimeException('QUOTE_STORAGE_UNAVAILABLE');
+                }
+                $tmp = $dir . '/.' . bin2hex(random_bytes(8)) . '.tmp';
+                if (file_put_contents($tmp, $doc['bytes'], LOCK_EX) !== $doc['size'] || ! chmod($tmp, 0640) || ! rename($tmp, $path)) {
+                    @unlink($tmp);
+                    throw new RuntimeException('QUOTE_STORAGE_UNAVAILABLE');
+                }
+            }
+            if (! $file) {
+                $public = self::uuid();
+                $id = $this->insert('files', ['organization_id' => $org, 'public_id' => $public, 'storage_backend' => self::QUOTE_STORAGE, 'storage_key' => $key, 'detected_mime' => $mime,
+                    'size_bytes' => $doc['size'], 'sha256' => hex2bin($doc['sha256']), 'scan_status' => 'pending', 'retention_class' => $retention, 'created_by' => $actor, 'created_at' => gmdate('Y-m-d H:i:s')]);
+                return ['id' => $id, 'public_id' => $public];
+            }
+        }
+        return ['id' => (int) $file['id'], 'public_id' => (string) $file['public_id']];
     }
 
     protected function currency(string $code): void
