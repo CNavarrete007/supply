@@ -168,8 +168,11 @@ export default function App() {
   //    vista previa interna dentro de «Portal del Cliente» (CustomerPortal → ClientPortal, solo lectura).
 
   // 3. VISTA PRINCIPAL CON MENÚ Y NAVEGACIÓN
+  // relative + overflow-clip: nada (p. ej. un campo «sr-only» con position:absolute) puede salirse del contenedor y alargar la
+  // página; si se saliera, el foco al elegir un archivo desplazaba la ventana y dejaba la pantalla en blanco. En impresión vuelve a
+  // static para que los reportes (position:absolute respecto del documento, ver index.css) no queden recortados.
   return (
-    <div className="flex h-screen bg-[#f4f6f8] text-slate-800 font-sans overflow-hidden">
+    <div className="relative flex h-screen bg-[#f4f6f8] text-slate-800 font-sans overflow-clip print:static">
       {/* Sidebar Lateral */}
       <aside 
         className={`${

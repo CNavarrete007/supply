@@ -120,7 +120,7 @@ export function ServiceForm({ draft, en = false, notify = () => {}, onNavigate, 
   );
 
   return (
-    <div data-testid="service-form" className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 sm:p-6 text-slate-800">
+    <div data-testid="service-form" className="relative bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 sm:p-6 text-slate-800">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-black text-slate-900">{tx('Nuevo servicio', 'New service')}</h2>

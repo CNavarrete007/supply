@@ -82,7 +82,7 @@ export function AccessPanel({ user, meId, en = false, onChanged, notify }) {
 
     {v.actions.length > 0 && <div className="space-y-3">
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tx('Acción de acceso', 'Access action')}>
-        {v.actions.map(a => <label key={a} className={`px-3 py-2 rounded-xl border text-xs font-black cursor-pointer ${action === a ? (a === 'revoke_master_admin' ? 'bg-rose-600 text-white border-rose-600' : 'bg-purple-700 text-white border-purple-700') : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'}`}>
+        {v.actions.map(a => <label key={a} className={`relative px-3 py-2 rounded-xl border text-xs font-black cursor-pointer ${action === a ? (a === 'revoke_master_admin' ? 'bg-rose-600 text-white border-rose-600' : 'bg-purple-700 text-white border-purple-700') : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'}`}>
           <input type="radio" name="access-action" value={a} checked={action === a} onChange={() => { setAction(a); setMsg(null); }} className="sr-only" aria-label={ACTIONS[a][en ? 1 : 0]} />{ACTIONS[a][en ? 1 : 0]}</label>)}
       </div>
       {action && <div data-testid="access-form" className="grid grid-cols-1 md:grid-cols-2 gap-3">

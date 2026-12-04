@@ -170,11 +170,26 @@ automáticamente si existe su secreto.
 | `tests/supplier_quote_write_http_check.py` | HTTP, **escribe**; registra sus propias RFQ por la API | 41/41 |
 | `tests/frontend/supplier_quote_write_ui_e2e.cjs` | Navegador, **escribe**: alta con fallo de red y reintento, edición con If-Match, PDF reemplazado y descargado | 23/23 |
 | `tests/frontend/quotes_ui_e2e.cjs` | Navegador, solo lectura: los guardados se abortan y no se dan por guardados | 239/239 |
+| `tests/frontend/no_page_scroll_ui_e2e.cjs` | Navegador, solo lectura: elegir el PDF (selector real) no desplaza la ventana; también logotipos de Clientes/Proveedores, acción de acceso y los 18 módulos | 11/11 |
 | `tests/quotewrite_contract_check.py` | Contrato PHP = `provision.py` (40 + 85), firma y decisiones solo SELECT/INSERT, sin adjudicaciones ni OC | 15/15 |
 | `tests/frontend/rfq_model.test.mjs`, `supplier_quote.test.mjs` | Lógica pura | 13/13 y 11/11 |
 
 Las pruebas de escritura **no** deben ejecutarse contra tu base real: registran requisiciones, validaciones, RFQ, cotizaciones
 y borradores al cliente sintéticos que no se pueden eliminar.
+
+## Corrección: pantalla en blanco al elegir el PDF (4 dic 2026)
+
+**Síntoma:** al pulsar «Elegir archivo» en «PDF de la cotización» y escoger el archivo, la aplicación se iba hacia arriba y
+quedaba una franja vacía. No era un error de JavaScript ni se perdía nada: la **ventana completa** se desplazaba.
+
+**Causa:** el campo de archivo real está oculto con la clase `sr-only` (`position:absolute`) dentro de una etiqueta que no
+estaba posicionada. Se ubicaba respecto del `<body>`, fuera del área con scroll del contenido, y alargaba la página por debajo
+de la aplicación. Al elegir el archivo el navegador enfoca ese campo y desplaza la ventana para mostrarlo.
+
+**Solución:** la etiqueta lleva `relative` (el campo queda dentro de ella). Lo mismo en el logotipo de Clientes y Proveedores,
+la acción de acceso de Usuarios y roles y el folio oculto de Servicios, que tenían el mismo defecto. Además, el contenedor
+raíz (`src/App.jsx`) es `relative overflow-clip` en pantalla, para que nada pueda volver a alargar la página, y `static` al
+imprimir, para no recortar los reportes. En la PC basta `git pull` y **Ctrl+F5**; no hay cambios de API ni de base.
 
 ## Limitaciones
 

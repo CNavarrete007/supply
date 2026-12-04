@@ -263,7 +263,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
                 : !form.logo.remove && logoUrl ? <img src={logoUrl} alt={tx('Logotipo actual', 'Current logo')} className="max-w-full max-h-full object-contain" /> : <span>{tx('Sin logotipo', 'No logo')}</span>}
             </div>
             <div className="space-y-1.5 min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 p-2 bg-white border border-slate-200 rounded-xl">
+              <div className="relative flex flex-wrap items-center gap-2 p-2 bg-white border border-slate-200 rounded-xl">
                 <input id="supplier-logo-file" type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e => { onLogo(e.target.files?.[0]); e.target.value = ''; }} />
                 <label htmlFor="supplier-logo-file" className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold text-[11px] rounded-lg cursor-pointer flex items-center gap-1.5"><Upload className="w-3.5 h-3.5" />{tx('Elegir archivo', 'Choose file')}</label>
                 <span className="text-[11px] text-slate-500 truncate max-w-[300px]" data-testid="logo-name">{logoBusy ? tx('Procesando imagen…', 'Processing image…') : form.logo.next ? `${form.logo.next.name} · ${Math.round(form.logo.next.size / 1024)} KB` : !form.logo.remove && form.logo.current ? form.logo.current.name || tx('Logotipo registrado', 'Recorded logo') : tx('No se ha seleccionado ningún archivo', 'No file selected')}</span>
