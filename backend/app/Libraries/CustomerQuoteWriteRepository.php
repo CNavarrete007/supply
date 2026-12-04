@@ -119,8 +119,11 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
     }
 
     /**
-     * Base de una nueva revisión (autorizado por el usuario, 30 nov 2026): la cotización vigente de la requisición (importada,
-     * autorizada, enviada o decidida). La base NO se modifica; la nueva revisión va en su misma familia (Rev. N+1).
+     * Base de una nueva revisión (autorizado por el usuario, 30 nov 2026): una cotización vigente de la requisición (importada,
+     * autorizada, enviada o decidida). La base NO se modifica; la nueva revisión va en su misma familia (Rev. N+1 de la familia).
+     * Vigente = la última versión de SU familia (4 dic 2026): en los expedientes importados una requisición puede tener varias
+     * familias con folio propio (p. ej. dos COT del sistema original), cada una vigente; antes solo se aceptaba la de revisión más
+     * alta de toda la requisición y «Editar» quedaba bloqueado en las demás. Sigue habiendo un solo borrador por requisición.
      */
     private function revisionBase(int $org, int $rid, string $reqFolio, string $public): array
     {
@@ -147,12 +150,15 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
         if ($draft) {
             throw new QuoteConflict('DRAFT_EXISTS', "La requisición {$reqFolio} ya tiene el borrador {$draft['folio']}: edítalo.", 409, 'revision_of');
         }
-        $max = (int) ($this->one('SELECT MAX(COALESCE(legacy_revision_number,version_number-1)) AS m FROM customer_quote_versions WHERE organization_id=? AND requisition_id=?', [$org, $rid])['m'] ?? 0);
-        if ((int) $b['revision'] < $max) {
-            throw new QuoteConflict('NOT_CURRENT_REVISION', "Hay una revisión más reciente que {$b['folio']} (Rev. {$max}): genera la nueva revisión desde esa.", 409, 'revision_of');
+        $fam = $this->one('SELECT MAX(version_number) AS v,MAX(COALESCE(legacy_revision_number,version_number-1)) AS r FROM customer_quote_versions
+            WHERE organization_id=? AND customer_quote_id=?', [$org, (int) $b['customer_quote_id']]);
+        if ((int) $b['version_number'] < (int) $fam['v']) {
+            $newer = $this->one('SELECT folio,COALESCE(legacy_revision_number,version_number-1) AS revision FROM customer_quote_versions
+                WHERE organization_id=? AND customer_quote_id=? ORDER BY version_number DESC LIMIT 1', [$org, (int) $b['customer_quote_id']]);
+            throw new QuoteConflict('NOT_CURRENT_REVISION', "Hay una revisión más reciente que {$b['folio']} en su familia ({$newer['folio']}, Rev. {$newer['revision']}): genera la nueva revisión desde esa.", 409, 'revision_of');
         }
-        $b['next_revision'] = $max + 1;
-        $b['next_version'] = (int) ($this->one('SELECT MAX(version_number) AS m FROM customer_quote_versions WHERE organization_id=? AND customer_quote_id=?', [$org, (int) $b['customer_quote_id']])['m'] ?? 0) + 1;
+        $b['next_revision'] = (int) $fam['r'] + 1;
+        $b['next_version'] = (int) $fam['v'] + 1;
         return $b;
     }
 
@@ -282,7 +288,7 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
             $prior = $revBase ? null : $this->one("SELECT v.folio,ve.public_id AS id,v.document_status,v.internal_approval_status,v.client_decision_status,COALESCE(v.legacy_status,v.document_status) AS status,
                 (ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision
                 FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
-                WHERE v.organization_id=? AND v.requisition_id=? ORDER BY COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
+                WHERE v.organization_id=? AND v.requisition_id=? ORDER BY (ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft' AND v.internal_approval_status='not_requested' AND v.client_decision_status='not_recorded') DESC,COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
             if ($prior) {
                 $draft = ! (int) $prior['imported'] && $prior['document_status'] === 'draft' && $prior['internal_approval_status'] === 'not_requested' && $prior['client_decision_status'] === 'not_recorded';
                 throw $draft

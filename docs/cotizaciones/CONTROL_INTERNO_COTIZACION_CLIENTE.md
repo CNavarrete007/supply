@@ -14,6 +14,9 @@ su decisión, la adjudicación y la OC siguen bloqueados**.
 | **Autorizar** | Quien está asignado en **Autorizó** | Tarjeta 9 | «Autorizada internamente» |
 | **Devolver a borrador** (con motivo) | Comprador, Revisó o Autorizó asignados, mientras está en revisión | Tarjeta 9 | «Borrador» (vuelve a editarse; se borran revisión y autorización) |
 
+- **Editar** (tarjeta 8 o 9) sobre una cotización en revisión interna abre directamente esta devolución para el Comprador, Revisó
+  o Autorizó asignados (con la explicación «para editarla primero se devuelve a borrador»); al confirmar se abre en la tarjeta 6
+  en edición (4 dic 2026).
 - La tarjeta 9 muestra en cada cotización **quién sigue** («Pendiente: revisión de …») y solo le ofrece el botón a esa persona.
   El servidor lo vuelve a comprobar: la firma la hace la **sesión** de la persona asignada.
 - **Segregación de funciones:** Comprador, Revisó y Autorizó deben ser tres personas distintas (se valida al guardar el borrador y

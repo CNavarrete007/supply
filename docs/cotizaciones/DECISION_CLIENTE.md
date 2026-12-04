@@ -36,7 +36,7 @@ cambia.
 
 | Acción | Comportamiento |
 | --- | --- |
-| Editar | en preparación interna abre la tarjeta 6 (preparar/validar la propuesta; guardar sigue bloqueado). Enviada o decidida → no se edita; usar MODIFICAR DESDE REQ. (Rev. N) |
+| Editar | abre la tarjeta 6 para editar y actualizar (4 dic 2026): borrador de SupplyFlow → edición; importada, autorizada, enviada o decidida → **nueva revisión Rev. N+1** de su familia (la original no cambia); en revisión interna → **Devolver a borrador** (motivo y firma) y se abre en edición; si la requisición ya tiene su borrador → «Abrir el borrador …». Regla completa en `COTIZACION_CLIENTE.md` → «“Editar” (tarjetas 8 y 9)…» |
 | Ver PDF | visor formal (iframe aislado, Imprimir PDF) |
 | ENVIAR AL CLIENTE | solo en Autorizada internamente. Sin PDF oficial: explica que primero se emite en la tarjeta 7 (botón «Ir a la tarjeta 7»). Con PDF oficial: **registra el envío** que hizo el usuario (fecha, hora, medio, destinatario, nota) y la cotización pasa a «Enviada al cliente». SupplyFlow no envía correos (3 dic 2026, `ENTREGA_CLIENTE.md`) |
 | REGISTRAR DECISIÓN | en Enviada / Vencida: formulario con decisión (aprobada, solicita modificación, rechazada), fecha (no futura ni anterior a la emisión), hora, canal, quién decide por el cliente (se propone el contacto principal), comentario (obligatorio ≥ 10 caracteres al rechazar o pedir cambios) y evidencia PDF/PNG/JPG ≤ 8 MB (se guarda privada, detectada por su contenido). La fecha no puede ser anterior al envío. Avisa si se aprueba con la vigencia vencida. Al confirmar **se registra** en `customer_quote_decisions`, ligada al PDF enviado (3 dic 2026). Las importadas explican que no se modifican |

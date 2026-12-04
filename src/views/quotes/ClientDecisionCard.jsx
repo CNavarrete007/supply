@@ -94,9 +94,13 @@ export function ClientDecisionCard({ en = false, notify, refresh = 0, me = null,
   // Detalle fresco (versión, PDF oficial y envío) para los diálogos de envío y decisión.
   const fresh = async r => { try { return await getCustomerQuote(r.id); } catch { return null; } };
 
-  // «Editar»: el borrador de SupplyFlow vigente se abre en la tarjeta 6 ya cargado (misma regla que EDITAR de la tarjeta 8).
+  // «Editar»: el borrador de SupplyFlow vigente se abre en la tarjeta 6 ya cargado (misma regla que EDITAR de la tarjeta 8); una
+  // cotización autorizada, enviada, decidida o importada se abre como nueva revisión. En revisión interna, si a quien inició
+  // sesión le toca (Comprador, Revisó o Autorizó asignados), «Editar» la devuelve a borrador con motivo y firma y la abre en la
+  // tarjeta 6; si no, explica quién puede hacerlo. No hay atajo: el servidor exige la devolución antes de editar.
   const edit = r => {
     const t = editTarget(r, en);
+    if (!t.ok && internalStep(r, me?.public_id, en).actions.includes('return')) { setNotice(null); setStepFor({ row: r, step: 'return', thenEdit: true }); return; }
     if (!t.ok) { say(tx('Editar', 'Edit'), t.reason); return; }
     notify?.(tx('Editar cotización', 'Edit quote'), t.mode === 'revision' ? tx(`Se abrió ${r.folio} en la tarjeta 6 como nueva revisión editable; la original se conserva.`, `${r.folio} was opened in card 6 as a new editable revision; the original is kept.`)
       : tx(`Se abrió ${r.folio} en la tarjeta 6 para editar el borrador.`, `${r.folio} was opened in card 6 to edit the draft.`), 'info');
@@ -213,7 +217,13 @@ export function ClientDecisionCard({ en = false, notify, refresh = 0, me = null,
     {sel && <div className="space-y-3" data-testid="cqd-list">
       <div className="flex flex-wrap gap-1.5 text-[11px] font-bold" role="group" aria-label={tx('Etapa', 'Stage')}>{groups.map(([g, t]) => <button key={g} type="button" aria-pressed={group === g} onClick={() => { setGroup(g); setPage(1); setOpen({}); }} className={`px-3 py-1.5 rounded-full border transition-colors ${group === g ? 'bg-purple-600 border-purple-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{t}</button>)}</div>
       {stepFor && <InternalStepDialog row={stepFor.row} step={stepFor.step} me={me} en={en} onClose={() => setStepFor(null)}
-        onDone={res => { setStepFor(null); setNotice(res.text); notify?.(STEPS[stepFor.step][en ? 1 : 0], res.text, res.kind === 'ok' ? 'success' : 'warning'); onChanged?.(); }} />}
+        hint={stepFor.thenEdit ? tx(`${stepFor.row.folio} está en revisión interna: para editarla primero se devuelve a borrador. Al confirmar se abre en la tarjeta 6 para que la corrijas y guardes; después vuelve a pasar por Validar comprador, Revisión y Autorización.`,
+          `${stepFor.row.folio} is under internal review: to edit it, it is first returned to draft. On confirming it opens in card 6 so you can correct and save it; then it goes through Validate buyer, Review and Authorization again.`) : ''}
+        onDone={res => {
+          const { row, step, thenEdit } = stepFor; setStepFor(null); notify?.(STEPS[step][en ? 1 : 0], res.text, res.kind === 'ok' ? 'success' : 'warning'); onChanged?.();
+          if (thenEdit && res.kind === 'ok') { setNotice(null); edit({ ...row, document_status: 'draft', internal_approval_status: 'not_requested', client_decision_status: 'not_recorded', status_key: 'draft' }); return; }
+          setNotice(res.text);
+        }} />}
       {notice && <div role="status" data-testid="cqd-notice" className="flex flex-wrap items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span className="flex-1 min-w-[12rem]">{notice}</span>
         {goFormat && onOpenFormat && <button type="button" data-testid="cqd-go-format" onClick={() => onOpenFormat(goFormat)} className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-black">{tx('Ir a la tarjeta 7', 'Go to card 7')}</button>}</div>}
       {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}

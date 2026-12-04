@@ -194,7 +194,7 @@ final class QuoteReadRepository
         (SELECT JSON_OBJECT('folio',v.folio,'revision',COALESCE(v.legacy_revision_number,v.version_number-1),'status',COALESCE(v.legacy_status,v.document_status),'document_status',v.document_status,
             'internal_approval_status',v.internal_approval_status,'client_decision_status',v.client_decision_status,'imported',(ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL))
           FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
-          WHERE v.organization_id=r.organization_id AND v.requisition_id=r.id ORDER BY COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1) AS customer_quote";
+          WHERE v.organization_id=r.organization_id AND v.requisition_id=r.id ORDER BY (ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft' AND v.internal_approval_status='not_requested' AND v.client_decision_status='not_recorded') DESC,COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1) AS customer_quote";
     private const RFQ_REQ_FROM = ' JOIN requisitions r ON r.id=V.requisition_id AND r.organization_id=V.org_id JOIN business_entities re ON re.id=r.id AND re.organization_id=r.organization_id
         JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id';
 
@@ -206,7 +206,7 @@ final class QuoteReadRepository
     {
         foreach (['item_count', 'rfq_count', 'quote_count', 'min_quotes', 'unquoted_items'] as $k) { $i[$k] = (int) $i[$k]; }
         $i['has_po'] = (bool) $i['has_po'];
-        // Tarjeta 6: cotización al cliente vigente de la requisición (null = ninguna) y si es el borrador editable de SupplyFlow.
+        // Tarjeta 6: cotización al cliente de la requisición (null = ninguna; primero su borrador de SupplyFlow) y si es ese borrador editable.
         $cq = $i['customer_quote'] === null ? null : json_decode((string) $i['customer_quote'], true);
         if (is_array($cq)) {
             $cq['revision'] = (int) $cq['revision']; $cq['imported'] = (bool) $cq['imported'];
@@ -466,12 +466,13 @@ final class QuoteReadRepository
         $requisitionInfo = ['id' => $h['public_id'], 'folio' => $h['folio'], 'client_name' => $h['client_name'], 'internal_reference' => $h['internal_reference'], 'project' => $h['project'], 'contract' => $h['contract'],
             'budget_amount' => $h['budget_amount'], 'currency' => $h['currency'], 'need_date' => $h['need_date'], 'delivery_place' => $h['delivery_place'], 'client_tax_id' => $h['client_tax_id'], 'client_code' => $h['client_code'], 'min_quotes' => $h['min_quotes'] === null ? null : (int) $h['min_quotes'], 'review_folio' => $h['review_folio'],
             'item_count' => count(array_filter($map, static fn ($l) => $l['line_status'] === 'active'))];
-        // Latest client quote of the requisition (tarjeta 6 proposes the next revision). Read-only.
+        // Cotización al cliente de la requisición para la tarjeta 6 (lectura): primero su borrador interno de SupplyFlow, si existe (es
+        // la que se edita; en expedientes importados una requisición puede tener varias familias), y si no, la de revisión más alta.
         $cqv = $this->rows("SELECT ve.public_id AS id,v.folio,v.version_number,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision,v.document_status,v.client_decision_status,v.legacy_status,v.currency_code AS currency,v.total_amount,
               v.internal_approval_status,ve.row_version AS row_version,(ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported,
               (SELECT COUNT(*) FROM customer_quote_versions x WHERE x.organization_id=v.organization_id AND x.customer_quote_id=v.customer_quote_id) AS versions
             FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id
-            WHERE v.organization_id=? AND v.requisition_id=? ORDER BY COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
+            WHERE v.organization_id=? AND v.requisition_id=? ORDER BY (ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft' AND v.internal_approval_status='not_requested' AND v.client_decision_status='not_recorded') DESC,COALESCE(v.legacy_revision_number,v.version_number-1) DESC,v.version_number DESC,v.id DESC LIMIT 1", [$org, $rid]);
         $customerQuote = $cqv ? ['revision' => (int) $cqv[0]['revision'], 'version_number' => (int) $cqv[0]['version_number'], 'versions' => (int) $cqv[0]['versions'], 'row_version' => (int) $cqv[0]['row_version'],
             'imported' => (bool) $cqv[0]['imported'],
             // Tarjeta 6: borrador interno registrado en SupplyFlow que aún no se envía a revisión, autoriza ni envía (se puede editar).

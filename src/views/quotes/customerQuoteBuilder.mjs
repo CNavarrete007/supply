@@ -212,6 +212,30 @@ export function cqFromDraft(draft, compLines = [], f = {}) {
  * Decisión del usuario (27 nov 2026): las existentes pasan por «Solicitar modificación» (R3A). R3A solo aplica a requisiciones
  * capturadas en SupplyFlow; una cotización importada (incluidas las que siguen en «Borrador») se conserva en consulta.
  */
+/**
+ * Tarjeta 6 abierta con «Editar» de las tarjetas 8 o 9 para generar una nueva revisión (revBase = detalle interno de la base,
+ * prior = cotización de la requisición que da el comparativo: primero su borrador de SupplyFlow). Misma regla que el servidor
+ * (CustomerQuoteWriteRepository::revisionBase, 4 dic 2026): la base debe ser la última versión de SU familia. En los expedientes
+ * importados una requisición puede tener varias familias con folio propio (p. ej. dos COT del sistema original) y cada una se
+ * puede revisar. Solo se bloquea si la requisición ya tiene un borrador de SupplyFlow distinto (se edita ese: hay uno por
+ * requisición) o si la base ya tiene una revisión más reciente en su familia.
+ * @returns {{ mode: 'none'|'revision'|'block', block: string, draft?: object, status?: string }}
+ */
+export function cqRevisionGate(revBase, prior, en = false) {
+  const it = revBase?.item;
+  if (!it || !prior) return { mode: 'none', block: '' };
+  const m = (es, e) => (en ? e : es);
+  if (prior.editable_draft && prior.id !== it.id) {
+    return { mode: 'block', draft: prior, block: m(`La requisición ya tiene el borrador ${t(prior.folio)} (Rev. ${prior.revision}) registrado en SupplyFlow: solo hay un borrador por requisición y se edita ese. Ábrelo con el botón «Abrir el borrador».`,
+      `The requisition already has SupplyFlow draft ${t(prior.folio)} (Rev. ${prior.revision}): there is only one draft per requisition and that one is edited. Open it with the «Open draft» button.`) };
+  }
+  if (it.is_current === false) {
+    return { mode: 'block', block: m(`${t(it.folio)} ya tiene una revisión más reciente en su familia: ábrela desde la tarjeta 8 o 9 para generar la nueva revisión.`,
+      `${t(it.folio)} already has a newer revision in its family: open that one from card 8 or 9 to create the new revision.`) };
+  }
+  return { mode: 'revision', block: '', status: label(t(it.legacy_status) || t(it.status) || t(it.document_status), en) };
+}
+
 export function cqExistingBlock(prior, en = false) {
   if (!prior || prior.editable_draft) return '';
   const m = (es, e) => (en ? e : es);

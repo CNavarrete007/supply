@@ -8,7 +8,7 @@ import { STEPS, stepStatement, stepResult, validReason } from './cqApproval.mjs'
 const newKey = () => (typeof crypto.randomUUID === 'function' ? crypto.randomUUID()
   : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
 
-export function InternalStepDialog({ row, step, me, en = false, onClose, onDone }) {
+export function InternalStepDialog({ row, step, me, en = false, hint = '', onClose, onDone }) {
   const tx = (es, e) => (en ? e : es);
   const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(null); const [tried, setTried] = useState(false);
   const pending = useRef(null);
@@ -37,6 +37,7 @@ export function InternalStepDialog({ row, step, me, en = false, onClose, onDone 
       </div>
       <div className="p-5 space-y-3 text-xs text-slate-700">
         <p data-testid="cq-step-statement">{stepStatement(step, row, me?.name, en)}</p>
+        {hint && <p data-testid="cq-step-hint" className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-950">{hint}</p>}
         {isReturn && <label className="block"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Motivo de la devolución *', 'Reason for returning *')}</span>
           <textarea aria-label={tx('Motivo de la devolución', 'Reason for returning')} value={reason} onChange={ev => setReason(ev.target.value)} rows={3} maxLength={1000}
             className={`w-full px-3 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-purple-500 ${tried && !validReason(reason) ? 'border-rose-400' : 'border-slate-200'}`} />

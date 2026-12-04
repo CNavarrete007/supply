@@ -86,10 +86,11 @@ Autorizado por el usuario («Nueva revisión editable»): **EDITAR** (tarjeta 8)
   vigencia +30 días.
 - **Costo por partida:** la adjudicación vigente; si no hay, el **costo guardado en la revisión anterior**
   («Costo de la Rev. N», con su moneda original); si la revisión anterior no tenía esa partida, la mejor oferta registrada.
-- **Reglas del servidor:** la base debe ser la **revisión vigente** de la requisición (`409 NOT_CURRENT_REVISION` si hay una
-  más reciente); si ya hay un borrador, se edita ese (`409 DRAFT_EXISTS`); una cotización propia en revisión interna se
-  devuelve a borrador en la tarjeta 9 (`409 IN_REVIEW`). Después sigue el mismo flujo: editar, Validar comprador, revisión
-  y autorización.
+- **Reglas del servidor:** la base debe ser la **revisión vigente de su familia** (`409 NOT_CURRENT_REVISION` si su familia
+  tiene una más reciente; desde el 4 dic 2026 ya no importa que **otra** familia de la misma requisición tenga una revisión
+  más alta, ver la sección siguiente); si ya hay un borrador, se edita ese (`409 DRAFT_EXISTS`); una cotización propia en
+  revisión interna se devuelve a borrador (`409 IN_REVIEW`; desde el 4 dic 2026 «Editar» lo ofrece directamente). Después
+  sigue el mismo flujo: editar, Validar comprador, revisión y autorización.
 - **Requisición importada sin validación del contratista**: se abre igual; el
   «Comprador responsable» no es obligatorio en ese caso.
 - Servidor: `POST /api/v1/quotes/customer-quotes` acepta `revision_of` (solo en el alta) y la fuente de costo `previous`;
@@ -100,6 +101,42 @@ Autorizado por el usuario («Nueva revisión editable»): **EDITAR** (tarjeta 8)
 - Pruebas: `tests/customer_quote_revision_http_check.py` 21/21; `customer_quote_approval_ui_e2e.cjs` 26/26 (EDITAR sobre una
   autorizada → Rev. 1 → guardar); `quotes_ui_e2e.cjs` 240/240 (EDITAR sobre una enviada sin validación → nueva revisión);
   integridad SQL 42 verificaciones, 0 anomalías (3 nuevas de revisiones).
+
+## «Editar» (tarjetas 8 y 9) con varias cotizaciones por requisición y en revisión interna (4 dic 2026)
+
+Reporte del usuario: en la tarjeta 9, «Decisiones y aprobación por cliente», al dar clic en **Editar** quería que lo enviara a
+la tarjeta 6 y le dejara editar y actualizar la información; en varias cotizaciones se quedaba en un aviso.
+
+**Causa.** En los expedientes importados una misma requisición puede tener **varias cotizaciones con folio propio** (cada una
+es una *familia* con su revisión vigente). La regla anterior solo
+aceptaba la nueva revisión desde la cotización con la revisión **más alta de toda la requisición**: «Editar» en cualquier
+otra familia abría la tarjeta 6 con «Hay una revisión más reciente…» y no dejaba guardar (y el «Abriendo…» podía quedarse
+girando). Además, una cotización propia **en revisión interna** solo mostraba un aviso para ir a devolverla.
+
+**Regla vigente:**
+
+| Cotización en la que se da clic en Editar | Qué pasa |
+|---|---|
+| Borrador de SupplyFlow sin validar | Se abre en la tarjeta 6 en edición (`PUT` con `If-Match`) |
+| Importada, autorizada, enviada o decidida, vigente **en su familia** | Se abre como **nueva revisión Rev. N+1 de esa familia** (folio «base-N»), aunque otra familia de la requisición tenga una revisión más alta; la original no cambia |
+| Otra familia, cuando la requisición **ya tiene** su borrador de SupplyFlow | Aviso «La requisición ya tiene el borrador … solo hay un borrador por requisición» con el botón **Abrir el borrador …**, que lo carga en edición |
+| Propia **en revisión interna** (validada o revisada) y la sesión es Comprador, Revisó o Autorizó asignados | Se abre la ventana **Devolver a borrador** con la explicación, motivo obligatorio y firma; al confirmar se abre en la tarjeta 6 en edición. Después vuelve a pasar por Validar comprador, Revisión y Autorización |
+| Propia en revisión y la sesión **no** es de las asignadas | Aviso con el motivo (no se puede devolver) |
+| Revisión sustituida o cancelada | Aviso: se edita la vigente de su familia |
+
+- **Se conserva:** un solo borrador de SupplyFlow por requisición (`409 DRAFT_EXISTS`), la segregación Comprador/Revisó/Autorizó,
+  el motivo y la firma de la devolución, y la original sin cambios.
+- El comparativo de la tarjeta 6 (`GET /comparison` y la lista de requisiciones) entrega **primero el borrador de SupplyFlow
+  editable** de la requisición; si no hay, la revisión más alta (como antes).
+- La ayuda de «Revisión» dice «Siguiente revisión de la familia de FOLIO (Rev. N)» (antes nombraba la otra familia). Al abrir
+  desde Editar la tarjeta 6 se muestra desde su inicio (el aviso queda a la vista).
+- Servidor: `CustomerQuoteWriteRepository::revisionBase()` (vigencia por familia) y el orden de `QuoteReadRepository`.
+  **Sin cambios de base de datos ni de permisos** (siguen los 125 de `quotewrite`).
+- Pruebas (base sintética): `tests/customer_quote_family_revision_http_check.py` 18/18 (revisión desde la familia menor,
+  idempotencia, base intacta, `DRAFT_EXISTS`, `NOT_CURRENT_REVISION` por familia, la otra familia sí se revisa, comparativo, `428`);
+  `tests/frontend/customer_quote_edit_ui_e2e.cjs` 23/23 (los tres casos de Editar en la tarjeta 9 con `POST 201`, `return 200`
+  y `PUT 200`); unidades de `cqRevisionGate`. Comprobado además en solo lectura (escrituras abortadas) sobre una copia local de
+  expedientes importados: las importadas vigentes abren como «Nueva revisión Rev. N…» con Guardar disponible.
 
 ## Abrir desde las tarjetas 8 y 9 y volver a la matriz (30 nov 2026)
 

@@ -777,8 +777,8 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       const opened9 = page.locator('[data-testid="cq-revision-banner"], [data-testid="cq-block"]').first();
       await opened9.waitFor({ timeout: 20000 });
       const o9 = flat(await opened9.innerText());
-      check('Editar en cotización enviada/importada: abre la tarjeta 6 como nueva revisión (o indica cuál es la vigente)', (await page.getByRole('button', { name: /Cotización al cliente/ }).first().getAttribute('aria-pressed')) === 'true'
-        && (o9.startsWith(`Nueva revisión Rev. ${sent9.revision + 1} a partir de ${sent9.folio}`) || o9.includes('Hay una revisión más reciente')), o9);
+      check('Editar en cotización enviada/importada: abre la tarjeta 6 como nueva revisión (o el borrador único de la requisición)', (await page.getByRole('button', { name: /Cotización al cliente/ }).first().getAttribute('aria-pressed')) === 'true'
+        && (o9.startsWith(`Nueva revisión Rev. ${sent9.revision + 1} a partir de ${sent9.folio}`) || /ya tiene el borrador|revisión más reciente en su familia/.test(o9)), o9);
       if (o9.startsWith('Nueva revisión')) check('nueva revisión: Guardar disponible y la revisión propuesta es la siguiente', await page.getByRole('button', { name: /Guardar cotización al cliente/ }).isEnabled() && (await page.getByRole('textbox', { name: 'Revisión' }).inputValue()) === String(sent9.revision + 1));
     }
 

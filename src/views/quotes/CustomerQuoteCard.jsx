@@ -5,7 +5,7 @@ import { QuoteWriteStatus } from './QuoteWriteStatus.jsx';
 import { money } from './model.mjs';
 import { docModel, quoteDocHtml } from './quoteDocument.mjs';
 import { internalReference } from './rfq.mjs';
-import { CURRENCIES, emptyCq, linesFromComparison, priceLine, cqTotals, approvalLevel, validateCq, previewData, CQ_SAVE_STATUS, cqPayload, cqFromDraft, cqExistingBlock, cqSavedText, cqSaveError, cqReqOption, cqReqSummary, cqFromBase } from './customerQuoteBuilder.mjs';
+import { CURRENCIES, emptyCq, linesFromComparison, priceLine, cqTotals, approvalLevel, validateCq, previewData, CQ_SAVE_STATUS, cqPayload, cqFromDraft, cqExistingBlock, cqRevisionGate, cqSavedText, cqSaveError, cqReqOption, cqReqSummary, cqFromBase } from './customerQuoteBuilder.mjs';
 
 // Tarjeta 6 · Cotización formal al cliente (diseño Grupo Gerez). Partidas y costos salen de la adjudicación vigente o
 // de la mejor oferta registrada en MariaDB; precio de venta, descuento, IVA, Service Fee y nivel de aprobación se
@@ -53,6 +53,8 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     const openReq = toOpen;
     if (!openReq?.requisition_id) return undefined;
     const c = new AbortController();
+    // Desde «Editar» (tarjetas 8/9) se llega con la lista desplazada: se muestra el inicio de la tarjeta (aviso de revisión o de bloqueo).
+    cardRef.current?.scrollIntoView({ block: 'start' });
     // Sin validación del contratista (algunos expedientes importados) la requisición no está en la lista por comprador: se abre directo.
     const reqDetail = getRfqRequisition(openReq.requisition_id, c.signal).catch(e => { if (e?.status === 404 && openReq.revision_of) return { item: null }; throw e; });
     Promise.all([reqDetail, openReq.revision_of ? getCustomerQuoteInternal(openReq.revision_of, c.signal) : null]).then(([d, b]) => {
@@ -72,11 +74,11 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   // Borrador interno ya registrado en SupplyFlow para esta requisición: se abre para editarlo (If-Match = su versión).
   const draft = useLoad(s => getCustomerQuoteDraft(prior.id, s), [prior?.id, prior?.row_version], !!prior?.editable_draft);
   const base = prior?.editable_draft && draft.data?.item?.id === prior.id && draft.data.item.version === prior.row_version ? draft.data.item : null;
-  // Nueva revisión: la base debe ser la cotización vigente de la requisición (si hay una revisión más reciente, se abre esa).
-  const revMode = Boolean(revBase && prior && !prior.editable_draft && prior.id === revBase.item?.id);
-  const block = revMode ? '' : revBase && prior && !prior.editable_draft && prior.id !== revBase.item?.id
-    ? tx(`Hay una revisión más reciente que ${revBase.item?.folio} (${prior.folio}, Rev. ${prior.revision}): abre esa desde la tarjeta 8 para generar la nueva revisión.`, `There is a newer revision than ${revBase.item?.folio} (${prior.folio}): open that one from card 8.`)
-    : cqExistingBlock(prior, en);
+  // Nueva revisión desde «Editar» (tarjetas 8/9): la base debe ser la vigente de SU familia y la requisición no debe tener otro
+  // borrador de SupplyFlow (ver cqRevisionGate; el servidor aplica la misma regla).
+  const gate = cqRevisionGate(revBase, prior, en);
+  const revMode = gate.mode === 'revision';
+  const block = revBase ? gate.block : cqExistingBlock(prior, en);
   const policy = (cqSetup.data?.policies || []).find(p => /customer|client|cotiz/i.test(p.applies_to)) || null;
 
   // A newly loaded requisition brings its items/costs, currency, delivery place and the next revision number.
@@ -92,6 +94,10 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     setForm(f => cqFromDraft(draft.data, [], f).form); setLines(cqFromDraft(draft.data, linesFromComparison(comp.data.lines, df)).lines); setTouched({}); setSrvErr({});
   };
   useEffect(() => { applyDraft(); if (base) setMsg(m => (m?.kind === 'info' && /Abriendo|Opening/.test(m.text) ? null : m)); }, [base?.id, base?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Si lo abierto desde «Editar» termina en un aviso (bloqueo), el «Abriendo…» no se queda girando.
+  useEffect(() => { if (block) setMsg(m => (m?.kind === 'info' && /Abriendo|Opening/.test(m.text) ? null : m)); }, [block]);
+  // «Abrir el borrador»: deja la revisión pedida y edita el borrador de SupplyFlow que ya tiene la requisición.
+  const openExistingDraft = () => { setRevBase(null); setMsg(null); setSrvErr({}); setSaveTry(false); pending.current = null; };
   // Nueva revisión: todos los datos de la base en el formulario (costos de la revisión anterior cuando no hay adjudicación vigente).
   const applyRev = () => {
     if (!revMode || !comp.data) return;
@@ -156,7 +162,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     notify?.(tx('Cotización no guardada', 'Quote not saved'), e.text, 'warning');
   };
   useEffect(() => { if (msg && msg.kind !== 'info') setTimeout(() => document.querySelector('[data-testid="cq-result"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0); }, [msg]);
-  const saveOff = saving ? tx('Guardando…', 'Saving…') : block ? tx('No se guarda: la requisición ya tiene cotización al cliente (ver aviso arriba).', 'Not saved: the requisition already has a client quote (see notice above).')
+  const saveOff = saving ? tx('Guardando…', 'Saving…') : block ? (revBase ? tx('No se guarda: revisa el aviso de arriba.', 'Not saved: see the notice above.') : tx('No se guarda: la requisición ya tiene cotización al cliente (ver aviso arriba).', 'Not saved: the requisition already has a client quote (see notice above).'))
     : prior?.editable_draft && !base ? (draft.error ? tx('No se pudo abrir el borrador guardado; vuelve a seleccionar la requisición.', 'The saved draft could not be opened; select the requisition again.') : tx('Abriendo el borrador guardado…', 'Opening the saved draft…')) : '';
   const preparerRec = (S.contacts || []).find(c => c.id === form.preparer); const preparerName = preparerRec?.name || '';
   const people = cqSetup.data?.people || [];
@@ -189,9 +195,10 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
       <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 border-l-4 border-l-emerald-500 text-slate-700"><strong className="text-slate-900">{tx('Información visible:', 'Visible information:')}</strong> {tx('el cliente recibe descripción, cantidad, precio unitario de venta, impuestos, total, vigencia y condiciones comerciales.', 'the client receives description, quantity, unit selling price, taxes, total, validity and commercial terms.')}</div>
     </div>
     <QuoteWriteStatus en={en} />
-    {revMode && <div data-testid="cq-revision-banner" className="p-3.5 rounded-xl border border-violet-200 bg-violet-50/70 text-xs text-violet-950"><strong>{tx(`Nueva revisión Rev. ${(revBase.item.revision ?? 0) + 1} a partir de ${revBase.item.folio}`, `New revision Rev. ${(revBase.item.revision ?? 0) + 1} from ${revBase.item.folio}`)}</strong> · {tx(`la cotización ${revBase.item.folio} (${revBase.item.status}) se conserva sin cambios; al guardar se crea la nueva revisión como borrador interno.`, `${revBase.item.folio} is kept unchanged; saving creates the new revision as an internal draft.`)}</div>}
-    {base && <div data-testid="cq-edit-banner" className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs text-indigo-950"><strong>{tx('Editando el borrador', 'Editing draft')} {base.folio}</strong> · Rev. {base.revision} · {tx('versión', 'version')} {base.version} · {tx('borrador interno: no se ha enviado a revisión ni al cliente.', 'internal draft: not sent for review nor to the client.')}</div>}
-    {block && <p role="alert" data-testid="cq-block" className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{block}</span></p>}
+    {revMode && <div data-testid="cq-revision-banner" className="p-3.5 rounded-xl border border-violet-200 bg-violet-50/70 text-xs text-violet-950"><strong>{tx(`Nueva revisión Rev. ${(revBase.item.revision ?? 0) + 1} a partir de ${revBase.item.folio}`, `New revision Rev. ${(revBase.item.revision ?? 0) + 1} from ${revBase.item.folio}`)}</strong> · {tx(`la cotización ${revBase.item.folio} (${gate.status}) se conserva sin cambios; al guardar se crea la nueva revisión como borrador interno.`, `${revBase.item.folio} (${gate.status}) is kept unchanged; saving creates the new revision as an internal draft.`)}</div>}
+    {base && !revBase && <div data-testid="cq-edit-banner" className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs text-indigo-950"><strong>{tx('Editando el borrador', 'Editing draft')} {base.folio}</strong> · Rev. {base.revision} · {tx('versión', 'version')} {base.version} · {tx('borrador interno: no se ha enviado a revisión ni al cliente.', 'internal draft: not sent for review nor to the client.')}</div>}
+    {block && <div role="alert" data-testid="cq-block" className="flex flex-wrap items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span className="flex-1 min-w-[12rem]">{block}</span>
+      {gate.draft && <button type="button" data-testid="cq-open-draft" onClick={openExistingDraft} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-black">{tx(`Abrir el borrador ${gate.draft.folio}`, `Open draft ${gate.draft.folio}`)}</button>}</div>}
     {(setup.error || cqSetup.error || reqs.error || comp.error) && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{(setup.error || cqSetup.error || reqs.error || comp.error).message}</p>}
     {prior?.editable_draft && draft.error && <p role="alert" data-testid="cq-draft-error" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{tx(`No se pudo abrir el borrador ${prior.folio}: ${draft.error.message}`, `Could not open draft ${prior.folio}: ${draft.error.message}`)}</p>}
 
@@ -201,7 +208,9 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
         {lbl(tx('Requisición del cliente', 'Client requisition'), true, 'requisition', <select aria-label={tx('Requisición del cliente', 'Client requisition')} value={form.requisition} disabled={!form.buyer} onChange={e => pickRequisition(e.target.value)} className={ctl('requisition')}><option value="">{form.buyer ? tx('Seleccionar requisición...', 'Select requisition...') : tx('Seleccionar primero un comprador...', 'Select a buyer first...')}</option>{[...(extraReq && extraReq.buyer_key === form.buyer && !(reqs.data?.items || []).some(r => r.id === extraReq.id) ? [extraReq.noValidation && R?.id === extraReq.id ? { ...extraReq, folio: R.folio, client_name: R.client_name } : extraReq] : []), ...(reqs.data?.items || [])].map(r => { const o = cqReqOption(r, en); return <option key={r.id} value={r.id} data-kind={o.kind}>{o.label}</option>; })}</select>, form.buyer ? (reqs.data ? cqReqSummary(reqs.data.items, reqs.data.total, en) : tx('Consultando requisiciones…', 'Loading requisitions…')) : tx('Solo se muestran requisiciones del comprador seleccionado.', "Only the selected buyer's requisitions are shown."))}
         {lbl(tx('Folio de cotización', 'Quote folio'), false, null, <input aria-label={tx('Folio de cotización', 'Quote folio')} type="text" readOnly value={base?.folio || ''} placeholder={tx('Automático', 'Automatic')} className={ctl(null, 'font-bold')} />, base ? null : tx('Se asigna al guardar (COT-AAAA-NNNN).', 'Assigned on save (COT-YYYY-NNNN).'))}
         {lbl(tx('Referencia interna', 'Internal reference'), false, null, <input aria-label={tx('Referencia interna', 'Internal reference')} type="text" readOnly value={R ? internalReference(R) : ''} placeholder={tx('Automática desde la requisición', 'Automatic from the requisition')} className={ctl(null)} />)}
-        {lbl(tx('Revisión', 'Revision'), true, 'revision', <input aria-label={tx('Revisión', 'Revision')} type="text" readOnly value={form.revision} className={ctl('revision')} />, prior && !prior.editable_draft ? tx(`Vigente: ${prior.folio} (Rev. ${prior.revision}).`, `Current: ${prior.folio} (Rev. ${prior.revision}).`) : tx('Rev. 0 al guardar el borrador; las revisiones siguientes se originan con «Solicitar modificación».', 'Rev. 0 when saving the draft; later revisions start with "Request modification".'))}
+        {lbl(tx('Revisión', 'Revision'), true, 'revision', <input aria-label={tx('Revisión', 'Revision')} type="text" readOnly value={form.revision} className={ctl('revision')} />, revMode ? tx(`Siguiente revisión de la familia de ${revBase.item.folio} (Rev. ${revBase.item.revision ?? 0}).`, `Next revision of the ${revBase.item.folio} family (Rev. ${revBase.item.revision ?? 0}).`)
+          : base ? tx(`Revisión del borrador ${base.folio}; no cambia al guardar.`, `Revision of draft ${base.folio}; it does not change when saving.`)
+          : prior && !prior.editable_draft ? tx(`Vigente: ${prior.folio} (Rev. ${prior.revision}).`, `Current: ${prior.folio} (Rev. ${prior.revision}).`) : tx('Rev. 0 al guardar el borrador; las revisiones siguientes se originan con «Solicitar modificación».', 'Rev. 0 when saving the draft; later revisions start with "Request modification".'))}
         {lbl(tx('Fecha de emisión', 'Issue date'), true, 'issue_date', <input aria-label={tx('Fecha de emisión', 'Issue date')} type="date" value={form.issue_date} onChange={e => set('issue_date', e.target.value)} className={ctl('issue_date')} />)}
         {lbl(tx('Vigencia hasta', 'Valid until'), true, 'valid_until', <input aria-label={tx('Vigencia hasta', 'Valid until')} type="date" value={form.valid_until} min={form.issue_date} onChange={e => set('valid_until', e.target.value)} className={ctl('valid_until')} />)}
         {lbl(tx('Moneda de cotización / cliente', 'Quote / client currency'), true, 'currency', <select aria-label={tx('Moneda de cotización / cliente', 'Quote / client currency')} value={form.currency} onChange={e => set('currency', e.target.value)} className={ctl('currency')}>{CURRENCIES.map(([c, es, e2]) => <option key={c} value={c}>{c} - {en ? e2 : es}</option>)}</select>, tx('Todos los precios visibles al cliente y el PDF se expresarán en esta moneda.', 'All prices visible to the client and the PDF will be in this currency.'))}

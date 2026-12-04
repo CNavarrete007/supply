@@ -1,7 +1,7 @@
 // Cotizaciones › Cotización formal al cliente · lógica pura. node --test tests/frontend/customer_quote_builder.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyCq, addDays, convert, linesFromComparison, priceLine, cqTotals, approvalLevel, validateCq, previewData, CQ_STATUSES, DEFAULT_PDF_NOTES, CQ_SAVE_STATUS, cqPayload, cqFromDraft, cqExistingBlock, cqSavedText, cqSaveError, cqReqOption, cqReqSummary, bestOffer } from '../../src/views/quotes/customerQuoteBuilder.mjs';
+import { emptyCq, addDays, convert, linesFromComparison, priceLine, cqTotals, approvalLevel, validateCq, previewData, CQ_STATUSES, DEFAULT_PDF_NOTES, CQ_SAVE_STATUS, cqPayload, cqFromDraft, cqExistingBlock, cqRevisionGate, cqSavedText, cqSaveError, cqReqOption, cqReqSummary, bestOffer } from '../../src/views/quotes/customerQuoteBuilder.mjs';
 import { customerQuoteHtml } from '../../src/views/quotes/model.mjs';
 
 const f0 = { ...emptyCq('2026-09-24'), buyer: 'b', requisition: 'r', preparer: 'u', reviewer: 'rv', approver: 'ap', currency: 'USD', usd_mxn: '17.25', eur_mxn: '18.9', sf_pct: '5' };
@@ -222,4 +222,20 @@ test('nueva revisión: el formulario toma los datos de la base y el costo de la 
   assert.equal('revision_of' in cqPayload(form, lines, true, 'v1'), false, 'la edición no lleva revision_of');
   const dr = cqFromDraft({ item: { id: 'v2', supersedes_id: 'v1', currency: 'MXN' }, items: [{ line_id: 'l1', quantity: '3', handling: '10', margin: '22', cost_source_text: 'Costo de la Rev. 0 (COT-2026-0015)', original_cost_amount: '25', original_cost_currency: 'USD', cost_amount: '450' }] }, comp.slice(0, 1));
   assert.deepEqual([dr.lines[0].source, dr.lines[0].quote_id, dr.lines[0].cost_unit, dr.lines[0].cost_currency, dr.lines[0].margin], ['previous', 'v1', '25', 'USD', '22'], 'al reabrir la revisión conserva el costo de la revisión anterior');
+});
+
+test('tarjeta 6 · «Editar» de una familia que no es la de revisión más alta (4 dic 2026): revisión, borrador único o familia ya revisada', () => {
+  const base = { item: { id: 'v1', folio: 'CQ-0001', is_current: true, status: 'Aprobada', document_status: 'legacy_unresolved' } };
+  const other = { id: 'v9', folio: 'CQ-0002', revision: 3, editable_draft: false, imported: true, legacy_status: 'Aprobada' };
+  assert.deepEqual(cqRevisionGate(null, other), { mode: 'none', block: '' }); assert.deepEqual(cqRevisionGate(base, null), { mode: 'none', block: '' });
+  const g = cqRevisionGate(base, other);
+  assert.equal(g.mode, 'revision', 'otra familia con revisión más alta ya no bloquea'); assert.equal(g.block, ''); assert.equal(g.status, 'Aprobada', 'estatus legible, no la clave interna');
+  assert.equal(cqRevisionGate({ item: { ...base.item, status: '', document_status: 'legacy_unresolved' } }, other).mode, 'revision');
+  const d = cqRevisionGate(base, { ...other, id: 'v5', folio: 'CQ-0001-1', revision: 1, editable_draft: true, imported: false });
+  assert.equal(d.mode, 'block'); assert.equal(d.draft.id, 'v5', 'ofrece abrir el borrador existente');
+  assert.match(d.block, /ya tiene el borrador CQ-0001-1 \(Rev\. 1\).*solo hay un borrador por requisición/);
+  assert.match(cqRevisionGate(base, { ...other, id: 'v5', editable_draft: true }, true).block, /only one draft per requisition/);
+  assert.equal(cqRevisionGate({ item: { ...base.item, id: 'v5' } }, { ...other, id: 'v5', editable_draft: true }).mode, 'revision', 'la base es el propio borrador: sin bloqueo');
+  const n = cqRevisionGate({ item: { ...base.item, is_current: false } }, other);
+  assert.equal(n.mode, 'block'); assert.equal(n.draft, undefined); assert.match(n.block, /CQ-0001 ya tiene una revisión más reciente en su familia/);
 });

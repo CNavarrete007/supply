@@ -3,7 +3,7 @@ import { Loader2, AlertCircle, Search, Lock, ChevronLeft, ChevronRight, X, Alert
 import { listCustomerQuotes } from './api';
 import { money } from './model.mjs';
 import { CQM_STATUSES, statusText, statusTone, clientCards, approvalBadge, decisionText, canValidateBuyer, deleteBlock, folioConfirmed, changeTarget, matrixCaption, editTarget } from './cqMatrix.mjs';
-import { internalStep } from './cqApproval.mjs';
+import { internalStep, STEPS } from './cqApproval.mjs';
 import { InternalStepDialog } from './InternalStepDialog.jsx';
 
 // Tarjeta 8 · Matriz de cotizaciones al cliente. Lee de MariaDB todas las revisiones registradas
@@ -53,7 +53,13 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
   };
   const modify = v => { const t = changeTarget(v); (t.can_request_change ? onRequestChange : onBlocked)?.(t); };
   // EDITAR: el borrador de SupplyFlow vigente se abre en la tarjeta 6 ya cargado; en otro caso se explica por qué y qué hacer.
-  const edit = v => { const t = editTarget(v, en); if (t.ok) { onEdit?.(v); return; } setNotice({ folio: v.folio, msg: t.reason }); notify?.(tx('Editar', 'Edit'), t.reason, 'warning'); };
+  // EDITAR: igual que en la tarjeta 9. En revisión interna, a quien le toca (Comprador, Revisó o Autorizó) se le ofrece devolverla a
+  // borrador con motivo y firma; al confirmar se abre en la tarjeta 6.
+  const edit = v => {
+    const t = editTarget(v, en); if (t.ok) { onEdit?.(v); return; }
+    if (internalStep(v, me?.public_id, en).actions.includes('return')) { setNotice(null); setStepFor({ row: v, step: 'return', thenEdit: true }); return; }
+    setNotice({ folio: v.folio, msg: t.reason }); notify?.(tx('Editar', 'Edit'), t.reason, 'warning');
+  };
   // «Ver en la tarjeta 8» (desde la tarjeta 6): abre «Todas» buscando el folio guardado.
   useEffect(() => { if (focus) { setInput(focus); setClient('all'); setPage(1); onFocused?.(); } }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   const askDelete = v => { setDel(v); setTyped(''); setDelErr(''); };
@@ -118,7 +124,13 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
         <span className="text-xs font-bold self-start sm:self-auto"><button type="button" aria-label={tx('Cerrar matriz', 'Close matrix')} onClick={() => { setClient(null); setNotice(null); }} className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 transition-colors cursor-pointer"><X className="w-3.5 h-3.5" /></button></span>
       </div>
       {stepFor && <InternalStepDialog row={stepFor.row} step={stepFor.step} me={me} en={en} onClose={() => setStepFor(null)}
-        onDone={res => { setStepFor(null); setNotice({ folio: stepFor.row.folio, msg: res.text }); notify?.(tx('Validar comprador', 'Validate buyer'), res.text, res.kind === 'ok' ? 'success' : 'warning'); onChanged?.(); }} />}
+        hint={stepFor.thenEdit ? tx(`${stepFor.row.folio} está en revisión interna: para editarla primero se devuelve a borrador. Al confirmar se abre en la tarjeta 6 para que la corrijas y guardes; después vuelve a pasar por Validar comprador, Revisión y Autorización.`,
+          `${stepFor.row.folio} is under internal review: to edit it, it is first returned to draft. On confirming it opens in card 6 so you can correct and save it; then it goes through Validate buyer, Review and Authorization again.`) : ''}
+        onDone={res => {
+          const { row, step, thenEdit } = stepFor; setStepFor(null); notify?.(STEPS[step][en ? 1 : 0], res.text, res.kind === 'ok' ? 'success' : 'warning'); onChanged?.();
+          if (thenEdit && res.kind === 'ok') { setNotice(null); onEdit?.({ ...row, document_status: 'draft', internal_approval_status: 'not_requested', client_decision_status: 'not_recorded', status_key: 'draft' }); return; }
+          setNotice({ folio: row.folio, msg: res.text });
+        }} />}
       {notice && <div role="status" data-testid="cqm-notice" className="mb-4 flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{notice.msg}</span></div>}
       {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-3"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto">

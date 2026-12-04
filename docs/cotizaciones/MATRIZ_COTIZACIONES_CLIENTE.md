@@ -92,9 +92,14 @@ en la tarjeta 6».
 | Cotización | EDITAR |
 |---|---|
 | Borrador creado en SupplyFlow, vigente, sin validar | Abre la tarjeta 6 en modo edición |
-| **Importada** del sistema original (cualquier estatus), **autorizada**, **enviada** o **decidida** (vigente) | Abre la tarjeta 6 con **todos sus datos** como **nueva revisión Rev. N+1** que se edita y guarda; la original **no se modifica** (ver `COTIZACION_CLIENTE.md` → «Nueva revisión desde EDITAR») |
-| En revisión interna (validada o revisada) | Explica que se devuelve a borrador (con motivo) en la tarjeta 9 y después se edita |
-| Revisión sustituida o cancelada | Explica que se edita la vigente |
+| **Importada** del sistema original (cualquier estatus), **autorizada**, **enviada** o **decidida** (vigente en su familia) | Abre la tarjeta 6 con **todos sus datos** como **nueva revisión Rev. N+1** de su familia que se edita y guarda; la original **no se modifica** (ver `COTIZACION_CLIENTE.md` → «Nueva revisión desde EDITAR») |
+| Otra cotización de una requisición que **ya tiene** su borrador de SupplyFlow | La tarjeta 6 avisa que hay un solo borrador por requisición y ofrece **Abrir el borrador …** (4 dic 2026) |
+| En revisión interna (validada o revisada) | Si la sesión es Comprador, Revisó o Autorizó asignados: ventana **Devolver a borrador** (motivo y firma) y, al confirmar, se abre en la tarjeta 6 en edición (4 dic 2026). Si no: explica el motivo |
+| Revisión sustituida o cancelada | Explica que se edita la vigente de su familia |
+
+Desde el 4 dic 2026 la «vigente» se cuenta **por familia**: una requisición importada con varias cotizaciones de folio propio
+ya no bloquea Editar en las de revisión menor (ver `COTIZACION_CLIENTE.md` → «“Editar” (tarjetas 8 y 9) con varias
+cotizaciones por requisición…»).
 
 Pruebas: `customer_quote_write_ui_e2e.cjs` 33/33 (guardar → Ver matriz → EDITAR → guardar → «Ver en la tarjeta 8»),
 `quotes_ui_e2e.cjs` 236/236, `customer_quote_approval_ui_e2e.cjs` 20/20, unidades (`editTarget`).
