@@ -15,14 +15,16 @@ use Throwable;
  * - createModificationRequest(): «Solicitud de modificación de Orden de Compra» (tarjeta 2, SOLICITAR MODIFICACIÓN):
  *   inserta la solicitud PENDIENTE en purchase_order_modification_requests (folio MOD-AÑO-0000), el evento en el historial
  *   de la OC (workflow_events, destinatario = quien autoriza), la notificación a quien autoriza y la bitácora.
- * - recordBuyerSignature() (8 dic 2026, autorizado por el usuario): firma «Compró / Comprador» de la tarjeta 6. Un Master Admin
- *   registra, a nombre del comprador asignado a la OC, la imagen PNG de su firma manuscrita (archivo privado supplyflow_po_private_v1)
- *   y su evidencia en signature_evidence: firmante (comprador), quién la capturó y con qué sesión, fecha, confirmación explícita,
- *   SHA-256 de la imagen y SHA-256 del contenido de la revisión firmada. Solo revisión vigente, no cancelada ni sustituida y SIN
- *   firma de comprador previa (las existentes, importadas o no, se conservan: no se reemplazan).
+ * - recordSignature() (autorizado por el usuario: «Compró / Comprador» 8 dic 2026; «Preparó» y «Autorizó» después): firmas
+ *   de la tarjeta 6. Un Master Admin registra, a nombre de la persona asignada en la OC (comprador, quien preparó o quien
+ *   autoriza), la imagen PNG de su firma manuscrita (archivo privado supplyflow_po_private_v1) y su evidencia en signature_evidence:
+ *   firmante, quién la capturó y con qué sesión, fecha, confirmación explícita, SHA-256 de la imagen y SHA-256 del contenido de la
+ *   revisión firmada. Solo revisión vigente, no cancelada ni sustituida y SIN firma previa de ese rol (las existentes, importadas o
+ *   no, se conservan: no se reemplazan). «Autorizó» solo en una OC cuya autorización YA está otorgada: es evidencia de esa
+ *   autorización, no la otorga.
  * La OC NO se modifica (ni su fila ni su estatus): la persona autorizadora decide después. Sin UPDATE de registros de negocio
- * ni DELETE: no aprueba ni rechaza solicitudes, no genera la Rev. N (MODIFICAR OC), no registra las firmas Preparó/Autorizó
- * (son de autorización) y no edita, cancela ni elimina OC.
+ * ni DELETE: no aprueba ni rechaza solicitudes, no genera la Rev. N (MODIFICAR OC), no autoriza, emite, edita, cancela ni
+ * elimina OC.
  * Cada escritura: transacción, Idempotency-Key, bloqueo por organización, independencia solicitante ≠ autorizador.
  */
 final class PurchaseOrderWriteRepository
@@ -42,8 +44,15 @@ final class PurchaseOrderWriteRepository
     /** Almacenamiento privado de las firmas de OC (volumen de la API, fuera del sitio público; direccionado por SHA-256). */
     public const PO_STORAGE = 'supplyflow_po_private_v1';
     public const SIGN_CANON = 'sf-po-sign-v1';
-    /** Mismo criterio que registeredSignature() de la pantalla: rol del comprador en español o inglés. */
-    private const BUYER_ROLE_SQL = "(LOWER(s.signature_role) LIKE '%buy%' OR LOWER(s.signature_role) LIKE '%compr%')";
+    /**
+     * Firmas de la tarjeta 6: columna de la persona asignada en la OC, rótulo del formato y fragmentos del rol registrado (mismo
+     * criterio que registeredSignature() de la pantalla; cubre los roles importados «buyer», «prepared» y «approver»).
+     */
+    public const SIGN_ROLES = [
+        'buyer' => ['column' => 'buyer_user_id', 'label' => 'Compró / Comprador', 'who' => 'el comprador', 'match' => ['buy', 'compr']],
+        'preparer' => ['column' => 'preparer_user_id', 'label' => 'Preparó', 'who' => 'quien preparó la OC', 'match' => ['prep', 'revis', 'review']],
+        'authorizer' => ['column' => 'authorizer_user_id', 'label' => 'Autorizó', 'who' => 'quien autoriza la OC', 'match' => ['auth', 'autori', 'approv', 'aprob']],
+    ];
     private mysqli $db;
     private string $root;
 
@@ -334,12 +343,18 @@ final class PurchaseOrderWriteRepository
         });
     }
 
+    private static function roleSql(string $role): string
+    {
+        return '(' . implode(' OR ', array_map(static fn ($m) => "LOWER(s.signature_role) LIKE '%{$m}%'", self::SIGN_ROLES[$role]['match'])) . ')';
+    }
+
     /** Revisión de OC con lo necesario para la firma (o null). */
     private function poForSignature(int $org, string $poPublicId): ?array
     {
         $state = PurchaseOrderReadRepository::STATE;
         $latest = PurchaseOrderReadRepository::LATEST;
-        return $this->one("SELECT po.id,po.folio,po.version_number,po.legacy_revision_number,po.series_public_id,po.buyer_user_id,po.supplier_id,po.order_date,po.commitment_date,
+        return $this->one("SELECT po.id,po.folio,po.version_number,po.legacy_revision_number,po.series_public_id,po.buyer_user_id,po.preparer_user_id,po.authorizer_user_id,
+                po.approval_status,po.authorized_at,po.supplier_id,po.order_date,po.commitment_date,
                 po.currency_code,po.subtotal_amount,po.tax_amount,po.total_amount,{$state} AS state_key,({$latest}) AS is_latest
             FROM purchase_orders po JOIN business_entities e ON e.id=po.id AND e.organization_id=po.organization_id
             WHERE po.organization_id=? AND e.public_id=? AND e.entity_kind='purchase_order' AND e.archived_at IS NULL", [$org, $poPublicId]);
@@ -388,15 +403,25 @@ final class PurchaseOrderWriteRepository
         return ['id' => $id, 'public_id' => $public];
     }
 
+    /** La autorización de la OC ya está otorgada (aprobada, autorizada en el sistema anterior, con fecha de autorización o emitida). */
+    private static function poAuthorized(array $po): bool
+    {
+        return in_array($po['approval_status'], ['approved', 'authorized_legacy'], true) || $po['authorized_at'] !== null
+            || in_array($po['state_key'], self::AUTHORIZED_STATES, true);
+    }
+
     /**
-     * Tarjeta 6 · «Compró / Comprador»: registra la firma del comprador asignado a la OC (captura de un Master Admin a su nombre).
+     * Tarjeta 6 · firma «Compró / Comprador», «Preparó» o «Autorizó»: registra la firma de la persona asignada a ese rol en la OC
+     * (captura de un Master Admin a su nombre). Es evidencia: la OC y su estatus no cambian.
      * @param array{id:int,session_id:int,public_id:string} $actor
      */
-    public function recordBuyerSignature(int $org, array $actor, string $poPublicId, array $p, string $key): array
+    public function recordSignature(int $org, array $actor, string $role, string $poPublicId, array $p, string $key): array
     {
+        $cfg = self::SIGN_ROLES[$role] ?? throw new PurchaseOrderConflict('SIGNATURE_ROLE_UNKNOWN', 'Firma no reconocida.', 404);
         $actorId = (int) $actor['id'];
-        $payload = ['purchase_order_id' => $poPublicId, 'buyer_id' => $p['buyer_id'], 'image_sha256' => $p['sha256'], 'consent' => true];
-        return $this->atomic('supplyflow.po.org.' . $org, $org, $actorId, 'po.signature.buyer', $key, $payload, function () use ($org, $actor, $actorId, $poPublicId, $p): array {
+        $code = strtoupper($role);
+        $payload = ['purchase_order_id' => $poPublicId, $role . '_id' => $p['signer_id'], 'image_sha256' => $p['sha256'], 'consent' => true];
+        return $this->atomic('supplyflow.po.org.' . $org, $org, $actorId, 'po.signature.' . $role, $key, $payload, function () use ($org, $actor, $actorId, $role, $cfg, $code, $poPublicId, $p): array {
             $po = $this->poForSignature($org, $poPublicId);
             if (! $po) {
                 throw new PurchaseOrderConflict('PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.', 404);
@@ -407,64 +432,74 @@ final class PurchaseOrderWriteRepository
             if (in_array($po['state_key'], ['cancelled', 'superseded'], true)) {
                 throw new PurchaseOrderConflict('PO_CLOSED', 'La OC está cancelada o sustituida: no admite firmas nuevas.', 409);
             }
-            if ($po['buyer_user_id'] === null) {
-                throw new PurchaseOrderConflict('BUYER_REQUIRED', 'La OC ' . $po['folio'] . ' no tiene comprador asignado: no hay a nombre de quién registrar la firma.', 409);
+            if ($po[$cfg['column']] === null) {
+                throw new PurchaseOrderConflict($code . '_REQUIRED', 'La OC ' . $po['folio'] . ' no tiene asignado a ' . $cfg['who'] . ': no hay a nombre de quién registrar la firma «' . $cfg['label'] . '».', 409);
             }
-            $buyer = $this->user($org, 'id', (string) $po['buyer_user_id']);
-            if (! $buyer || $buyer['public_id'] !== $p['buyer_id']) {
-                throw new PurchaseOrderConflict('BUYER_CHANGED', 'El comprador de la OC ' . $po['folio'] . ' cambió desde que se abrió el formato. Actualiza el formato.', 409, 'buyer');
+            $signer = $this->user($org, 'id', (string) $po[$cfg['column']]);
+            if (! $signer || $signer['public_id'] !== $p['signer_id']) {
+                throw new PurchaseOrderConflict($code . '_CHANGED', 'La persona asignada a «' . $cfg['label'] . '» en la OC ' . $po['folio'] . ' cambió desde que se abrió el formato. Actualiza el formato.', 409, $role);
             }
-            if ($buyer['status_code'] !== 'active' || ! (int) $buyer['person_active']) {
-                throw new PurchaseOrderConflict('BUYER_INACTIVE', 'El comprador ' . $buyer['name'] . ' está inactivo: no se registra una firma a su nombre.', 409, 'buyer');
+            if ($signer['status_code'] !== 'active' || ! (int) $signer['person_active']) {
+                throw new PurchaseOrderConflict($code . '_INACTIVE', $signer['name'] . ' está inactivo(a): no se registra una firma «' . $cfg['label'] . '» a su nombre.', 409, $role);
             }
-            if ($prev = $this->one('SELECT s.signed_at FROM signature_evidence s WHERE s.organization_id=? AND s.entity_id=? AND ' . self::BUYER_ROLE_SQL . ' ORDER BY s.signed_at DESC,s.id DESC LIMIT 1', [$org, $po['id']])) {
-                throw new PurchaseOrderConflict('SIGNATURE_EXISTS', 'La OC ' . $po['folio'] . ' ya tiene la firma «Compró / Comprador»' . ($prev['signed_at'] ? ' (' . substr((string) $prev['signed_at'], 0, 10) . ')' : '') . ': se conserva y no se reemplaza.', 409);
+            if ($role === 'authorizer') {
+                if ($po['preparer_user_id'] !== null && (int) $po['preparer_user_id'] === (int) $po['authorizer_user_id']) {
+                    throw new PurchaseOrderConflict('SIGNER_NOT_INDEPENDENT', 'En la OC ' . $po['folio'] . ' la misma persona preparó y autoriza: la firma «Autorizó» no se registra (sin autoaprobación).', 409);
+                }
+                if (! self::poAuthorized($po)) {
+                    throw new PurchaseOrderConflict('PO_NOT_AUTHORIZED', 'La OC ' . $po['folio'] . ' aún no está autorizada: la firma «Autorizó» se registra solo como evidencia de una autorización ya otorgada (autorizar la OC sigue bloqueado).', 409);
+                }
+            }
+            if ($prev = $this->one('SELECT s.signed_at FROM signature_evidence s WHERE s.organization_id=? AND s.entity_id=? AND ' . self::roleSql($role) . ' ORDER BY s.signed_at DESC,s.id DESC LIMIT 1', [$org, $po['id']])) {
+                throw new PurchaseOrderConflict('SIGNATURE_EXISTS', 'La OC ' . $po['folio'] . ' ya tiene la firma «' . $cfg['label'] . '»' . ($prev['signed_at'] ? ' (' . substr((string) $prev['signed_at'], 0, 10) . ')' : '') . ': se conserva y no se reemplaza.', 409);
             }
             $capturer = $this->user($org, 'id', (string) $actorId);
             $rev = $po['legacy_revision_number'] !== null ? (int) $po['legacy_revision_number'] : ((int) $po['version_number'] - 1);
             $content = $this->poContentHash($org, $po);
             $file = $this->signatureFile($org, $actorId, $p);
             $now = self::now();
-            $consent = mb_substr(($capturer['name'] ?? 'Un Master Admin') . ' registra en SupplyFlow la firma manuscrita digitalizada «Compró / Comprador» de ' . $buyer['name']
-                . ' en la orden de compra ' . $po['folio'] . ' (Rev. ' . $rev . ') y confirma que corresponde a esa persona y que cuenta con su autorización para registrarla.', 0, 1000);
-            $signer = ['public_id' => $buyer['public_id'], 'name' => $buyer['name'], 'email' => $buyer['email'], 'role' => 'Compró / Comprador'];
+            $consent = mb_substr(($capturer['name'] ?? 'Un Master Admin') . ' registra en SupplyFlow la firma manuscrita digitalizada «' . $cfg['label'] . '» de ' . $signer['name']
+                . ' en la orden de compra ' . $po['folio'] . ' (Rev. ' . $rev . ') y confirma que corresponde a esa persona y que cuenta con su autorización para registrarla.'
+                . ($role === 'authorizer' ? ' Es evidencia de la autorización ya otorgada; no cambia el estatus de la OC.' : ''), 0, 1000);
+            $signerSnap = ['public_id' => $signer['public_id'], 'name' => $signer['name'], 'email' => $signer['email'], 'role' => $cfg['label']];
             $captured = ['public_id' => $actor['public_id'], 'name' => $capturer['name'] ?? null, 'email' => $capturer['email'] ?? null];
-            $evidence = hash('sha256', self::json(['document' => bin2hex($content), 'signature' => $p['sha256'], 'signer' => $signer, 'captured_by' => $captured, 'signed_at' => $now, 'consent' => $consent]), true);
-            $this->insert('signature_evidence', ['organization_id' => $org, 'entity_id' => $po['id'], 'signature_role' => 'buyer',
-                'method_label' => 'Firma manuscrita digitalizada (PNG) capturada en SupplyFlow por un Master Admin a nombre del comprador',
-                'signature_file_id' => $file['id'], 'signer_user_id' => $buyer['id'], 'captured_by_user_id' => $actorId, 'capture_auth_session_id' => (int) $actor['session_id'],
-                'capture_actor_snapshot' => self::json($captured), 'signer_snapshot' => self::json($signer), 'signed_at' => $now,
+            $evidence = hash('sha256', self::json(['document' => bin2hex($content), 'signature' => $p['sha256'], 'signer' => $signerSnap, 'captured_by' => $captured, 'signed_at' => $now, 'consent' => $consent]), true);
+            $this->insert('signature_evidence', ['organization_id' => $org, 'entity_id' => $po['id'], 'signature_role' => $role,
+                'method_label' => 'Firma manuscrita digitalizada (PNG) capturada en SupplyFlow por un Master Admin a nombre de ' . $cfg['who'],
+                'signature_file_id' => $file['id'], 'signer_user_id' => $signer['id'], 'captured_by_user_id' => $actorId, 'capture_auth_session_id' => (int) $actor['session_id'],
+                'capture_actor_snapshot' => self::json($captured), 'signer_snapshot' => self::json($signerSnap), 'signed_at' => $now,
                 'document_sha256' => $content, 'signature_sha256' => hex2bin($p['sha256']), 'evidence_sha256' => $evidence, 'hash_origin' => 'server', 'hashing_scope' => 'purchase_order_version',
                 'canonicalization_version' => self::SIGN_CANON, 'signed_payload_schema_version' => 1, 'consent_statement_snapshot' => $consent, 'consent_recorded_at' => $now,
                 'integrity_verification_status' => 'verified']);
-            $after = ['purchase_order' => $po['folio'], 'revision' => $rev, 'role' => 'buyer', 'signer' => $signer, 'captured_by' => $captured, 'file' => $file['public_id'],
+            $after = ['purchase_order' => $po['folio'], 'revision' => $rev, 'role' => $role, 'signer' => $signerSnap, 'captured_by' => $captured, 'file' => $file['public_id'],
                 'signature_sha256' => $p['sha256'], 'document_sha256' => bin2hex($content), 'width' => $p['width'], 'height' => $p['height']];
             $event = self::json($after);
             $this->insert('workflow_events', ['organization_id' => $org, 'entity_id' => $po['id'], 'public_id' => self::uuid(), 'workflow_code' => 'purchase_order',
-                'action_code' => 'po.signature.buyer.recorded', 'from_state' => null, 'to_state' => null, 'actor_user_id' => $actorId, 'target_user_id' => $buyer['id'],
-                'comment_text' => 'Firma «Compró / Comprador» de ' . $buyer['name'] . ' registrada por ' . ($capturer['name'] ?? 'un Master Admin'),
+                'action_code' => 'po.signature.' . $role . '.recorded', 'from_state' => null, 'to_state' => null, 'actor_user_id' => $actorId, 'target_user_id' => $signer['id'],
+                'comment_text' => 'Firma «' . $cfg['label'] . '» de ' . $signer['name'] . ' registrada por ' . ($capturer['name'] ?? 'un Master Admin'),
                 'payload_schema_version' => 1, 'payload_json' => $event, 'occurred_at' => $now, 'recorded_at' => $now, 'content_sha256' => hash('sha256', $event, true), 'provenance' => 'system']);
             $this->insert('audit_events', ['organization_id' => $org, 'public_id' => self::uuid(), 'subject_entity_id' => $po['id'], 'actor_user_id' => $actorId, 'module_code' => 'purchase_orders',
-                'action_code' => 'po.signature.buyer.record', 'result_code' => 'success', 'occurred_at' => $now, 'recorded_at' => $now,
+                'action_code' => 'po.signature.' . $role . '.record', 'result_code' => 'success', 'occurred_at' => $now, 'recorded_at' => $now,
                 'changes_json' => self::json(['before' => null, 'after' => $after]), 'source_kind' => 'system']);
-            return ['purchase_order_id' => $poPublicId, 'purchase_order_folio' => $po['folio'], 'role' => 'buyer', 'signer' => ['id' => $buyer['public_id'], 'name' => $buyer['name']],
+            return ['purchase_order_id' => $poPublicId, 'purchase_order_folio' => $po['folio'], 'role' => $role, 'signer' => ['id' => $signer['public_id'], 'name' => $signer['name']],
                 'captured_by' => $captured['name'], 'signed_at' => gmdate('Y-m-d\TH:i:s\Z', strtotime($now . ' UTC')), 'signature_sha256' => $p['sha256'],
                 'document_sha256' => bin2hex($content), 'replayed' => false];
         });
     }
 
-    /** Firma «Compró / Comprador» registrada en SupplyFlow (imagen privada como data URL) y si la OC conserva el contenido firmado. */
-    public function buyerSignature(int $org, string $poPublicId): array
+    /** Firma de un rol registrada en SupplyFlow (imagen privada como data URL) y si la OC conserva el contenido firmado. */
+    public function signature(int $org, string $poPublicId, string $role): array
     {
+        $cfg = self::SIGN_ROLES[$role] ?? throw new PurchaseOrderConflict('SIGNATURE_ROLE_UNKNOWN', 'Firma no reconocida.', 404);
         $po = $this->poForSignature($org, $poPublicId);
         if (! $po) {
             throw new PurchaseOrderConflict('PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.', 404);
         }
         $s = $this->one('SELECT s.signed_at,s.signer_snapshot,s.capture_actor_snapshot,s.signature_sha256,s.document_sha256,f.storage_backend,f.storage_key,f.sha256,f.size_bytes
             FROM signature_evidence s JOIN files f ON f.id=s.signature_file_id AND f.organization_id=s.organization_id
-            WHERE s.organization_id=? AND s.entity_id=? AND s.canonicalization_version=? AND ' . self::BUYER_ROLE_SQL . ' ORDER BY s.signed_at DESC,s.id DESC LIMIT 1', [$org, $po['id'], self::SIGN_CANON]);
+            WHERE s.organization_id=? AND s.entity_id=? AND s.canonicalization_version=? AND ' . self::roleSql($role) . ' ORDER BY s.signed_at DESC,s.id DESC LIMIT 1', [$org, $po['id'], self::SIGN_CANON]);
         if (! $s) {
-            throw new PurchaseOrderConflict('SIGNATURE_NOT_FOUND', 'La OC no tiene una firma «Compró / Comprador» registrada en SupplyFlow.', 404);
+            throw new PurchaseOrderConflict('SIGNATURE_NOT_FOUND', 'La OC no tiene una firma «' . $cfg['label'] . '» registrada en SupplyFlow.', 404);
         }
         $path = $this->root . '/' . $s['storage_key'];
         $bytes = $s['storage_backend'] === self::PO_STORAGE && ! str_contains((string) $s['storage_key'], '..') && is_file($path) ? file_get_contents($path) : false;
@@ -473,7 +508,7 @@ final class PurchaseOrderWriteRepository
         }
         $signer = json_decode((string) $s['signer_snapshot'], true) ?: [];
         $captured = json_decode((string) $s['capture_actor_snapshot'], true) ?: [];
-        return ['role' => 'buyer', 'signer' => $signer['name'] ?? null, 'captured_by' => $captured['name'] ?? null, 'signed_at' => $s['signed_at'],
+        return ['role' => $role, 'signer' => $signer['name'] ?? null, 'captured_by' => $captured['name'] ?? null, 'signed_at' => $s['signed_at'],
             'content_matches' => hash_equals((string) $s['document_sha256'], $this->poContentHash($org, $po)), 'image' => 'data:image/png;base64,' . base64_encode($bytes)];
     }
 }

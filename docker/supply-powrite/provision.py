@@ -3,11 +3,13 @@
 MariaDB socket. Creates/verifies ONLY the SQL login supplyflow_powrite_local and its grants (7 dec 2026): record the PENDING
 «Solicitud de modificación de Orden de Compra» in purchase_order_modification_requests (folio MOD-YYYY-NNNN) with its entity,
 the event in the PO history (workflow_events), the notification to the approver, idempotency and audit. Since 8 dec 2026 it
-also records the «Compró / Comprador» signature of the PO format (card 6): a Master Admin captures it on behalf of the PO's
-assigned buyer (private PNG in files + signature_evidence with signer, capturer, consent and SHA-256 of the signed revision;
-SELECT purchase_order_items only to hash that content). An existing buyer signature is never replaced. No UPDATE of business
-records and no DELETE: it cannot approve or reject requests, generate the new Rev. N (MODIFICAR OC), record the Preparó/
-Autorizó signatures, or edit, cancel or delete purchase orders, and it does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep
+also records the signatures of the PO format (card 6) as EVIDENCE: «Compró / Comprador», «Preparó» and «Autorizó» (the latter
+only on a PO whose authorization was already granted); a Master Admin captures each one on behalf of the person assigned in the
+PO (private PNG in files + signature_evidence with signer, capturer, consent and SHA-256 of the signed revision; SELECT
+purchase_order_items only to hash that content). The same 19 grants cover the three roles. An existing signature of a role is
+never replaced and the PO does not change. No UPDATE of business records and no DELETE: it cannot approve or reject requests,
+generate the new Rev. N (MODIFICAR OC), authorize, issue, edit, cancel or delete purchase orders, and it does not modify the
+schema, business records or any other account (api/auth/reqwrite/recovery keep
 their 77/52 contract; catalogwrite, useradmin, mgmtwrite, quotewrite and servicewrite keep their own).
 Usage (profile powrite-tools): provision | verify
 """

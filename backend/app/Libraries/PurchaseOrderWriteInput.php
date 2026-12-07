@@ -88,26 +88,31 @@ final class PurchaseOrderWriteInput
     /** Imagen de firma: PNG (el navegador normaliza todo trazo, imagen pegada o cargada a PNG), de 1 B a 2 MB. */
     public const SIGNATURE_MAX = 2097152;
 
+    /** Persona de cada firma de la tarjeta 6 (rol del cuerpo: buyer_id / preparer_id / authorizer_id). */
+    private const SIGNERS = ['buyer' => 'el comprador', 'preparer' => 'quien preparó la OC', 'authorizer' => 'quien autoriza la OC'];
+
     /**
-     * Tarjeta 6 «Compró / Comprador» → {buyer_id, image (bytes PNG), sha256, size, width, height}. El cuerpo trae la firma como
-     * data URL PNG, el comprador que la pantalla mostró (se compara con el de la OC) y la confirmación explícita (consent=true).
+     * Tarjeta 6 «Compró / Comprador», «Preparó» o «Autorizó» → {signer_id, image (bytes PNG), sha256, size, width, height}. El cuerpo
+     * trae la firma como data URL PNG, la persona que la pantalla mostró para ese rol ({rol}_id; se compara con la de la OC) y la
+     * confirmación explícita (consent=true).
      */
-    public static function buyerSignature(mixed $j): array
+    public static function signature(mixed $j, string $role): array
     {
+        $who = self::SIGNERS[$role] ?? self::bad('form', 'Firma no reconocida.');
         if (! is_array($j) || array_is_list($j)) {
             self::bad('form', 'El contenido de la firma no es válido.');
         }
         foreach (array_keys($j) as $k) {
-            if (! in_array($k, ['buyer_id', 'image', 'consent'], true)) {
+            if (! in_array($k, [$role . '_id', 'image', 'consent'], true)) {
                 self::bad('form', 'Campo no admitido: ' . $k);
             }
         }
-        $buyer = $j['buyer_id'] ?? null;
-        if (! self::uuid($buyer)) {
-            self::bad('buyer', 'La OC no tiene un comprador identificado para esta firma.');
+        $signer = $j[$role . '_id'] ?? null;
+        if (! self::uuid($signer)) {
+            self::bad($role, 'La OC no tiene identificado a ' . $who . ' para esta firma.');
         }
         if (($j['consent'] ?? null) !== true) {
-            self::bad('consent', 'Confirma que la firma corresponde al comprador y que cuentas con su autorización para registrarla.');
+            self::bad('consent', 'Confirma que la firma corresponde a ' . $who . ' y que cuentas con su autorización para registrarla.');
         }
         $url = $j['image'] ?? null;
         if (! is_string($url) || strlen($url) > 2900000 || preg_match('#^data:image/png;base64,([A-Za-z0-9+/]+={0,2})$#D', $url, $m) !== 1) {
@@ -122,7 +127,7 @@ final class PurchaseOrderWriteInput
         if (! is_array($info) || ($info[2] ?? null) !== IMAGETYPE_PNG || $info[0] < 16 || $info[1] < 16 || $info[0] > 5000 || $info[1] > 5000) {
             self::bad('image', 'La firma debe ser una imagen PNG válida (de 16 a 5000 píxeles por lado).');
         }
-        return ['buyer_id' => strtolower($buyer), 'image' => $bytes, 'sha256' => hash('sha256', $bytes), 'size' => strlen($bytes), 'width' => (int) $info[0], 'height' => (int) $info[1]];
+        return ['signer_id' => strtolower($signer), 'image' => $bytes, 'sha256' => hash('sha256', $bytes), 'size' => strlen($bytes), 'width' => (int) $info[0], 'height' => (int) $info[1]];
     }
 }
 

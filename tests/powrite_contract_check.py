@@ -30,7 +30,7 @@ check('GRANTS del PHP = permisos de tabla de provision.py', grants == expected, 
 check('COLUMN_GRANTS del PHP = UPDATE por columna de provision.py (vacío)', gcols == expected_cols == set(), f'{sorted(gcols)} / {sorted(expected_cols)}')
 check('sin DELETE ni privilegios fuera de SELECT/INSERT/UPDATE', not prov.get('DELETE') and set(prov) <= {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}, str(prov.get('DELETE')))
 check('UPDATE de tabla completa solo en idempotency_keys', prov.get('UPDATE') == {'idempotency_keys'}, str(prov.get('UPDATE')))
-check('INSERT solo en la solicitud, su entidad, la firma del comprador (archivo + evidencia), el historial, la notificación, la bitácora y la idempotencia',
+check('INSERT solo en la solicitud, su entidad, las firmas del formato (archivo + evidencia), el historial, la notificación, la bitácora y la idempotencia',
       prov.get('INSERT') == {'audit_events', 'business_entities', 'files', 'idempotency_keys', 'notifications', 'purchase_order_modification_requests', 'signature_evidence',
                              'workflow_events'}, str(prov.get('INSERT')))
 check('partidas de la OC solo en lectura (para la huella del contenido firmado)', 'purchase_order_items' in prov.get('SELECT', set())
@@ -43,6 +43,9 @@ check('el repositorio solo actualiza idempotency_keys (no edita registros)', upd
 check('el repositorio no borra nada (sin DELETE)', not re.search(r'\bDELETE\s+FROM\b', code), '')
 inserts = set(re.findall(r"insert\('([a-z_]+)'", code)) | set(re.findall(r'INSERT\s+(?:IGNORE\s+)?INTO\s+`?([a-z_]+)', code))
 check('cada tabla en la que inserta el repositorio tiene su INSERT concedido', inserts <= prov.get('INSERT', set()), f'sin permiso: {sorted(inserts - prov.get("INSERT", set()))}')
+roles = re.search(r'SIGN_ROLES = \[(.*?)\n    \];', php, re.S)
+check('firmas del formato: solo buyer, preparer y authorizer (mismo contrato de 19 permisos)', roles and re.findall(r"^\s+'([a-z]+)' => \[", roles.group(1), re.M) == ['buyer', 'preparer', 'authorizer'], roles.group(1)[:200] if roles else '')
+check('«Autorizó» exige OC ya autorizada y preparador ≠ autorizador (sin autoaprobación)', "'PO_NOT_AUTHORIZED'" in code and "'SIGNER_NOT_INDEPENDENT'" in code and 'poAuthorized(' in code, '')
 w = max(len(n) for n, _, _ in results)
 for n, ok, d in results: print(f"{'PASS' if ok else 'FAIL'}  {n.ljust(w)}  {'' if ok else d}")
 failed = sum(1 for _, ok, _ in results if not ok); print(f'\nContrato powrite: {len(results) - failed}/{len(results)} PASS'); sys.exit(1 if failed else 0)

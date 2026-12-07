@@ -1,9 +1,9 @@
 // Órdenes de Compra · tarjeta 6 "Formato de Orden de Compra" · lógica pura (sin red).
 // Vista previa / impresión en HTML con el formato Grupo Gerez (el mismo del PDF de poPdf.mjs) y las firmas manuscritas.
-// «Compró / Comprador» se guarda en MariaDB (8 dic 2026, cuenta powrite): un Master Admin la registra a nombre del comprador
-// asignado a la OC, con su confirmación, y una firma de comprador existente (también la importada) no se reemplaza.
-// Preparó y Autorizó son firmas de autorización: siguen solo en la vista previa/impresión de la sesión (escritura bloqueada).
-// Por transparencia, el documento impreso indica las firmas capturadas y no registradas, y la del comprador registrada a su nombre.
+// «Compró / Comprador», «Preparó» y «Autorizó» se guardan en MariaDB (cuenta powrite) como EVIDENCIA: un Master Admin las registra
+// a nombre de la persona asignada en la OC, con su confirmación; una firma existente del mismo rol (también la importada) no se
+// reemplaza y la OC no cambia. «Autorizó» solo en una OC ya autorizada (autorizar la OC sigue bloqueado).
+// Por transparencia, el documento impreso indica las firmas capturadas y no registradas, y las registradas a nombre de cada persona.
 import { escapeHtml as e } from '../generalMatrix/model.mjs';
 import { revOf, revLabel } from './model.mjs';
 import { PO_FORMAT } from './poPdf.mjs';
@@ -23,11 +23,29 @@ export const SIGNATURE_SLOTS = [
 /** Selector label: "OC-2026-0005 · GRAINGER INC. · $12,145.20" (Rev. N when it is not the original). */
 export const poOptionLabel = po => [`${po.folio}${Number(revOf(po)) > 0 ? ` ${revLabel(po)}` : ''}`, clean(po.supplier_name).toUpperCase(), cash(po.total_amount)].filter(Boolean).join(' · ');
 
+/**
+ * Signatures of card 6 recorded in MariaDB (Master Admin on behalf of the person assigned in the PO): label, person and the
+ * criterion that recognizes the recorded role in Spanish or English (also the imported «buyer», «prepared» and «approver»).
+ */
+export const SIGN_ROLES = {
+  buyer: { es: 'Compró / Comprador', en: 'Purchased by / Buyer', re: /buy|compr/i, of: ['comprador(a) de la OC', 'buyer of PO'],
+    missing: ['no tiene comprador asignado', 'has no assigned buyer'] },
+  preparer: { es: 'Preparó', en: 'Prepared by', re: /prep|revis|review/i, of: ['quien preparó la OC', 'who prepared PO'],
+    missing: ['no tiene asignada a la persona que preparó', 'has no assigned preparer'] },
+  authorizer: { es: 'Autorizó', en: 'Authorized by', re: /auth|autori|approv|aprob/i, of: ['quien autorizó la OC', 'who authorized PO'],
+    missing: ['no tiene asignada a la persona que autoriza', 'has no assigned authorizer'] },
+};
+const label = (role, en) => (en ? SIGN_ROLES[role].en : SIGN_ROLES[role].es);
+
 /** Registered signature (signature_evidence) of a role, matching the recorded role code in Spanish or English. */
 export function registeredSignature(detail, role) {
-  const re = { buyer: /buy|compr/i, preparer: /prep|revis|review/i, authorizer: /auth|autori/i }[role];
+  const re = SIGN_ROLES[role]?.re;
   return (detail?.signatures || []).find(s => re && re.test(clean(s.role))) || null;
 }
+
+/** Authorization of the PO already granted (same rule as the server): approved, authorized in the previous system, dated or issued. */
+export const poAuthorized = po => ['approved', 'authorized_legacy'].includes(clean(po?.approval_status)) || !!clean(po?.authorized_at)
+  || ['issued', 'sent', 'accepted', 'partially_received', 'received'].includes(po?.state_key);
 
 /** Status chip of a pad: captured in this session, registered in SupplyFlow or empty. */
 export function signatureStatus(captured, registered, en = false) {
@@ -57,73 +75,89 @@ export function signatureFileError(file, en = false) {
 export const safeSignature = url => (/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(clean(url)) ? clean(url) : '');
 
 /**
- * Why «Compró / Comprador» cannot be recorded on this PO (same rules as the server), or '' when it can.
+ * Why the signature of a role cannot be recorded on this PO (same rules as the server), or '' when it can.
  * detail = GET /purchase-orders/{id} ({ item, versions, signatures }).
  */
-export function buyerSignBlock(detail, en = false) {
+export function signBlock(detail, role, en = false) {
   const m = (es, x) => (en ? x : es);
-  const po = detail?.item;
+  const po = detail?.item; const r = SIGN_ROLES[role];
+  if (!r) return m('Firma no reconocida.', 'Unknown signature.');
   if (!po) return m('Selecciona una orden de compra.', 'Select a purchase order.');
   if (['cancelled', 'superseded'].includes(po.state_key)) return m(`La OC ${po.folio} está cancelada o sustituida: no admite firmas nuevas.`, `PO ${po.folio} is cancelled or superseded: it does not accept new signatures.`);
   if ((detail.versions || []).some(v => Number(v.version_number) > Number(po.version_number))) return m(`La OC ${po.folio} tiene una revisión más reciente: la firma se registra en la revisión vigente.`, `PO ${po.folio} has a newer revision: the signature is recorded on the current revision.`);
-  if (!clean(po.buyer_id)) return m(`La OC ${po.folio} no tiene comprador asignado: no hay a nombre de quién registrar la firma «Compró / Comprador».`, `PO ${po.folio} has no assigned buyer: there is no one on whose behalf to record the buyer signature.`);
-  const reg = registeredSignature(detail, 'buyer');
-  if (reg) return m(`La OC ${po.folio} ya tiene la firma «Compró / Comprador»${reg.signed_at ? ` (${clean(reg.signed_at).slice(0, 10)})` : ''}: se conserva y no se reemplaza; un cambio requiere una nueva revisión de la OC.`,
-    `PO ${po.folio} already has the buyer signature${reg.signed_at ? ` (${clean(reg.signed_at).slice(0, 10)})` : ''}: it is kept and not replaced; a change requires a new PO revision.`);
+  if (!clean(po[`${role}_id`])) return m(`La OC ${po.folio} ${r.missing[0]}: no hay a nombre de quién registrar la firma «${r.es}».`, `PO ${po.folio} ${r.missing[1]}: there is no one on whose behalf to record the "${r.en}" signature.`);
+  if (role === 'authorizer') {
+    if (clean(po.preparer_id) && clean(po.preparer_id) === clean(po.authorizer_id)) return m(`En la OC ${po.folio} la misma persona preparó y autoriza: la firma «Autorizó» no se registra (sin autoaprobación).`, `In PO ${po.folio} the same person prepared and authorizes it: the "Authorized by" signature is not recorded (no self-approval).`);
+    if (!poAuthorized(po)) return m(`La OC ${po.folio} aún no está autorizada: «Autorizó» se registra solo como evidencia de una autorización ya otorgada (autorizar la OC sigue bloqueado).`, `PO ${po.folio} is not authorized yet: "Authorized by" is only recorded as evidence of an authorization already granted (authorizing the PO remains blocked).`);
+  }
+  const reg = registeredSignature(detail, role);
+  if (reg) return m(`La OC ${po.folio} ya tiene la firma «${r.es}»${reg.signed_at ? ` (${clean(reg.signed_at).slice(0, 10)})` : ''}: se conserva y no se reemplaza; un cambio requiere una nueva revisión de la OC.`,
+    `PO ${po.folio} already has the "${r.en}" signature${reg.signed_at ? ` (${clean(reg.signed_at).slice(0, 10)})` : ''}: it is kept and not replaced; a change requires a new PO revision.`);
   return '';
 }
 
-/** Explicit confirmation shown next to the buyer pad (the server stores its own wording with the same meaning). */
-export const buyerConsentText = (po, en = false) => (en
-  ? `I confirm that this signature belongs to ${dash(po?.buyer_name)}, buyer of PO ${dash(po?.folio)}, and that I have their authorization to record it on their behalf.`
-  : `Confirmo que esta firma es de ${dash(po?.buyer_name)}, comprador(a) de la OC ${dash(po?.folio)}, y que cuento con su autorización para registrarla a su nombre.`);
+/** Explicit confirmation shown for each captured signature (the server stores its own wording with the same meaning). */
+export function signConsentText(po, role, en = false) {
+  const r = SIGN_ROLES[role] || SIGN_ROLES.buyer; const name = dash(po?.[`${role}_name`]); const folio = dash(po?.folio);
+  const extra = role === 'authorizer' ? (en ? ' It is evidence of the authorization already granted; it does not change the PO status.' : ' Es evidencia de la autorización ya otorgada; no cambia el estatus de la OC.') : '';
+  return (en ? `I confirm that this signature belongs to ${name}, ${r.of[1]} ${folio}, and that I have their authorization to record it on their behalf.`
+    : `Confirmo que esta firma es de ${name}, ${r.of[0]} ${folio}, y que cuento con su autorización para registrarla a su nombre.`) + extra;
+}
 
-/** Exact POST body (keys the server accepts). */
-export const buyerSignPayload = (po, image) => ({ buyer_id: clean(po?.buyer_id), image: clean(image), consent: true });
+/** Exact POST body of a role (keys the server accepts: {role}_id, image, consent). */
+export const signPayload = (po, role, image) => ({ [`${role}_id`]: clean(po?.[`${role}_id`]), image: clean(image), consent: true });
 
 /**
- * "Guardar firmas digitales" → { ok, kind, text, field, buyer }. Only the buyer signature is recorded (buyer=true);
- * Preparó/Autorizó stay in this session's preview (authorization signatures: blocked write).
+ * "Guardar firmas digitales" → { ok, kind, text, field, role, roles, skippedText }. Every captured signature whose role can be
+ * recorded is saved (roles, in the order of the format); a captured one that cannot (signBlock) stays only in this session's
+ * preview and is explained in skippedText. consent = { buyer, preparer, authorizer } (explicit confirmation of each one).
  */
-export function saveSignaturesPlan(detail, captured = {}, consent = false, en = false) {
+export function saveSignaturesPlan(detail, captured = {}, consent = {}, en = false) {
   const m = (es, x) => (en ? x : es);
   const po = detail?.item;
   if (!po) return { ok: false, kind: 'error', text: m('Selecciona una orden de compra.', 'Select a purchase order.') };
-  const others = SIGNATURE_SLOTS.filter(([k]) => k !== 'buyer' && safeSignature(captured[k])).map(([, es, x]) => (en ? x : es));
-  const othersText = others.length ? m(` ${others.join(' y ')}: firma${others.length > 1 ? 's' : ''} de autorización; se incorpora${others.length > 1 ? 'n' : ''} solo a la vista previa e impresión de esta sesión (registrarlas sigue bloqueado).`,
-    ` ${others.join(' and ')}: authorization signature${others.length > 1 ? 's' : ''}; only added to this session's preview and print (recording them remains blocked).`) : '';
-  if (!safeSignature(captured.buyer)) {
-    if (!others.length) return { ok: false, kind: 'error', field: 'image', text: m('Captura la firma «Compró / Comprador» (dibujada, pegada o cargada).', 'Capture the buyer signature (drawn, pasted or uploaded).') };
-    return { ok: false, kind: 'locked', text: m(`No se guardó nada en ${po.folio}: solo la firma «Compró / Comprador» se registra en MariaDB.${othersText}`, `Nothing was saved in ${po.folio}: only the buyer signature is recorded in MariaDB.${othersText}`) };
-  }
-  const block = buyerSignBlock(detail, en);
-  if (block) return { ok: false, kind: 'error', text: block + othersText };
-  if (consent !== true) return { ok: false, kind: 'error', field: 'consent', text: m(`Marca la confirmación: la firma es de ${dash(po.buyer_name)} y cuentas con su autorización para registrarla a su nombre.`, `Tick the confirmation: the signature belongs to ${dash(po.buyer_name)} and you are authorized to record it on their behalf.`) };
-  return { ok: true, kind: 'success', buyer: true, othersText, text: '' };
+  const caps = SIGNATURE_SLOTS.map(([k]) => k).filter(k => safeSignature(captured[k]));
+  if (!caps.length) return { ok: false, kind: 'error', field: 'image', text: m('Captura al menos una firma (dibujada, pegada o cargada).', 'Capture at least one signature (drawn, pasted or uploaded).') };
+  const blocked = caps.map(k => signBlock(detail, k, en)).filter(Boolean);
+  const roles = caps.filter(k => !signBlock(detail, k, en));
+  const skippedText = blocked.length ? ` ${blocked.join(' ')} ${blocked.length > 1 ? m('Esas firmas capturadas se usan solo en la vista previa e impresión de esta sesión.', 'Those captured signatures are only used in this session\'s preview and print.')
+    : m('Esa firma capturada se usa solo en la vista previa e impresión de esta sesión.', 'That captured signature is only used in this session\'s preview and print.')}` : '';
+  if (!roles.length) return { ok: false, kind: 'error', text: m(`No se guardó nada en ${po.folio}.`, `Nothing was saved in ${po.folio}.`) + skippedText };
+  const missing = roles.find(k => consent?.[k] !== true);
+  if (missing) return { ok: false, kind: 'error', field: 'consent', role: missing, text: m(`Marca la confirmación de «${label(missing, false)}»: la firma es de ${dash(po[`${missing}_name`])} y cuentas con su autorización para registrarla a su nombre.`,
+    `Tick the "${label(missing, true)}" confirmation: the signature belongs to ${dash(po[`${missing}_name`])} and you are authorized to record it on their behalf.`) };
+  return { ok: true, kind: 'success', roles, skippedText, text: '' };
 }
 
-/** Success message (201 new / 200 replay of the same key). */
-export function buyerSavedText(out = {}, en = false, othersText = '') {
-  const when = clean(out.signed_at).slice(0, 10);
-  const base = en
-    ? `Buyer signature of ${dash(out.signer?.name)} recorded in ${dash(out.purchase_order_folio)}${when ? ` (${when})` : ''}, captured by ${dash(out.captured_by)} on their behalf. The PO was not modified and this signature cannot be replaced.`
-    : `Firma «Compró / Comprador» de ${dash(out.signer?.name)} registrada en ${dash(out.purchase_order_folio)}${when ? ` (${when})` : ''}, capturada por ${dash(out.captured_by)} a su nombre. La OC no se modificó y esta firma ya no se reemplaza.`;
-  const again = out.replayed ? (en ? ' (It had already been recorded with this same submission; nothing was duplicated.)' : ' (Ya se había registrado con este mismo envío; no se duplicó.)') : '';
-  return base + again + othersText;
+/** Success message for one or several recorded signatures (201 new / 200 replay of the same key). */
+export function signSavedText(outs = [], en = false, skippedText = '') {
+  const list = (Array.isArray(outs) ? outs : [outs]).filter(Boolean);
+  if (!list.length) return skippedText.trim();
+  const first = list[0]; const when = clean(first.signed_at).slice(0, 10);
+  const who = list.map(o => (en ? `"${label(SIGN_ROLES[o.role] ? o.role : 'buyer', true)}" of ${dash(o.signer?.name)}` : `«${label(SIGN_ROLES[o.role] ? o.role : 'buyer', false)}» de ${dash(o.signer?.name)}`));
+  const join = (xs, and) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} ${and} ${xs[xs.length - 1]}` : xs[0]);
+  const base = list.length === 1
+    ? (en ? `Signature ${who[0]} recorded in ${dash(first.purchase_order_folio)}${when ? ` (${when})` : ''}, captured by ${dash(first.captured_by)} on their behalf. The PO was not modified and this signature cannot be replaced.`
+      : `Firma ${who[0]} registrada en ${dash(first.purchase_order_folio)}${when ? ` (${when})` : ''}, capturada por ${dash(first.captured_by)} a su nombre. La OC no se modificó y esta firma ya no se reemplaza.`)
+    : (en ? `Signatures ${join(who, 'and')} recorded in ${dash(first.purchase_order_folio)}${when ? ` (${when})` : ''}, captured by ${dash(first.captured_by)} on their behalf. The PO was not modified and these signatures cannot be replaced.`
+      : `Firmas ${join(who, 'y')} registradas en ${dash(first.purchase_order_folio)}${when ? ` (${when})` : ''}, capturadas por ${dash(first.captured_by)} a su nombre. La OC no se modificó y estas firmas ya no se reemplazan.`);
+  const again = list.some(o => o.replayed) ? (en ? ' (Already recorded with this same submission; nothing was duplicated.)' : ' (Ya se había registrado con este mismo envío; no se duplicó.)') : '';
+  return base + again + skippedText;
 }
 
-const SIGN_FIELDS = ['buyer', 'image', 'consent', 'form'];
-const SIGN_STALE = ['SIGNATURE_EXISTS', 'NOT_CURRENT_VERSION', 'PO_CLOSED', 'PO_NOT_FOUND', 'BUYER_CHANGED', 'BUYER_REQUIRED'];
+const SIGN_FIELDS = ['buyer', 'preparer', 'authorizer', 'image', 'consent', 'form'];
+const SIGN_STALE = ['SIGNATURE_EXISTS', 'NOT_CURRENT_VERSION', 'PO_CLOSED', 'PO_NOT_FOUND', 'PO_NOT_AUTHORIZED', 'SIGNER_NOT_INDEPENDENT',
+  'BUYER_CHANGED', 'BUYER_REQUIRED', 'PREPARER_CHANGED', 'PREPARER_REQUIRED', 'AUTHORIZER_CHANGED', 'AUTHORIZER_REQUIRED'];
 const SIGN_BLOCKING = ['PO_WRITE_NOT_PROVISIONED', 'PO_WRITE_ACCOUNT_REJECTED', 'PO_WRITE_GRANTS_INCOMPLETE'];
 /** Non-success POST → { kind, code, text, field, retry, stale, blocking }; status 0 = no response (retry with the SAME key). */
-export function buyerSignError(status, body, en = false) {
+export function signError(status, body, en = false) {
   const m = (es, x) => (en ? x : es);
   const code = body?.error?.code; const message = body?.error?.message;
   const field = SIGN_FIELDS.includes(body?.error?.field) ? body.error.field : null;
   const again = m('Presiona «Guardar firmas digitales» otra vez: se repite el mismo envío sin duplicarlo.', 'Press "Save digital signatures" again: the same submission is repeated without duplicating it.');
   if (!status) return { kind: 'error', text: m(`No se confirmó el registro de la firma (sin respuesta del servidor). ${again}`, `The signature was not confirmed (no response from the server). ${again}`), retry: true };
   if (status === 401) return { kind: 'error', code, text: m('Tu sesión expiró. Inicia sesión nuevamente; no se registró nada.', 'Your session expired; nothing was recorded.') };
-  if (status === 403) return { kind: 'error', code, text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar la firma del comprador.', 'Only a Master Admin can record the buyer signature.') };
+  if (status === 403) return { kind: 'error', code, text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar las firmas del formato.', 'Only a Master Admin can record the format signatures.') };
   if (status === 413) return { kind: 'error', code, field: 'image', text: m('La imagen de la firma es demasiado grande (máximo 2 MB).', 'The signature image is too large (2 MB maximum).') };
   if (SIGN_BLOCKING.includes(code)) return { kind: 'warn', code, blocking: true, text: `${message || m('El guardado de Órdenes de Compra no está habilitado en este equipo.', 'Purchase Orders saving is not enabled on this computer.')} ${m('No se registró nada.', 'Nothing was recorded.')}` };
   if (['BUSY', 'IDEMPOTENCY_PENDING'].includes(code)) return { kind: 'warn', code, text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };
@@ -137,7 +171,7 @@ export function buyerSignError(status, body, en = false) {
 /**
  * Formal PO document (HTML) in the Grupo Gerez format of the design; every value is escaped.
  * opts: { logoUrl, signatures: { buyer, preparer, authorizer } (PNG/JPEG data URLs captured in this session, not saved),
- *         registered: { buyer: { image, signed_at, captured_by, signer } } (signature recorded in SupplyFlow) }.
+ *         registered: { buyer|preparer|authorizer: { image, signed_at, captured_by, signer } } (signatures recorded in SupplyFlow) }.
  * A captured signature replaces the registered one only in this preview (and the note says it is not saved).
  */
 export function poFormatHtml(d, en = false, { logoUrl = '/image_923273.svg', signatures = {}, registered = {} } = {}) {
@@ -157,9 +191,12 @@ export function poFormatHtml(d, en = false, { logoUrl = '/image_923273.svg', sig
   ].map(([k, v, bold]) => `<div class="ir"><span class="arrow">➔</span><span class="ik">${e(k)}:</span><span class="${bold ? 'b' : ''}">${e(v)}</span></div>`).join('');
   const sig = (role, label, name, pos) => { const img = safeSignature(signatures[role]) || safeSignature(registered[role]?.image); return `<div class="sig"><div class="sigimg">${img ? `<img alt="${e(L('Firma', 'Signature'))}" src="${img}">` : `<span>${L('[ Firma ]', '[ Signature ]')}</span>`}</div><div class="line"></div><strong>${e(label)}</strong><strong>${e(dash(name))}</strong><span class="pos">${e(clean(pos).toUpperCase() || '—')}</span></div>`; };
   const captured = SIGNATURE_SLOTS.some(([k]) => safeSignature(signatures[k]));
-  const reg = !safeSignature(signatures.buyer) && safeSignature(registered.buyer?.image) ? registered.buyer : null;
-  const regNote = reg ? L(`Firma «Compró» de ${dash(reg.signer || po.buyer_name)} registrada en SupplyFlow${reg.signed_at ? ` el ${clean(reg.signed_at).slice(0, 10)}` : ''}${clean(reg.captured_by) ? `, capturada por ${clean(reg.captured_by)} a su nombre` : ''}.`,
-    `"Purchased by" signature of ${dash(reg.signer || po.buyer_name)} recorded in SupplyFlow${reg.signed_at ? ` on ${clean(reg.signed_at).slice(0, 10)}` : ''}${clean(reg.captured_by) ? `, captured by ${clean(reg.captured_by)} on their behalf` : ''}.`) : '';
+  const short = { buyer: ['Compró', 'Purchased by'], preparer: ['Preparó', 'Prepared by'], authorizer: ['Autorizó', 'Authorized by'] };
+  const regNote = SIGNATURE_SLOTS.map(([k]) => k).filter(k => !safeSignature(signatures[k]) && safeSignature(registered[k]?.image)).map(k => {
+    const reg = registered[k]; const who = dash(reg.signer || po[`${k}_name`]); const when = clean(reg.signed_at).slice(0, 10); const by = clean(reg.captured_by);
+    return L(`Firma «${short[k][0]}» de ${who} registrada en SupplyFlow${when ? ` el ${when}` : ''}${by ? `, capturada por ${by} a su nombre` : ''}.`,
+      `"${short[k][1]}" signature of ${who} recorded in SupplyFlow${when ? ` on ${when}` : ''}${by ? `, captured by ${by} on their behalf` : ''}.`);
+  }).join(' ');
   const css = `@page{size:letter;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font-family:Arial,Helvetica,sans-serif;font-size:10.5px;color:#0f172a;background:#fff}
 .doc{max-width:860px;margin:0 auto;padding:22px 26px}.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;border-bottom:1px solid #e2e8f0}
 .logo{display:flex;align-items:center;gap:10px;border:1px solid #cbd5e1;border-radius:9px;padding:8px 14px 8px 8px}.logo img{width:46px;height:46px;object-fit:contain}.logo b{display:block;color:#ea580c;font-size:15px}.logo small{display:block;color:#64748b;font-size:7.5px;font-weight:bold;line-height:1.2}

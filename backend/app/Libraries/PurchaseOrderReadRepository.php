@@ -77,7 +77,7 @@ final class PurchaseOrderReadRepository
             po.legacy_workflow_status,po.change_pending,po.change_pending_status,po.modification_approval_status,po.auto_generated,po.reconciliation_status,
             po.order_reference,po.internal_reference,po.authorized_at,po.current_responsible_role,
             se.public_id AS supplier_id,s.code AS supplier_code,s.legal_name AS supplier_name,
-            bu.public_id AS buyer_id,{$buyer} AS buyer_name,{$prep} AS preparer_name,{$auth} AS authorizer_name,{$resp} AS responsible_name,
+            bu.public_id AS buyer_id,{$buyer} AS buyer_name,pu.public_id AS preparer_id,{$prep} AS preparer_name,au.public_id AS authorizer_id,{$auth} AS authorizer_name,{$resp} AS responsible_name,
             (SELECT GROUP_CONCAT(DISTINCT r.folio ORDER BY r.folio SEPARATOR ', ') FROM purchase_order_requisitions pr JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id WHERE pr.organization_id=po.organization_id AND pr.purchase_order_id=po.id) AS requisitions,
             (SELECT GROUP_CONCAT(DISTINCT c.legal_name ORDER BY c.legal_name SEPARATOR ', ') FROM purchase_order_requisitions pr JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id WHERE pr.organization_id=po.organization_id AND pr.purchase_order_id=po.id) AS clients,
             (SELECT COUNT(*) FROM goods_receipts gr WHERE gr.organization_id=po.organization_id AND gr.purchase_order_id IN (SELECT s2.id FROM purchase_orders s2 WHERE s2.organization_id=po.organization_id AND s2.series_public_id=po.series_public_id)) AS receipt_count,
@@ -103,7 +103,9 @@ final class PurchaseOrderReadRepository
             . ' JOIN business_entities e ON e.id=po.id AND e.organization_id=po.organization_id'
             . ' JOIN suppliers s ON s.id=po.supplier_id AND s.organization_id=po.organization_id'
             . ' JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id'
-            . ' LEFT JOIN users bu ON bu.id=po.buyer_user_id AND bu.organization_id=po.organization_id';
+            . ' LEFT JOIN users bu ON bu.id=po.buyer_user_id AND bu.organization_id=po.organization_id'
+            . ' LEFT JOIN users pu ON pu.id=po.preparer_user_id AND pu.organization_id=po.organization_id'
+            . ' LEFT JOIN users au ON au.id=po.authorizer_user_id AND au.organization_id=po.organization_id';
     }
 
     private static function normalize(array $r): array
@@ -428,7 +430,7 @@ final class PurchaseOrderReadRepository
             FROM signature_evidence s WHERE s.organization_id=? AND s.entity_id=? ORDER BY s.signed_at,s.id", [$org, $id]);
         foreach ($signatures as &$sg) {
             $sg['has_image'] = (bool) $sg['has_image'];
-            // sf_image: firma capturada en SupplyFlow (tarjeta 6) cuya imagen privada se consulta en GET …/signatures/buyer.
+            // sf_image: firma capturada en SupplyFlow (tarjeta 6) cuya imagen privada se consulta en GET …/signatures/{buyer|preparer|authorizer}.
             $sg['sf_image'] = (bool) $sg['sf_image'];
         }
         unset($sg);

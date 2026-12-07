@@ -186,7 +186,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await page.getByTestId('po-range').filter({ hasText: `de ${b.count} órdenes de compra` }).waitFor();
     check('sin la OC que no tiene comprador', await mx.locator('tr[data-folio="OC-QA-0009"]').count() === 0);
 
-    // 6 · Formato de Orden de Compra (diseño) desde "Formato PDF": vista previa Grupo Gerez + firmas manuscritas (sin guardar)
+    // 6 · Formato de Orden de Compra (diseño) desde "Formato PDF": vista previa Grupo Gerez + firmas manuscritas (POST abortados: no guarda)
     await mx.locator('tr[data-folio="OC-QA-0003"]').getByRole('button', { name: 'Formato PDF' }).click();
     const fc = page.getByTestId('po-format-card'); await page.getByTestId('po-format').waitFor();
     const fct = (await fc.innerText()).replace(/\s+/g, ' ');
@@ -212,9 +212,11 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('formato: imagen no permitida (SVG) se rechaza', (await page.getByTestId('po-sign-msg').innerText()).includes('PNG o JPG') && (await page.getByTestId('po-sign-status-preparer').innerText()) === 'Sin firma');
     const prevWrites = writes.splice(0); const prevKeys = keys.splice(0); // la tarjeta 6 cuenta aparte sus POST abortados
     const consent = page.getByTestId('po-sign-consent');
-    check('formato: confirmación a nombre del comprador de la OC bajo las firmas', (await consent.innerText()).includes('Confirmo que esta firma es de QA Comprador, comprador(a) de la OC OC-QA-0003') && !(await consent.locator('input[type=checkbox]').isChecked()));
+    check('formato: confirmación a nombre del comprador de la OC bajo las firmas (solo la del comprador)', await consent.count() === 1 && await consent.getAttribute('data-role') === 'buyer'
+      && (await consent.innerText()).includes('Confirmo que esta firma es de QA Comprador, comprador(a) de la OC OC-QA-0003') && !(await consent.locator('input[type=checkbox]').isChecked()));
+    check('formato: «Autorizó» capturada en una OC sin autorizador asignado → aviso, sin casilla', (await page.locator('[data-testid="po-sign-block"][data-role="authorizer"]').innerText()).includes('no tiene asignada a la persona que autoriza'));
     await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
-    check('formato: sin confirmación no se envía nada (campo marcado)', (await page.getByTestId('po-sign-msg').innerText()).includes('Marca la confirmación: la firma es de QA Comprador') && writes.length === 0, writes.join(', '));
+    check('formato: sin confirmación no se envía nada (campo marcado)', (await page.getByTestId('po-sign-msg').innerText()).includes('Marca la confirmación de «Compró / Comprador»: la firma es de QA Comprador') && writes.length === 0, writes.join(', '));
     await consent.locator('input[type=checkbox]').check();
     await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
     await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del servidor' }).waitFor();

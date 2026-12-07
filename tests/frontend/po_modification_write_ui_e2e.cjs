@@ -140,6 +140,7 @@ async function login(context, email) {
     await page.getByRole('button', { name: /Revisión y autorización/ }).first().click();
     const rv = page.getByTestId('po-review'); await rv.waitFor();
     await rv.getByRole('tab', { name: /Historial/ }).click();
+    await page.getByTestId('po-review-history').filter({ hasText: `${poA.folio} · ${poA.folio} solicitud de modificación enviada` }).waitFor({ timeout: 15000 }).catch(() => {});
     check('tarjeta 5 · historial: «OC · OC solicitud de modificación enviada» con el comentario', flat(await page.getByTestId('po-review-history').innerText()).includes(`${poA.folio} · ${poA.folio} solicitud de modificación enviada`));
     await rv.getByRole('tab', { name: /Solicitudes de modificación/ }).click();
     const md = page.getByTestId('po-review-mods'); await md.waitFor();

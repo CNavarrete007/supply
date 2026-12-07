@@ -55,6 +55,8 @@ test('historial: solicitud de modificación registrada (sin cambio de estado de 
   assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.other' }).title, 'OC-40 · OC-40 po.other');
   assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.signature.buyer.recorded' }).title, 'OC-40 · OC-40 firma del comprador registrada');
   assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.signature.buyer.recorded' }, true).title, 'OC-40 · OC-40 buyer signature recorded');
+  assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.signature.preparer.recorded' }).title, 'OC-40 · OC-40 firma «Preparó» registrada');
+  assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.signature.authorizer.recorded' }, true).title, 'OC-40 · OC-40 "Authorized by" signature recorded');
 });
 
 const MODS = [

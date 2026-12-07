@@ -36,15 +36,19 @@ export function createModificationRequest(poId, { data, key }) {
   if (!/^[0-9a-f-]{36}$/i.test(String(poId))) return Promise.reject(new Error('Identificador inválido.'));
   return write('POST', `/api/v1/purchase-orders/${encodeURIComponent(poId)}/modification-requests`, { data, key });
 }
-/** Tarjeta 6 · firma «Compró / Comprador» a nombre del comprador asignado (no reemplaza una firma existente; la OC no cambia). */
-export function recordBuyerSignature(poId, { data, key }) {
-  if (!/^[0-9a-f-]{36}$/i.test(String(poId))) return Promise.reject(new Error('Identificador inválido.'));
-  return write('POST', `/api/v1/purchase-orders/${encodeURIComponent(poId)}/signatures/buyer`, { data, key });
+const SIGN_ROLES = ['buyer', 'preparer', 'authorizer'];
+/**
+ * Tarjeta 6 · firma «Compró / Comprador» (buyer), «Preparó» (preparer) o «Autorizó» (authorizer, solo OC ya autorizada) a nombre de
+ * la persona asignada en la OC. Evidencia: no reemplaza una firma existente y la OC no cambia.
+ */
+export function recordSignature(poId, role, { data, key }) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(poId)) || !SIGN_ROLES.includes(role)) return Promise.reject(new Error('Identificador inválido.'));
+  return write('POST', `/api/v1/purchase-orders/${encodeURIComponent(poId)}/signatures/${role}`, { data, key });
 }
-/** Imagen privada de la firma del comprador registrada en SupplyFlow → { ok, status, data:{ image, signer, captured_by, signed_at, content_matches } }. */
-export async function buyerSignatureImage(poId, signal) {
-  if (!/^[0-9a-f-]{36}$/i.test(String(poId))) throw new Error('Identificador inválido.');
-  const r = await fetch(`/api/v1/purchase-orders/${encodeURIComponent(poId)}/signatures/buyer`, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
+/** Imagen privada de la firma de un rol registrada en SupplyFlow → { ok, status, data:{ role, image, signer, captured_by, signed_at, content_matches } }. */
+export async function signatureImage(poId, role, signal) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(poId)) || !SIGN_ROLES.includes(role)) throw new Error('Identificador inválido.');
+  const r = await fetch(`/api/v1/purchase-orders/${encodeURIComponent(poId)}/signatures/${role}`, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
   return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
 }
 let statusCache = null;

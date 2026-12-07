@@ -1,7 +1,7 @@
 // Órdenes de Compra · tarjeta 6 "Formato de Orden de Compra": documento HTML y firmas (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SIGNATURE_SLOTS, poOptionLabel, registeredSignature, signatureStatus, signatureFileError, safeSignature, poFormatHtml, SIGNATURE_MAX, buyerSignBlock, buyerConsentText, buyerSignPayload, saveSignaturesPlan, buyerSavedText, buyerSignError } from '../../src/views/purchaseOrders/poFormat.mjs';
+import { SIGNATURE_SLOTS, poOptionLabel, registeredSignature, signatureStatus, signatureFileError, safeSignature, poFormatHtml, SIGNATURE_MAX, SIGN_ROLES, poAuthorized, signBlock, signConsentText, signPayload, saveSignaturesPlan, signSavedText, signError } from '../../src/views/purchaseOrders/poFormat.mjs';
 import { PO_FORMAT } from '../../src/views/purchaseOrders/poPdf.mjs';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
@@ -55,62 +55,108 @@ test('imagen de firma: PNG/JPG, no vacía, máximo 2 MB', () => {
   assert.match(signatureFileError({ type: 'image/png', size: SIGNATURE_MAX + 1 }), /2 MB/);
 });
 
-const B = { ...D, item: { ...D.item, id: '11111111-2222-4333-8444-555555555555', buyer_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', state_key: 'issued' }, versions: [{ version_number: 1 }] };
+const B = { ...D, item: { ...D.item, id: '11111111-2222-4333-8444-555555555555', buyer_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', preparer_id: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
+  authorizer_id: 'cccccccc-dddd-4eee-8fff-000000000000', state_key: 'issued', approval_status: 'approved' }, versions: [{ version_number: 1 }], signatures: [] };
 
-test('firma del comprador: motivos de bloqueo con las mismas reglas del servidor', () => {
-  assert.equal(buyerSignBlock(B), '');
-  assert.match(buyerSignBlock(null), /Selecciona una orden/);
-  assert.match(buyerSignBlock({ ...B, item: { ...B.item, state_key: 'cancelled' } }), /cancelada o sustituida/);
-  assert.match(buyerSignBlock({ ...B, versions: [{ version_number: 1 }, { version_number: 2 }] }), /revisión más reciente/);
-  assert.match(buyerSignBlock({ ...B, item: { ...B.item, buyer_id: null } }), /no tiene comprador asignado/);
-  const imported = { ...B, signatures: [{ role: 'buyer', signed_at: '2026-08-05 09:00:00', has_image: true, sf_image: false }] };
-  assert.match(buyerSignBlock(imported), /ya tiene la firma «Compró \/ Comprador» \(2026-08-05\): se conserva y no se reemplaza/);
-  assert.match(buyerSignBlock({ ...B, signatures: [{ role: 'Compró' }] }, true), /already has the buyer signature/);
+test('roles registrados: español, inglés e importados («buyer», «prepared», «approver»)', () => {
+  const det = role => ({ signatures: [{ role }] });
+  for (const [role, codes] of Object.entries({ buyer: ['buyer', 'Compró', 'comprador'], preparer: ['preparer', 'prepared', 'Preparó', 'Revisó'], authorizer: ['authorizer', 'approver', 'Autorizó', 'aprobó'] })) {
+    for (const c of codes) assert.ok(registeredSignature(det(c), role), `${role} ← ${c}`);
+  }
+  assert.equal(registeredSignature(det('approver'), 'preparer'), null); assert.equal(registeredSignature(det('prepared'), 'authorizer'), null);
+  assert.equal(registeredSignature(det('buyer'), 'authorizer'), null);
+  assert.deepEqual(Object.keys(SIGN_ROLES), SIGNATURE_SLOTS.map(s => s[0]));
 });
 
-test('firma del comprador: confirmación y cuerpo exacto del POST', () => {
-  assert.equal(buyerConsentText(B.item), 'Confirmo que esta firma es de Karla Barbosa, comprador(a) de la OC OC-<5>, y que cuento con su autorización para registrarla a su nombre.');
-  assert.match(buyerConsentText(B.item, true), /belongs to Karla Barbosa, buyer of PO OC-<5>/);
-  assert.deepEqual(buyerSignPayload(B.item, PNG), { buyer_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', image: PNG, consent: true });
+test('OC ya autorizada (misma regla del servidor)', () => {
+  assert.equal(poAuthorized({ approval_status: 'approved' }), true);
+  assert.equal(poAuthorized({ approval_status: 'authorized_legacy' }), true);
+  assert.equal(poAuthorized({ approval_status: 'pending', authorized_at: '2026-08-06 10:00:00' }), true);
+  assert.equal(poAuthorized({ approval_status: 'pending', state_key: 'issued' }), true);
+  for (const x of [{ approval_status: 'draft', state_key: 'draft' }, { approval_status: 'pending_review', state_key: 'other' }, { approval_status: 'pending_authorization', state_key: 'other' }, null]) assert.equal(poAuthorized(x), false, JSON.stringify(x));
 });
 
-test('guardar firmas: solo la del comprador se registra; Preparó/Autorizó quedan en la sesión', () => {
+test('firmas: motivos de bloqueo con las mismas reglas del servidor', () => {
+  for (const role of ['buyer', 'preparer', 'authorizer']) assert.equal(signBlock(B, role), '', role);
+  assert.match(signBlock(null, 'buyer'), /Selecciona una orden/);
+  assert.match(signBlock({ ...B, item: { ...B.item, state_key: 'cancelled' } }, 'preparer'), /cancelada o sustituida/);
+  assert.match(signBlock({ ...B, versions: [{ version_number: 1 }, { version_number: 2 }] }, 'authorizer'), /revisión más reciente/);
+  assert.match(signBlock({ ...B, item: { ...B.item, buyer_id: null } }, 'buyer'), /no tiene comprador asignado: no hay a nombre de quién registrar la firma «Compró \/ Comprador»/);
+  assert.match(signBlock({ ...B, item: { ...B.item, preparer_id: '' } }, 'preparer'), /no tiene asignada a la persona que preparó: .*«Preparó»/);
+  assert.match(signBlock({ ...B, item: { ...B.item, authorizer_id: null } }, 'authorizer'), /no tiene asignada a la persona que autoriza/);
+  const draft = { ...B, item: { ...B.item, state_key: 'draft', approval_status: 'pending' } };
+  assert.equal(signBlock(draft, 'preparer'), '', 'Preparó se acepta en una OC aún no autorizada');
+  assert.match(signBlock(draft, 'authorizer'), /aún no está autorizada: «Autorizó» se registra solo como evidencia .*autorizar la OC sigue bloqueado/);
+  assert.match(signBlock(draft, 'authorizer', true), /not authorized yet/);
+  const same = { ...B, item: { ...B.item, authorizer_id: B.item.preparer_id } };
+  assert.match(signBlock(same, 'authorizer'), /misma persona preparó y autoriza.*sin autoaprobación/); assert.equal(signBlock(same, 'preparer'), '');
+  const imported = { ...B, signatures: [{ role: 'buyer', signed_at: '2026-08-05 09:00:00', has_image: true, sf_image: false }, { role: 'prepared' }, { role: 'approver', signed_at: '2026-08-06 10:00:00' }] };
+  assert.match(signBlock(imported, 'buyer'), /ya tiene la firma «Compró \/ Comprador» \(2026-08-05\): se conserva y no se reemplaza/);
+  assert.match(signBlock(imported, 'preparer'), /ya tiene la firma «Preparó»: se conserva/);
+  assert.match(signBlock(imported, 'authorizer'), /ya tiene la firma «Autorizó» \(2026-08-06\)/);
+  assert.match(signBlock({ ...B, signatures: [{ role: 'Compró' }] }, 'buyer', true), /already has the "Purchased by \/ Buyer" signature/);
+  assert.match(signBlock(B, 'otro'), /no reconocida/);
+});
+
+test('firmas: confirmación y cuerpo exacto del POST por rol', () => {
+  assert.equal(signConsentText(B.item, 'buyer'), 'Confirmo que esta firma es de Karla Barbosa, comprador(a) de la OC OC-<5>, y que cuento con su autorización para registrarla a su nombre.');
+  assert.equal(signConsentText(B.item, 'preparer'), 'Confirmo que esta firma es de Katia Cespedez, quien preparó la OC OC-<5>, y que cuento con su autorización para registrarla a su nombre.');
+  assert.match(signConsentText(B.item, 'authorizer'), /^Confirmo que esta firma es de Monica Macias, quien autorizó la OC OC-<5>, .* Es evidencia de la autorización ya otorgada; no cambia el estatus de la OC\.$/);
+  assert.match(signConsentText(B.item, 'buyer', true), /belongs to Karla Barbosa, buyer of PO OC-<5>/);
+  assert.match(signConsentText(B.item, 'authorizer', true), /who authorized PO OC-<5>.*does not change the PO status/);
+  assert.deepEqual(signPayload(B.item, 'buyer', PNG), { buyer_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', image: PNG, consent: true });
+  assert.deepEqual(signPayload(B.item, 'preparer', PNG), { preparer_id: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', image: PNG, consent: true });
+  assert.deepEqual(signPayload(B.item, 'authorizer', PNG), { authorizer_id: 'cccccccc-dddd-4eee-8fff-000000000000', image: PNG, consent: true });
+});
+
+test('guardar firmas: cada firma capturada que se puede registrar, con su confirmación; las demás quedan en la sesión', () => {
   assert.match(saveSignaturesPlan(null, { buyer: PNG }).text, /Selecciona una orden/);
-  const none = saveSignaturesPlan(B, {}); assert.equal(none.ok, false); assert.equal(none.field, 'image'); assert.match(none.text, /Captura la firma «Compró \/ Comprador»/);
-  const others = saveSignaturesPlan(B, { authorizer: PNG, preparer: PNG }, true);
-  assert.equal(others.ok, false); assert.equal(others.kind, 'locked'); assert.match(others.text, /No se guardó nada en OC-<5>: solo la firma «Compró \/ Comprador» se registra en MariaDB\. Preparó y Autorizó: firmas de autorización/);
-  const noConsent = saveSignaturesPlan(B, { buyer: PNG }, false); assert.equal(noConsent.ok, false); assert.equal(noConsent.field, 'consent'); assert.match(noConsent.text, /Karla Barbosa/);
-  const blocked = saveSignaturesPlan({ ...B, item: { ...B.item, buyer_id: '' } }, { buyer: PNG }, true); assert.equal(blocked.ok, false); assert.match(blocked.text, /no tiene comprador asignado/);
-  const ok = saveSignaturesPlan(B, { buyer: PNG, authorizer: PNG }, true);
-  assert.equal(ok.ok, true); assert.equal(ok.buyer, true); assert.match(ok.othersText, /Autorizó: firma de autorización; se incorpora solo a la vista previa/);
-  assert.equal(saveSignaturesPlan(B, { buyer: 'data:image/svg+xml;base64,PHN2Zz4=' }, true).field, 'image');
+  const none = saveSignaturesPlan(B, {}); assert.equal(none.ok, false); assert.equal(none.field, 'image'); assert.match(none.text, /Captura al menos una firma/);
+  assert.equal(saveSignaturesPlan(B, { buyer: 'data:image/svg+xml;base64,PHN2Zz4=' }, { buyer: true }).field, 'image');
+  const all = saveSignaturesPlan(B, { authorizer: PNG, buyer: PNG, preparer: PNG }, { buyer: true, preparer: true, authorizer: true });
+  assert.equal(all.ok, true); assert.deepEqual(all.roles, ['buyer', 'preparer', 'authorizer'], 'en el orden del formato'); assert.equal(all.skippedText, '');
+  const noConsent = saveSignaturesPlan(B, { buyer: PNG, preparer: PNG }, { buyer: true });
+  assert.equal(noConsent.ok, false); assert.equal(noConsent.field, 'consent'); assert.equal(noConsent.role, 'preparer'); assert.match(noConsent.text, /confirmación de «Preparó»: la firma es de Katia Cespedez/);
+  assert.equal(saveSignaturesPlan(B, { buyer: PNG }, true).field, 'consent', 'la confirmación es por firma, no un sí general');
+  const draft = { ...B, item: { ...B.item, state_key: 'draft', approval_status: 'pending' } };
+  const partial = saveSignaturesPlan(draft, { preparer: PNG, authorizer: PNG }, { preparer: true });
+  assert.equal(partial.ok, true); assert.deepEqual(partial.roles, ['preparer']); assert.match(partial.skippedText, /aún no está autorizada.*Esa firma capturada se usa solo en la vista previa/);
+  const blocked = saveSignaturesPlan(draft, { authorizer: PNG }, { authorizer: true });
+  assert.equal(blocked.ok, false); assert.match(blocked.text, /^No se guardó nada en OC-<5>\. La OC OC-<5> aún no está autorizada/);
+  const two = saveSignaturesPlan({ ...B, item: { ...B.item, buyer_id: '', preparer_id: '' } }, { buyer: PNG, preparer: PNG }, {});
+  assert.equal(two.ok, false); assert.match(two.text, /Esas firmas capturadas se usan solo/);
 });
 
-test('firma del comprador: mensaje de éxito y repetición', () => {
-  const out = { purchase_order_folio: 'OC-9', signer: { name: 'Karla' }, captured_by: 'Admin', signed_at: '2026-12-08T15:00:00Z', replayed: false };
-  assert.equal(buyerSavedText(out), 'Firma «Compró / Comprador» de Karla registrada en OC-9 (2026-12-08), capturada por Admin a su nombre. La OC no se modificó y esta firma ya no se reemplaza.');
-  assert.match(buyerSavedText({ ...out, replayed: true }), /no se duplicó/);
-  assert.match(buyerSavedText(out, true), /Buyer signature of Karla recorded in OC-9/);
-  assert.match(buyerSavedText(out, false, ' Autorizó: firma de autorización.'), /reemplaza\. Autorizó/);
+test('firmas: mensaje de éxito (una o varias) y repetición', () => {
+  const out = { role: 'buyer', purchase_order_folio: 'OC-9', signer: { name: 'Karla' }, captured_by: 'Admin', signed_at: '2026-12-08T15:00:00Z', replayed: false };
+  assert.equal(signSavedText(out), 'Firma «Compró / Comprador» de Karla registrada en OC-9 (2026-12-08), capturada por Admin a su nombre. La OC no se modificó y esta firma ya no se reemplaza.');
+  assert.match(signSavedText([{ ...out, replayed: true }]), /no se duplicó/);
+  assert.match(signSavedText(out, true), /Signature "Purchased by \/ Buyer" of Karla recorded in OC-9/);
+  const three = [out, { ...out, role: 'preparer', signer: { name: 'Katia' } }, { ...out, role: 'authorizer', signer: { name: 'Monica' } }];
+  assert.equal(signSavedText(three), 'Firmas «Compró / Comprador» de Karla, «Preparó» de Katia y «Autorizó» de Monica registradas en OC-9 (2026-12-08), capturadas por Admin a su nombre. La OC no se modificó y estas firmas ya no se reemplazan.');
+  assert.match(signSavedText(three.slice(1), false, ' X.'), /«Preparó» de Katia y «Autorizó» de Monica .*reemplazan\. X\.$/);
+  assert.equal(signSavedText([], false, ' Solo bloqueo.'), 'Solo bloqueo.');
 });
 
-test('firma del comprador: errores del servidor → mensaje, campo, reintento y recarga', () => {
-  const e0 = buyerSignError(0, {}); assert.equal(e0.retry, true); assert.match(e0.text, /sin respuesta del servidor/);
-  assert.match(buyerSignError(401, {}).text, /sesión expiró/);
-  assert.match(buyerSignError(403, { error: { code: 'FORBIDDEN' } }).text, /Solo un Master Admin/);
-  assert.match(buyerSignError(403, { error: { code: 'CSRF_INVALID' } }).text, /sesión de seguridad/);
-  assert.equal(buyerSignError(413, { error: { code: 'PAYLOAD_TOO_LARGE' } }).field, 'image');
-  const g = buyerSignError(503, { error: { code: 'PO_WRITE_GRANTS_INCOMPLETE', message: 'Faltan permisos.' } }); assert.equal(g.blocking, true); assert.match(g.text, /No se registró nada/);
-  assert.equal(buyerSignError(409, { error: { code: 'BUSY', message: 'x' } }).retry, true);
-  assert.equal(buyerSignError(409, { error: { code: 'IDEMPOTENCY_PENDING' } }).retry, true);
-  assert.match(buyerSignError(409, { error: { code: 'IDEMPOTENCY_CONFLICT' } }).text, /otra firma/);
-  for (const code of ['SIGNATURE_EXISTS', 'NOT_CURRENT_VERSION', 'PO_CLOSED', 'PO_NOT_FOUND', 'BUYER_CHANGED', 'BUYER_REQUIRED']) assert.equal(buyerSignError(409, { error: { code, message: 'm' } }).stale, true, code);
-  const inactive = buyerSignError(409, { error: { code: 'BUYER_INACTIVE', message: 'El comprador X está inactivo', field: 'buyer' } });
-  assert.equal(inactive.stale, undefined); assert.equal(inactive.field, 'buyer');
-  assert.equal(buyerSignError(422, { error: { code: 'INVALID_SIGNATURE', message: 'm', field: 'consent' } }).field, 'consent');
-  assert.equal(buyerSignError(422, { error: { code: 'INVALID_SIGNATURE', message: 'm', field: 'otro' } }).field, null);
-  assert.equal(buyerSignError(503, { error: { code: 'PO_STORAGE_UNAVAILABLE', message: 'Sin almacenamiento.' } }).retry, true);
-  assert.equal(buyerSignError(500, {}).retry, true);
+test('firmas: errores del servidor → mensaje, campo, reintento y recarga', () => {
+  const e0 = signError(0, {}); assert.equal(e0.retry, true); assert.match(e0.text, /sin respuesta del servidor/);
+  assert.match(signError(401, {}).text, /sesión expiró/);
+  assert.match(signError(403, { error: { code: 'FORBIDDEN' } }).text, /Solo un Master Admin puede registrar las firmas/);
+  assert.match(signError(403, { error: { code: 'CSRF_INVALID' } }).text, /sesión de seguridad/);
+  assert.equal(signError(413, { error: { code: 'PAYLOAD_TOO_LARGE' } }).field, 'image');
+  const g = signError(503, { error: { code: 'PO_WRITE_GRANTS_INCOMPLETE', message: 'Faltan permisos.' } }); assert.equal(g.blocking, true); assert.match(g.text, /No se registró nada/);
+  assert.equal(signError(409, { error: { code: 'BUSY', message: 'x' } }).retry, true);
+  assert.equal(signError(409, { error: { code: 'IDEMPOTENCY_PENDING' } }).retry, true);
+  assert.match(signError(409, { error: { code: 'IDEMPOTENCY_CONFLICT' } }).text, /otra firma/);
+  for (const code of ['SIGNATURE_EXISTS', 'NOT_CURRENT_VERSION', 'PO_CLOSED', 'PO_NOT_FOUND', 'PO_NOT_AUTHORIZED', 'SIGNER_NOT_INDEPENDENT', 'BUYER_CHANGED', 'BUYER_REQUIRED',
+    'PREPARER_CHANGED', 'PREPARER_REQUIRED', 'AUTHORIZER_CHANGED', 'AUTHORIZER_REQUIRED']) assert.equal(signError(409, { error: { code, message: 'm' } }).stale, true, code);
+  for (const [code, field] of [['BUYER_INACTIVE', 'buyer'], ['PREPARER_INACTIVE', 'preparer'], ['AUTHORIZER_INACTIVE', 'authorizer']]) {
+    const x = signError(409, { error: { code, message: 'inactivo', field } }); assert.equal(x.stale, undefined, code); assert.equal(x.field, field, code);
+  }
+  assert.equal(signError(422, { error: { code: 'INVALID_SIGNATURE', message: 'm', field: 'consent' } }).field, 'consent');
+  assert.equal(signError(422, { error: { code: 'INVALID_SIGNATURE', message: 'm', field: 'otro' } }).field, null);
+  assert.equal(signError(503, { error: { code: 'PO_STORAGE_UNAVAILABLE', message: 'Sin almacenamiento.' } }).retry, true);
+  assert.equal(signError(500, {}).retry, true);
 });
 
 test('formato: la firma del comprador registrada en SupplyFlow se imprime con su nota; una captura nueva la sustituye solo en la vista previa', () => {
@@ -124,6 +170,16 @@ test('formato: la firma del comprador registrada en SupplyFlow se imprime con su
   assert.ok(cap.includes(OTHER) && !cap.includes('registrada en SupplyFlow el') && cap.includes('no registradas en SupplyFlow'));
   assert.ok(!poFormatHtml(D, false, { registered: { buyer: { image: 'data:image/svg+xml;base64,PHN2Zz4=' } } }).html.includes('svg+xml'));
   assert.match(poFormatHtml(D, true, { registered: reg }).html, /&quot;Purchased by&quot; signature of Karla recorded in SupplyFlow on 2026-12-08/);
+});
+
+test('formato: firmas «Preparó» y «Autorizó» registradas se imprimen con su nota', () => {
+  const reg = { preparer: { image: PNG, signed_at: '2026-12-09 10:00:00', captured_by: 'Admin', signer: 'Katia' }, authorizer: { image: PNG, signed_at: '2026-12-09 11:00:00', captured_by: 'Admin' } };
+  const { html } = poFormatHtml(D, false, { registered: reg });
+  assert.equal(html.split('<img alt="Firma"').length - 1, 2);
+  assert.ok(html.includes('Firma «Preparó» de Katia registrada en SupplyFlow el 2026-12-09, capturada por Admin a su nombre. Firma «Autorizó» de Monica Macias registrada en SupplyFlow el 2026-12-09, capturada por Admin a su nombre.'));
+  const cap = poFormatHtml(D, false, { registered: reg, signatures: { authorizer: PNG.replace('ElFTkSuQmCC', 'ElFTkSuQmCD') } }).html;
+  assert.ok(cap.includes('Firma «Preparó» de Katia') && !cap.includes('Firma «Autorizó»') && cap.includes('no registradas en SupplyFlow'));
+  assert.match(poFormatHtml(D, true, { registered: reg }).html, /&quot;Authorized by&quot; signature of Monica Macias recorded in SupplyFlow on 2026-12-09/);
 });
 
 test('etiqueta del selector', () => {

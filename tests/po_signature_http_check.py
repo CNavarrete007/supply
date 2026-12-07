@@ -8,7 +8,8 @@ inactivo) y OC-QA-L001 (firma de comprador importada); además la cancelada OC-Q
 Verifica 401/403/CSRF/415/413/422 por campo, 404, reglas del servidor (revisión vigente, cancelada/sustituida, comprador asignado,
 activo y el mismo que mostró la pantalla, una firma existente NO se reemplaza), idempotencia (misma clave → misma respuesta;
 otra imagen → 409), que la OC NO cambia, que el detalle marca la firma de SupplyFlow con quién la capturó, que la imagen privada
-se lee idéntica (SHA-256) con content_matches=true, el evento en el historial de la OC y que no hay rutas para borrar o reemplazar.
+se lee idéntica (SHA-256) con content_matches=true, el evento en el historial de la OC y que no hay rutas para borrar o reemplazar
+ni para roles no admitidos. Las firmas «Preparó» y «Autorizó» se prueban en tests/po_signature_roles_http_check.py.
 Uso: SF_API=http://127.0.0.1:8090 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_NONADMIN_USER=<correo>] python3 tests/po_signature_http_check.py
 """
 import base64, hashlib, http.cookiejar, json, os, re, struct, sys, urllib.error, urllib.parse, urllib.request, uuid, zlib
@@ -150,9 +151,9 @@ hist = [h for h in t.get('history', []) if h.get('purchase_order_id') == po['id'
 check('historial de la OC: evento «po.signature.buyer.recorded» con comprador y capturista', hist and before.get('buyer_name') in (hist[0].get('comment_text') or '') and me['name'] in hist[0]['comment_text'], hist[:1])
 check('la lista sigue mostrando la OC con su comprador', find(po['folio'], 'current') and find(po['folio'], 'current')[0].get('buyer_id') == po['buyer_id'])
 
-# 5 · Sin rutas para borrar o reemplazar firmas, ni para las firmas Preparó/Autorizó
-for method, path in [('DELETE', P(po)), ('PUT', P(po)), ('PATCH', P(po)), ('POST', f"/api/v1/purchase-orders/{po['id']}/signatures/authorizer"),
-                     ('POST', f"/api/v1/purchase-orders/{po['id']}/signatures/preparer"), ('POST', f"/api/v1/purchase-orders/{po['id']}/signatures")]:
+# 5 · Sin rutas para borrar o reemplazar firmas ni para roles fuera de buyer/preparer/authorizer (Preparó/Autorizó: po_signature_roles_http_check.py)
+for method, path in [('DELETE', P(po)), ('PUT', P(po)), ('PATCH', P(po)), ('POST', f"/api/v1/purchase-orders/{po['id']}/signatures/approver"),
+                     ('POST', f"/api/v1/purchase-orders/{po['id']}/signatures/reviewer"), ('POST', f"/api/v1/purchase-orders/{po['id']}/signatures")]:
     s, o = adm.call(method, path, body()); check(f'sin ruta {method} …{path.split(po["id"])[1]}', s in (404, 405), (s, o))
 
 w = max(len(n) for n, _, _ in results)

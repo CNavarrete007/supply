@@ -53,8 +53,8 @@ Para la solicitud usa 14 permisos de tabla y ninguno de columna. **No tiene INSE
 DELETE en ninguna tabla. El único UPDATE es sobre `idempotency_keys`.
 
 > **Desde el 8 dic 2026 la cuenta tiene 19 permisos.** Se agregaron 5 (SELECT `files`, `purchase_order_items`,
-> `signature_evidence`; INSERT `files`, `signature_evidence`) para registrar la firma «Compró / Comprador» de la tarjeta 6. Ver
-> `docs/ordenes-compra/FIRMA_COMPRADOR.md`. En un equipo nuevo, `provision` otorga directamente los 19.
+> `signature_evidence`; INSERT `files`, `signature_evidence`) para registrar la firma «Compró / Comprador» de la tarjeta 6; los mismos 19 cubren
+> después las firmas «Preparó» y «Autorizó». Ver `docs/ordenes-compra/FIRMA_COMPRADOR.md`. En un equipo nuevo, `provision` otorga directamente los 19.
 
 | Permiso | Tablas |
 |---|---|

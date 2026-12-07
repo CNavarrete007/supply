@@ -18,11 +18,13 @@ use Throwable;
  * Órdenes de Compra · escrituras (Master Admin, cuenta supplyflow_powrite_local; 7 dic 2026):
  * - GET  /api/v1/purchase-orders/write-status                       diagnóstico de solo lectura de la cuenta (sin secretos).
  * - POST /api/v1/purchase-orders/{id}/modification-requests         «Solicitud de modificación de Orden de Compra» (tarjeta 2).
- * - POST /api/v1/purchase-orders/{id}/signatures/buyer              firma «Compró / Comprador» (tarjeta 6; Master Admin a nombre
- *                                                                    del comprador asignado; no reemplaza una firma existente).
- * - GET  /api/v1/purchase-orders/{id}/signatures/buyer              imagen privada de esa firma para el formato (solo lectura).
+ * - POST /api/v1/purchase-orders/{id}/signatures/{rol}              firmas de la tarjeta 6, rol buyer («Compró / Comprador»),
+ *                                                                    preparer («Preparó») o authorizer («Autorizó», solo en una OC
+ *                                                                    ya autorizada): Master Admin a nombre de la persona asignada;
+ *                                                                    no reemplaza una firma existente; no cambia la OC.
+ * - GET  /api/v1/purchase-orders/{id}/signatures/{rol}              imagen privada de esa firma para el formato (solo lectura).
  * Sesión, CSRF (X-SF-CSRF), JSON, Idempotency-Key y errores comunes. No aprueba ni rechaza solicitudes, no genera la Rev. N
- * (MODIFICAR OC), no registra las firmas Preparó/Autorizó y no edita, cancela ni elimina OC.
+ * (MODIFICAR OC) y no autoriza, emite, edita, cancela ni elimina OC.
  */
 final class PurchaseOrderWriteController extends BaseController
 {
@@ -171,8 +173,11 @@ final class PurchaseOrderWriteController extends BaseController
         }
     }
 
-    /** Tarjeta 6 «Formato de Orden de Compra»: firma «Compró / Comprador» capturada por un Master Admin a nombre del comprador. */
-    public function recordBuyerSignature(string $id = ''): ResponseInterface
+    /**
+     * Tarjeta 6 «Formato de Orden de Compra»: firma «Compró / Comprador», «Preparó» o «Autorizó» capturada por un Master Admin a
+     * nombre de la persona asignada en la OC. La ruta solo admite los roles buyer|preparer|authorizer.
+     */
+    public function recordSignature(string $id = '', string $role = ''): ResponseInterface
     {
         $b = $this->boundary(3145728);
         if ($b instanceof ResponseInterface) {
@@ -183,17 +188,20 @@ final class PurchaseOrderWriteController extends BaseController
             return $this->fail(404, 'PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.');
         }
         try {
-            $p = PurchaseOrderWriteInput::buyerSignature($json);
+            if (! isset(PurchaseOrderWriteRepository::SIGN_ROLES[$role])) {
+                return $this->fail(404, 'SIGNATURE_ROLE_UNKNOWN', 'Firma no reconocida.');
+            }
+            $p = PurchaseOrderWriteInput::signature($json, $role);
             $actor = ['id' => (int) $this->actor['id'], 'session_id' => (int) $this->actor['session_id'], 'public_id' => (string) $this->actor['public_id']];
-            $out = (new PurchaseOrderWriteRepository())->recordBuyerSignature((int) $this->actor['organization_id'], $actor, strtolower($id), $p, $key);
+            $out = (new PurchaseOrderWriteRepository())->recordSignature((int) $this->actor['organization_id'], $actor, $role, strtolower($id), $p, $key);
             return $this->reply($out['replayed'] ? 200 : 201, $out);
         } catch (Throwable $e) {
             return $this->handle($e, 'INVALID_SIGNATURE');
         }
     }
 
-    /** Imagen de la firma «Compró / Comprador» registrada en SupplyFlow (data URL) para la vista previa y la impresión. */
-    public function buyerSignature(string $id = ''): ResponseInterface
+    /** Imagen de la firma de un rol registrada en SupplyFlow (data URL) para la vista previa y la impresión. */
+    public function signature(string $id = '', string $role = ''): ResponseInterface
     {
         if ($denied = $this->authorize()) {
             return $denied;
@@ -205,7 +213,10 @@ final class PurchaseOrderWriteController extends BaseController
             return $this->fail(404, 'PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.');
         }
         try {
-            return $this->reply(200, (new PurchaseOrderWriteRepository())->buyerSignature((int) $this->actor['organization_id'], strtolower($id)));
+            if (! isset(PurchaseOrderWriteRepository::SIGN_ROLES[$role])) {
+                return $this->fail(404, 'SIGNATURE_ROLE_UNKNOWN', 'Firma no reconocida.');
+            }
+            return $this->reply(200, (new PurchaseOrderWriteRepository())->signature((int) $this->actor['organization_id'], strtolower($id), $role));
         } catch (Throwable $e) {
             return $this->handle($e, 'INVALID_SIGNATURE');
         }

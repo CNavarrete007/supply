@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, Printer, Eye, X } from 'lucide-react';
-import { listPurchaseOrders, poIssuance, poTasks, poDetail, createModificationRequest, poWriteStatus, recordBuyerSignature, buyerSignatureImage, resetPoWriteStatus } from './api';
+import { listPurchaseOrders, poIssuance, poTasks, poDetail, createModificationRequest, poWriteStatus, recordSignature, signatureImage, resetPoWriteStatus } from './api';
 import { poWriteNotice, requestPayload, requestSavedText, requestSaveError, PO_BLOCKING_CODES, newKey } from './poWrite.mjs';
 import { PO_STATES, poState, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, REQUEST_TYPES, URGENCIES, IMPACTS, emptyRequest, approverOptions, approverGap, approverNote, urgencyLabel, validateRequest, validateEdit, editForm } from './poMatrix.mjs';
 import { allUsers, authMe } from '../usersRoles/api.js';
@@ -9,7 +9,7 @@ import { controlAlerts, partialNote, poLine, overdueDays, otherChecks } from './
 import { AMEND_FILTERS, familyRow, amendKpis, filterFamilies, versionLine, familyRange } from './poAmend.mjs';
 import { reviewKpis, flowCard, historyRow, pendingAction, validateTaskDecision, MOD_FILTERS, modKpis, filterMods, modPill, modKind, validateModDecision, stamp } from './poReview.mjs';
 import { getCustomerQuote } from '../quotes/api';
-import { SIGNATURE_SLOTS, poOptionLabel, registeredSignature, signatureStatus, saveSignaturesPlan, buyerSignBlock, buyerConsentText, buyerSignPayload, buyerSavedText, buyerSignError, poFormatHtml } from './poFormat.mjs';
+import { SIGNATURE_SLOTS, SIGN_ROLES, poOptionLabel, registeredSignature, signatureStatus, saveSignaturesPlan, signBlock, signConsentText, signPayload, signSavedText, signError, poFormatHtml } from './poFormat.mjs';
 import { SignaturePad } from './SignaturePad.jsx';
 import { docModel, quoteDocHtml, docFileName } from '../quotes/quoteDocument.mjs';
 import { money, opLabel, statusTone, progressOf, revLabel } from './model.mjs';
@@ -28,7 +28,7 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (t, m, k = 'info') => { if (typeof onNotify === 'function') onNotify(t, m, k); };
-  const LOCK = tx('Conectado a MariaDB. SOLICITAR MODIFICACIÓN guarda la solicitud pendiente y no cambia la OC. En el Formato de Orden de Compra se guarda la firma «Compró / Comprador» a nombre del comprador asignado (no se reemplaza). Emitir, autorizar, aprobar o rechazar solicitudes, MODIFICAR OC, las firmas Preparó/Autorizó, editar y eliminar órdenes de compra siguen bloqueados hasta su validación integral.', 'Connected to MariaDB. REQUEST CHANGE saves the pending request and does not change the PO. The Purchase Order format saves the "Purchased by / Buyer" signature on behalf of the assigned buyer (it is not replaced). Issuing, authorizing, approving or rejecting requests, MODIFY PO, the Prepared/Authorized signatures, editing and deleting purchase orders remain blocked until fully validated.');
+  const LOCK = tx('Conectado a MariaDB. SOLICITAR MODIFICACIÓN guarda la solicitud pendiente y no cambia la OC. En el Formato de Orden de Compra se guardan las firmas «Compró / Comprador», «Preparó» y «Autorizó» (esta solo en OC ya autorizadas) a nombre de la persona asignada, como evidencia: no cambian la OC y no se reemplazan. Emitir, autorizar, aprobar o rechazar solicitudes, MODIFICAR OC, reemplazar o borrar firmas, editar y eliminar órdenes de compra siguen bloqueados hasta su validación integral.', 'Connected to MariaDB. REQUEST CHANGE saves the pending request and does not change the PO. The Purchase Order format saves the "Purchased by / Buyer", "Prepared by" and "Authorized by" signatures (the latter only on already authorized POs) on behalf of the assigned person, as evidence: they do not change the PO and are not replaced. Issuing, authorizing, approving or rejecting requests, MODIFY PO, replacing or deleting signatures, editing and deleting purchase orders remain blocked until fully validated.');
   const cards = [
     [1, '🛒', tx('Emisión de orden de compra', 'Purchase Order Issuance'), tx('Adjudicaciones listas para OC y OC ya generadas.', 'Awards ready for PO and POs already generated.')],
     [2, '📋', tx('Matriz de órdenes', 'Orders Matrix'), tx('Consulta, imprime y da seguimiento a las OC.', 'View, print and track POs.')],
@@ -231,46 +231,61 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
     return () => c.abort();
   }, [detailId, revision]);
   const openFormat = id => { setDetailId(id); setTab(6); };
-  // 6 · Formato: vista previa con el formato Grupo Gerez + firmas manuscritas. «Compró / Comprador» se registra en MariaDB a nombre del
-  // comprador asignado (Master Admin, con confirmación; no reemplaza una firma existente); Preparó/Autorizó quedan solo en la sesión.
+  // 6 · Formato: vista previa con el formato Grupo Gerez + firmas manuscritas. «Compró / Comprador», «Preparó» y «Autorizó» se registran
+  // en MariaDB a nombre de la persona asignada (Master Admin, con confirmación por firma; evidencia que no cambia la OC ni reemplaza
+  // una firma existente). «Autorizó» solo en una OC ya autorizada; una firma que no se puede registrar queda solo en la sesión.
   const fmtRef = useRef(null);
+  const SIGN_IDLE = { consent: {}, keys: {}, busy: false };
   const [sigs, setSigs] = useState({}); const [sigMsg, setSigMsg] = useState(null);
-  const [signSave, setSignSave] = useState({ consent: false, key: null, busy: false });
-  const [buyerReg, setBuyerReg] = useState(null); // imagen de la firma del comprador registrada en SupplyFlow (GET …/signatures/buyer)
-  useEffect(() => { setSigs({}); setSigMsg(null); setSignSave({ consent: false, key: null, busy: false }); }, [detailId]);
+  const [signSave, setSignSave] = useState(SIGN_IDLE);
+  const [regImgs, setRegImgs] = useState({}); // imágenes de las firmas registradas en SupplyFlow (GET …/signatures/{rol})
+  useEffect(() => { setSigs({}); setSigMsg(null); setSignSave(SIGN_IDLE); }, [detailId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (tab === 6 && det.data) poWriteStatus().then(setPoWst); }, [tab, det.data]);
-  const buyerRow = det.data ? registeredSignature(det.data, 'buyer') : null;
+  const regRows = Object.fromEntries(SIGNATURE_SLOTS.map(([k]) => [k, det.data ? registeredSignature(det.data, k) : null]));
+  const regKey = SIGNATURE_SLOTS.map(([k]) => (regRows[k]?.sf_image ? `${k}:${regRows[k].signed_at}` : '')).join('|');
   useEffect(() => {
-    setBuyerReg(null);
-    if (!detailId || !buyerRow?.sf_image) return undefined;
+    setRegImgs({});
+    const roles = SIGNATURE_SLOTS.map(([k]) => k).filter(k => regRows[k]?.sf_image);
+    if (!detailId || !roles.length) return undefined;
     const c = new AbortController();
-    buyerSignatureImage(detailId, c.signal).then(r => { if (!c.signal.aborted && r.ok) setBuyerReg(r.data); }).catch(() => {});
+    roles.forEach(k => signatureImage(detailId, k, c.signal).then(r => { if (!c.signal.aborted && r.ok) setRegImgs(x => ({ ...x, [k]: r.data })); }).catch(() => {}));
     return () => c.abort();
-  }, [detailId, buyerRow?.sf_image, buyerRow?.signed_at]); // eslint-disable-line react-hooks/exhaustive-deps
-  const formatDoc = useMemo(() => (det.data ? poFormatHtml(det.data, pdfEn, { logoUrl: typeof window !== 'undefined' ? `${window.location.origin}/image_923273.svg` : '/image_923273.svg', signatures: sigs, registered: buyerReg ? { buyer: buyerReg } : {} }) : null), [det.data, pdfEn, sigs, buyerReg]);
-  const buyerBlock = det.data ? buyerSignBlock(det.data, en) : '';
-  const setSig = (role, url) => { setSigs(x => ({ ...x, [role]: url })); setSigMsg(null); if (role === 'buyer') setSignSave(x => (x.busy ? x : { ...x, key: null, consent: false })); };
+  }, [detailId, regKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const formatDoc = useMemo(() => (det.data ? poFormatHtml(det.data, pdfEn, { logoUrl: typeof window !== 'undefined' ? `${window.location.origin}/image_923273.svg` : '/image_923273.svg', signatures: sigs, registered: regImgs }) : null), [det.data, pdfEn, sigs, regImgs]);
+  const signBlocks = Object.fromEntries(SIGNATURE_SLOTS.map(([k]) => [k, det.data ? signBlock(det.data, k, en) : '']));
+  const setSig = (role, url) => { setSigs(x => ({ ...x, [role]: url })); setSigMsg(null); setSignSave(x => (x.busy ? x : { ...x, keys: { ...x.keys, [role]: null }, consent: { ...x.consent, [role]: false } })); };
   const saveSignatures = async () => {
     if (signSave.busy || !det.data) return;
     const plan = saveSignaturesPlan(det.data, sigs, signSave.consent, en);
-    if (!plan.ok) { setSigMsg({ kind: plan.kind, text: plan.text, field: plan.field }); return; }
-    const po = det.data.item; const key = signSave.key || newKey(); // misma clave al reintentar sin cambios
-    setSignSave(x => ({ ...x, key, busy: true })); setSigMsg(null);
-    let r;
-    try { r = await recordBuyerSignature(po.id, { data: buyerSignPayload(po, sigs.buyer), key }); } catch { r = { ok: false, status: 0, data: {} }; }
-    if (r.ok) {
-      const text = buyerSavedText(r.data, en, plan.othersText);
-      setSigs(x => ({ ...x, buyer: null })); setSignSave({ consent: false, key: null, busy: false });
+    if (!plan.ok) { setSigMsg({ kind: plan.kind, text: plan.text, field: plan.field, role: plan.role }); return; }
+    const po = det.data.item; const keys = { ...signSave.keys };
+    plan.roles.forEach(k => { keys[k] = keys[k] || newKey(); }); // misma clave por firma al reintentar sin cambios
+    setSignSave(x => ({ ...x, keys, busy: true })); setSigMsg(null);
+    const saved = []; let fail = null;
+    for (const role of plan.roles) { // una firma a la vez, en el orden del formato; se detiene en la primera que no se confirma
+      let r;
+      try { r = await recordSignature(po.id, role, { data: signPayload(po, role, sigs[role]), key: keys[role] }); } catch { r = { ok: false, status: 0, data: {} }; }
+      if (r.ok) { saved.push({ ...r.data, role: r.data.role || role }); keys[role] = null; continue; }
+      fail = { role, e: signError(r.status, r.data, en) };
+      if (!fail.e.retry) keys[role] = null;
+      break;
+    }
+    const done = saved.map(o => o.role);
+    if (done.length) setSigs(x => { const y = { ...x }; done.forEach(k => { y[k] = null; }); return y; });
+    setSignSave(x => ({ busy: false, keys, consent: Object.fromEntries(Object.entries(x.consent).filter(([k]) => !done.includes(k))) }));
+    const savedText = signSavedText(saved, en);
+    if (!fail) {
+      const text = savedText + plan.skippedText;
       setSigMsg({ kind: 'success', text });
-      notify(tx('Firma del comprador registrada', 'Buyer signature recorded'), text, 'success');
-      setRevision(n => n + 1); // el detalle trae la firma registrada y el formato muestra su imagen
+      notify(saved.length > 1 ? tx('Firmas registradas', 'Signatures recorded') : tx('Firma registrada', 'Signature recorded'), text, 'success');
+      setRevision(n => n + 1); // el detalle trae las firmas registradas y el formato muestra sus imágenes
       return;
     }
-    const e = buyerSignError(r.status, r.data, en);
-    setSignSave(x => ({ ...x, busy: false, key: e.retry ? key : null }));
-    setSigMsg({ kind: e.kind, text: e.text, field: e.field });
-    if (e.stale) setRevision(n => n + 1);
-    if (e.blocking) { resetPoWriteStatus(); setPoWst({ enabled: false, code: e.code, missing_grants: [] }); notify(tx('Firma no registrada', 'Signature not recorded'), e.text, 'warning'); }
+    const lab = en ? SIGN_ROLES[fail.role].en : SIGN_ROLES[fail.role].es;
+    const text = [savedText, `${plan.roles.length > 1 ? (en ? `"${lab}": ` : `«${lab}»: `) : ''}${fail.e.text}`].filter(Boolean).join(' ');
+    setSigMsg({ kind: saved.length ? 'warn' : fail.e.kind, text, field: fail.e.field, role: fail.role });
+    if (saved.length || fail.e.stale) setRevision(n => n + 1);
+    if (fail.e.blocking) { resetPoWriteStatus(); setPoWst({ enabled: false, code: fail.e.code, missing_grants: [] }); notify(tx('Firma no registrada', 'Signature not recorded'), fail.e.text, 'warning'); }
   };
   const printFormat = () => {
     const w = fmtRef.current?.contentWindow;
@@ -641,18 +656,19 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
           <div className="flex flex-col sm:flex-row items-start justify-between gap-3 pb-3 border-b border-slate-100"><div><h4 className="text-base font-black text-slate-900">{tx('Firmas digitales manuscritas', 'Handwritten digital signatures')}</h4><p className="text-[11px] text-slate-500 mt-0.5">{tx('Firma directamente con mouse, pluma táctil o dedo. Las firmas se incorporan a la Orden de Compra seleccionada.', 'Sign directly with mouse, touch pen or finger. Signatures are added to the selected Purchase Order.')}</p></div><span className="text-[10.5px] font-black text-purple-800 bg-purple-100/80 border border-purple-200 rounded-full px-3 py-1 shrink-0">{tx('Mouse · Stylus · Touch · Pegar imagen', 'Mouse · Stylus · Touch · Paste image')}</span></div>
           {(() => { const n = poWriteNotice(poWst, en, 'sign'); return n && <div role="alert" data-testid="po-sign-write-status" data-code={n.code} className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs flex items-start gap-2.5"><span aria-hidden="true" className="text-base leading-none">⚠️</span><div className="space-y-1"><p className="font-bold">{n.title}</p><p>{n.text}</p>{n.action && <p className="text-amber-800">{n.action}</p>}</div></div>; })()}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">{SIGNATURE_SLOTS.map(([role, es, e2, des, dee]) => <SignaturePad key={`${detailId}:${role}`} role={role} en={en} title={en ? e2 : es} description={en ? dee : des} value={sigs[role] || null}
-            status={signatureStatus(!!sigs[role], role === 'buyer' && buyerReg ? { ...registeredSignature(det.data, role), captured_by: buyerReg.captured_by } : registeredSignature(det.data, role), en)} onChange={url => setSig(role, url)} onError={text => setSigMsg({ kind: 'error', text })} />)}</div>
-          {sigs.buyer && !buyerBlock && <label data-testid="po-sign-consent" className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer ${sigMsg?.field === 'consent' ? 'border-rose-300 bg-rose-50 text-rose-900' : 'border-purple-200 bg-purple-50/60 text-slate-800'}`}>
-            <input type="checkbox" className="mt-0.5 w-4 h-4 accent-purple-600" checked={signSave.consent} disabled={signSave.busy} onChange={e => { const v = e.target.checked; setSignSave(x => ({ ...x, consent: v, key: null })); setSigMsg(null); }} />
-            <span><strong>{tx('Compró / Comprador', 'Purchased by / Buyer')}:</strong> {buyerConsentText(det.data.item, en)} {tx('Se registra en MariaDB con tu nombre como quien la capturó, la fecha y la huella del contenido de la OC; una vez registrada no se reemplaza.', 'It is recorded in MariaDB with your name as the person who captured it, the date and the fingerprint of the PO content; once recorded it is not replaced.')}</span>
-          </label>}
-          {sigs.buyer && buyerBlock && <p data-testid="po-sign-block" className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700">{buyerBlock} {tx('La firma capturada se usa solo en la vista previa e impresión de esta sesión.', 'The captured signature is only used in this session\'s preview and print.')}</p>}
+            status={signatureStatus(!!sigs[role], regRows[role] && regImgs[role] ? { ...regRows[role], captured_by: regImgs[role].captured_by } : regRows[role], en)} onChange={url => setSig(role, url)} onError={text => setSigMsg({ kind: 'error', text })} />)}</div>
+          {SIGNATURE_SLOTS.filter(([k]) => sigs[k]).map(([role]) => (signBlocks[role]
+            ? <p key={role} data-testid="po-sign-block" data-role={role} className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700">{signBlocks[role]} {tx('La firma capturada se usa solo en la vista previa e impresión de esta sesión.', 'The captured signature is only used in this session\'s preview and print.')}</p>
+            : <label key={role} data-testid="po-sign-consent" data-role={role} className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer ${sigMsg?.field === 'consent' && sigMsg?.role === role ? 'border-rose-300 bg-rose-50 text-rose-900' : 'border-purple-200 bg-purple-50/60 text-slate-800'}`}>
+              <input type="checkbox" className="mt-0.5 w-4 h-4 accent-purple-600" checked={signSave.consent[role] === true} disabled={signSave.busy} onChange={e => { const v = e.target.checked; setSignSave(x => ({ ...x, consent: { ...x.consent, [role]: v }, keys: { ...x.keys, [role]: null } })); setSigMsg(null); }} />
+              <span><strong>{en ? SIGN_ROLES[role].en : SIGN_ROLES[role].es}:</strong> {signConsentText(det.data.item, role, en)} {tx('Se registra en MariaDB con tu nombre como quien la capturó, la fecha y la huella del contenido de la OC; una vez registrada no se reemplaza.', 'It is recorded in MariaDB with your name as the person who captured it, the date and the fingerprint of the PO content; once recorded it is not replaced.')}</span>
+            </label>))}
           {sigMsg && <p data-testid="po-sign-msg" data-kind={sigMsg.kind} role={sigMsg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${sigMsg.kind === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : sigMsg.kind === 'locked' || sigMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>{sigMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{sigMsg.text}</span></p>}
           <div className="flex flex-wrap gap-3 text-sm font-black">
             <button type="button" data-testid="po-sign-save" onClick={saveSignatures} disabled={signSave.busy} aria-busy={signSave.busy ? 'true' : undefined} className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-700 hover:to-fuchsia-700 disabled:opacity-60 disabled:cursor-wait text-white rounded-xl shadow-md flex items-center gap-2">{signSave.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span aria-hidden="true">💾</span>}{signSave.busy ? tx('Registrando…', 'Recording…') : tx('Guardar firmas digitales', 'Save digital signatures')}</button>
-            <button type="button" disabled={signSave.busy} onClick={() => { setSigs({}); setSigMsg(null); setSignSave({ consent: false, key: null, busy: false }); }} className="px-5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 rounded-xl flex items-center gap-2 disabled:opacity-60"><span aria-hidden="true">🧹</span>{tx('Limpiar todas las firmas', 'Clear all signatures')}</button>
+            <button type="button" disabled={signSave.busy} onClick={() => { setSigs({}); setSigMsg(null); setSignSave(SIGN_IDLE); }} className="px-5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 rounded-xl flex items-center gap-2 disabled:opacity-60"><span aria-hidden="true">🧹</span>{tx('Limpiar todas las firmas', 'Clear all signatures')}</button>
           </div>
-          <p className="p-3 rounded-xl border-l-4 border-l-blue-600 bg-blue-50/70 text-xs text-slate-700">{tx('Las firmas se incorporan automáticamente a la vista previa e impresión. Para pegar una firma: selecciona su recuadro y presiona Ctrl+V, o usa “Pegar firma”. También puedes cargar una imagen. «Compró / Comprador» se guarda en MariaDB a nombre del comprador asignado a la OC (la registra un Master Admin con su confirmación) y, una vez registrada, no se reemplaza. Preparó y Autorizó son firmas de autorización: se incorporan solo a la vista previa e impresión de esta sesión y el documento lo indica.', 'Signatures are automatically added to the preview and print. To paste a signature: select its box and press Ctrl+V, or use “Paste signature”. You can also upload an image. "Purchased by / Buyer" is saved in MariaDB on behalf of the PO\'s assigned buyer (recorded by a Master Admin with their confirmation) and, once recorded, it is not replaced. Prepared by and Authorized by are authorization signatures: they are only added to this session\'s preview and print and the document says so.')}</p>
+          <p className="p-3 rounded-xl border-l-4 border-l-blue-600 bg-blue-50/70 text-xs text-slate-700">{tx('Las firmas se incorporan automáticamente a la vista previa e impresión. Para pegar una firma: selecciona su recuadro y presiona Ctrl+V, o usa “Pegar firma”. También puedes cargar una imagen. «Compró / Comprador», «Preparó» y «Autorizó» se guardan en MariaDB a nombre de la persona asignada en la OC (las registra un Master Admin con la confirmación de cada una) como evidencia: no cambian la OC y, una vez registradas, no se reemplazan. «Autorizó» solo se registra en una OC ya autorizada (autorizar la OC sigue bloqueado); una firma que no se puede registrar se usa solo en la vista previa e impresión de esta sesión y el documento lo indica.', 'Signatures are automatically added to the preview and print. To paste a signature: select its box and press Ctrl+V, or use “Paste signature”. You can also upload an image. "Purchased by / Buyer", "Prepared by" and "Authorized by" are saved in MariaDB on behalf of the person assigned in the PO (recorded by a Master Admin with the confirmation of each one) as evidence: they do not change the PO and, once recorded, they are not replaced. "Authorized by" is only recorded on an already authorized PO (authorizing the PO remains blocked); a signature that cannot be recorded is only used in this session\'s preview and print and the document says so.')}</p>
         </div>
         <iframe ref={fmtRef} data-testid="po-format" title={tx('Formato de OC', 'PO format')} srcDoc={formatDoc.html} sandbox="allow-same-origin allow-modals" className="w-full h-[1180px] rounded-2xl border border-slate-200 bg-white shadow-sm" />
       </>}

@@ -1,8 +1,8 @@
 // Órdenes de Compra · guardado en MariaDB (cuenta supplyflow_powrite_local): la «Solicitud de modificación de Orden de Compra»
-// (7 dic 2026; queda pendiente para el autorizador; la OC no cambia) y la firma «Compró / Comprador» de la tarjeta 6 (8 dic 2026;
-// sus mensajes viven en poFormat.mjs). Aviso cuando el guardado no está habilitado en este equipo (GET …/write-status) y
-// traducción de las respuestas del POST de la solicitud a mensajes y campos del formulario. Lógica pura (node --test).
-// No habilita nada más: aprobar/rechazar, MODIFICAR OC, firmas Preparó/Autorizó, editar y eliminar siguen bloqueados.
+// (7 dic 2026; queda pendiente para el autorizador; la OC no cambia) y las firmas «Compró / Comprador», «Preparó» y «Autorizó» de
+// la tarjeta 6 (evidencia; sus mensajes viven en poFormat.mjs). Aviso cuando el guardado no está habilitado en este equipo
+// (GET …/write-status) y traducción de las respuestas del POST de la solicitud a mensajes y campos del formulario. Lógica pura.
+// No habilita nada más: aprobar/rechazar, MODIFICAR OC, autorizar, reemplazar o borrar firmas, editar y eliminar siguen bloqueados.
 import { REQUEST_TYPES, URGENCIES } from './poMatrix.mjs';
 
 export const PO_GUIDE = 'docs/ordenes-compra/SOLICITUD_MODIFICACION.md';
@@ -16,13 +16,13 @@ const FIELDS = ['type', 'urgency', 'approver', 'reference', 'impact', 'reason'];
 const label = (list, code, en) => { const t = list.find(x => x[0] === code); return t ? (en ? t[2] : t[1]) : (code || '—'); };
 
 /**
- * null cuando el guardado está habilitado (o el estado es desconocido). scope 'sign' = aviso de la tarjeta 6 (firma del comprador).
+ * null cuando el guardado está habilitado (o el estado es desconocido). scope 'sign' = aviso de la tarjeta 6 (firmas del formato).
  */
 export function poWriteNotice(status, en = false, scope = 'request') {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
   const sign = scope === 'sign';
-  const what = sign ? m('El registro de la firma «Compró / Comprador» en OC', 'Recording the PO buyer signature') : m('El registro de solicitudes de modificación de OC', 'Recording PO change requests');
+  const what = sign ? m('El registro de las firmas del Formato de OC', 'Recording the PO format signatures') : m('El registro de solicitudes de modificación de OC', 'Recording PO change requests');
   const item = sign ? m('la firma', 'the signature') : m('la solicitud', 'the request');
   const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
   switch (status.code) {
