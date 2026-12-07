@@ -121,13 +121,19 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await page.waitForFunction(() => { const s = document.querySelector('[data-testid="po-request"] select[aria-label="Autoriza la modificación"]'); return s && !s.disabled && s.options.length > 1; });
     const users = []; for (let p = 1; ; p++) { const r = await api(`/api/v1/users?page=${p}`); users.push(...r.items); if (users.length >= r.total || !r.items.length) break; }
     const me = (await api('/api/v1/auth/me')).user;
-    const eligible = users.filter(u => u.status === 'active' && u.access_enabled && u.credential_state === 'local_validated' && u.id !== me.public_id);
+    const eligible = users.filter(u => u.status === 'active' && u.access_enabled && u.id !== me.public_id);
     const apOpts = await apSel.locator('option').evaluateAll(os => os.map(o => o.value).filter(Boolean));
-    check('autoriza la modificación: usuarios activos con acceso, sin quien solicita', apOpts.length === eligible.length && eligible.every(u => apOpts.includes(u.id)) && !apOpts.includes(me.public_id), JSON.stringify(apOpts));
+    const optText = async name => rq.getByRole('combobox', { name }).locator('option').evaluateAll(os => os.map(o => o.textContent.trim()));
+    check('tipo de modificación: catálogo del formulario original (11)', JSON.stringify(await optText('Tipo de modificación')) === JSON.stringify(['Cantidad', 'Precio', 'Partidas / alcance', 'Cancelación de partida', 'Proveedor', 'Fecha de entrega', 'Condiciones comerciales', 'Moneda / impuestos', 'Especificación', 'Cancelación total', 'Otro']));
+    check('urgencia: Normal, Alta, Crítica', JSON.stringify(await optText('Urgencia')) === JSON.stringify(['Normal', 'Alta', 'Crítica']));
+    check('impacto estimado: catálogo del formulario original (8)', JSON.stringify(await optText('Impacto estimado')) === JSON.stringify(['Sin impacto económico confirmado', 'Disminución de monto', 'Aumento de monto', 'Cambio de plazo', 'Cambio de alcance', 'Cancelación parcial', 'Cancelación total', 'Por determinar']));
+    const apLabels = await apSel.locator('option').evaluateAll(os => os.filter(o => o.value).map(o => o.textContent.trim()));
+    check('autoriza la modificación: «NOMBRE · correo», una vez cada persona', apLabels.length === new Set(apLabels).size && eligible.every(u => apLabels.includes(`${u.name.toUpperCase()} · ${u.email}`)), JSON.stringify(apLabels));
+    check('autoriza la modificación: usuarios activos con acceso (como el original), sin quien solicita', apOpts.length === eligible.length && eligible.every(u => apOpts.includes(u.id)) && !apOpts.includes(me.public_id), JSON.stringify(apOpts));
     check('solicitud: valores iniciales del diseño (Cantidad, Normal, sin impacto)', await rq.getByRole('combobox', { name: 'Tipo de modificación' }).inputValue() === 'quantity' && await rq.getByRole('combobox', { name: 'Urgencia' }).inputValue() === 'normal' && await rq.getByRole('combobox', { name: 'Impacto estimado' }).inputValue() === 'none');
     check('placeholders del diseño', await rq.getByRole('textbox', { name: 'Referencia / evidencia' }).getAttribute('placeholder') === 'Correo, Change Request, PO cliente, minuta, ticket...' && /Explica por qué se solicita autorización/.test(await rq.getByRole('textbox', { name: 'Motivo / justificación' }).getAttribute('placeholder')));
     const curAuth = eligible.find(u => u.name.toLowerCase() === String(po1.authorizer_name || '').toLowerCase());
-    check('autorizador actual preseleccionado solo si puede autorizar', await apSel.inputValue() === (curAuth ? curAuth.id : ''));
+    check('autorizador actual preseleccionado cuando está en la lista', await apSel.inputValue() === (curAuth ? curAuth.id : ''));
     await apSel.selectOption('');
     await rq.getByRole('button', { name: /Enviar para aprobación/ }).click();
     check('solicitud: exige autorizador', (await page.getByTestId('po-request-msg').innerText()).includes('Selecciona quién autoriza la modificación.'));

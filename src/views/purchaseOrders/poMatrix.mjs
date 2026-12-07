@@ -115,39 +115,55 @@ export function deleteBlock(po, en = false) {
 export const folioConfirmed = (po, typed) => !!clean(po?.folio) && clean(typed).toUpperCase() === clean(po.folio).toUpperCase();
 
 /** Change types of the design (first = default "Cantidad"). Codes are stable for a future write endpoint. */
-export const REQUEST_TYPES = [['quantity', 'Cantidad', 'Quantity'], ['price', 'Precio', 'Price'], ['date', 'Fecha de entrega', 'Delivery date'],
-  ['terms', 'Condiciones comerciales', 'Commercial terms'], ['items', 'Partidas (agregar o quitar)', 'Items (add or remove)'], ['cancel', 'Cancelación de la OC', 'PO cancellation'], ['other', 'Otro', 'Other']];
-export const URGENCIES = [['normal', 'Normal', 'Normal'], ['alta', 'Alta', 'High'], ['urgente', 'Urgente', 'Urgent']];
-export const IMPACTS = [['none', 'Sin impacto económico confirmado', 'No confirmed economic impact'], ['increase', 'Incrementa el monto de la OC', 'Increases the PO amount'],
-  ['decrease', 'Reduce el monto de la OC', 'Reduces the PO amount'], ['schedule', 'Impacto en fechas de entrega', 'Impact on delivery dates'], ['review', 'Por evaluar', 'To be evaluated']];
+// Catálogos del formulario original «Solicitud de modificación de Orden de Compra» (mismo orden y textos).
+export const REQUEST_TYPES = [['quantity', 'Cantidad', 'Quantity'], ['price', 'Precio', 'Price'], ['items', 'Partidas / alcance', 'Items / scope'],
+  ['item_cancel', 'Cancelación de partida', 'Item cancellation'], ['supplier', 'Proveedor', 'Vendor'], ['date', 'Fecha de entrega', 'Delivery date'],
+  ['terms', 'Condiciones comerciales', 'Commercial terms'], ['currency_tax', 'Moneda / impuestos', 'Currency / taxes'], ['spec', 'Especificación', 'Specification'],
+  ['cancel', 'Cancelación total', 'Full cancellation'], ['other', 'Otro', 'Other']];
+export const URGENCIES = [['normal', 'Normal', 'Normal'], ['alta', 'Alta', 'High'], ['critica', 'Crítica', 'Critical']];
+export const IMPACTS = [['none', 'Sin impacto económico confirmado', 'No confirmed economic impact'], ['decrease', 'Disminución de monto', 'Amount decrease'],
+  ['increase', 'Aumento de monto', 'Amount increase'], ['schedule', 'Cambio de plazo', 'Schedule change'], ['scope', 'Cambio de alcance', 'Scope change'],
+  ['partial_cancel', 'Cancelación parcial', 'Partial cancellation'], ['total_cancel', 'Cancelación total', 'Full cancellation'], ['tbd', 'Por determinar', 'To be determined']];
 
-/** New request form: design defaults (Cantidad, Normal, sin impacto) and the PO's current authorizer when eligible. */
+/** Stored urgency (code or free text from imports) → label of the catalog when it matches; otherwise the stored text. */
+export function urgencyLabel(v, en = false) {
+  const t = URGENCIES.find(x => [x[0], fold(x[1])].includes(fold(v)));
+  return t ? (en ? t[2] : t[1]) : v;
+}
+
+/** New request form: design defaults (Cantidad, Normal, sin impacto) and the PO's current authorizer when listed. */
 export const emptyRequest = (approver = '') => ({ type: 'quantity', urgency: 'normal', approver, reference: '', impact: 'none', reason: '' });
 
 /**
- * "Autoriza la modificación": active users with enabled access, never the requester (independent approval, as in R3B).
- * The PO's current authorizer goes first. Each option: { id, name, email, current }.
+ * "Autoriza la modificación" (como en el formulario original): every active user with enabled access, never the requester
+ * (independent approval, as in R3B). The PO's current authorizer goes first. Each option: { id, name, email, current, canSignIn }:
+ * canSignIn=false → the person has no local password yet (imported users) and can decide only once access is enabled.
  */
 export function approverOptions(users = [], me = null, po = null) {
-  const cur = fold(po?.authorizer_name);
-  return users.filter(u => u.status === 'active' && u.access_enabled && u.credential_state === 'local_validated' && u.id !== me?.public_id)
-    .map(u => ({ id: u.id, name: u.name, email: u.email, current: !!cur && fold(u.name) === cur }))
+  const cur = fold(po?.authorizer_name); const seen = new Set();
+  return users.filter(u => u.status === 'active' && u.access_enabled && u.id !== me?.public_id && !seen.has(u.id) && seen.add(u.id))
+    .map(u => ({ id: u.id, name: u.name, email: u.email, current: !!cur && fold(u.name) === cur, canSignIn: u.credential_state === 'local_validated' }))
     .sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));
 }
 
-/** Why the approver list is empty: other active users who cannot sign in yet (no local password, or access disabled). */
+/** Note under the select when the chosen approver cannot sign in to SupplyFlow yet. Null when nothing to warn. */
+export function approverNote(a, en = false) {
+  if (!a || a.canSignIn) return null;
+  return en ? `${a.name} does not sign in to SupplyFlow yet (no local password): they can decide the request once their access is enabled in Users and roles (record › «Enable as Master Admin»).`
+    : `${a.name} aún no inicia sesión en SupplyFlow (sin contraseña local): podrá decidir la solicitud cuando se le habilite el acceso en Usuarios y roles (su ficha › «Habilitar como Master Admin»).`;
+}
+
+/** Why the approver list is empty: no other active user with enabled access (only the requester, or the rest disabled/inactive). */
 export function approverGap(users = [], me = null, en = false) {
   const m = (es, e) => (en ? e : es);
-  const others = users.filter(u => u.status === 'active' && u.id !== me?.public_id);
-  const ready = others.filter(u => u.access_enabled && u.credential_state === 'local_validated').length;
-  const noPassword = others.filter(u => u.access_enabled && u.credential_state !== 'local_validated').length;
-  const noAccess = others.filter(u => !u.access_enabled).length;
-  const parts = [noPassword && m(`${noPassword} usuario(s) activo(s) aún sin contraseña local (importados o con contraseña temporal sin cambiar)`, `${noPassword} active user(s) still without a local password (imported or with an unchanged temporary password)`),
-    noAccess && m(`${noAccess} con el acceso deshabilitado`, `${noAccess} with access disabled`)].filter(Boolean);
-  const text = m('Nadie más puede autorizar todavía: quien autoriza debe ser otro usuario activo que ya inicie sesión en SupplyFlow con su contraseña local.', 'Nobody else can authorize yet: the approver must be another active user who already signs in to SupplyFlow with a local password.')
-    + (parts.length ? ` ${m('Hay', 'There are')} ${parts.join(m(' y ', ' and '))}.` : '')
-    + ' ' + m('Para habilitar a la persona que autoriza: Usuarios y roles › su ficha › «Habilitar como Master Admin» (genera una contraseña temporal); al iniciar sesión y cambiarla aparecerá en esta lista.', 'To enable the approver: Users and roles › their record › «Enable as Master Admin» (issues a temporary password); once they sign in and change it they will appear in this list.');
-  return { ready, noPassword, noAccess, text };
+  const others = users.filter(u => u.id !== me?.public_id);
+  const noAccess = others.filter(u => u.status === 'active' && !u.access_enabled).length;
+  const inactive = others.filter(u => u.status !== 'active').length;
+  const parts = [noAccess && m(`${noAccess} con el acceso deshabilitado`, `${noAccess} with access disabled`), inactive && m(`${inactive} inactivo(s)`, `${inactive} inactive`)].filter(Boolean);
+  const text = m('No hay otro usuario activo con acceso habilitado que pueda autorizar la modificación (quien solicita no puede autorizarse).', 'There is no other active user with enabled access who can authorize the change (the requester cannot authorize themselves).')
+    + (parts.length ? ` ${m('Otros usuarios:', 'Other users:')} ${parts.join(m(' y ', ' and '))}.` : '')
+    + ' ' + m('Habilita a la persona que autoriza en Usuarios y roles › su ficha › «Habilitar como Master Admin».', 'Enable the approver in Users and roles › their record › «Enable as Master Admin».');
+  return { noAccess, inactive, text };
 }
 
 /** SOLICITAR MODIFICACIÓN form → { ok, errors, first }. ctx: approvers (options), me (requester). */

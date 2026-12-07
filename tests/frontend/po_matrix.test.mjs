@@ -1,7 +1,7 @@
 // Órdenes de Compra · tarjeta 2 "Matriz de órdenes": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PO_STATES, poState, revLabel, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, validateRequest, validateEdit, editForm, REQUEST_TYPES, IMPACTS, emptyRequest, approverOptions, approverGap, requestLockedText } from '../../src/views/purchaseOrders/poMatrix.mjs';
+import { PO_STATES, poState, revLabel, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, validateRequest, validateEdit, editForm, REQUEST_TYPES, IMPACTS, emptyRequest, approverOptions, approverGap, approverNote, urgencyLabel, URGENCIES, requestLockedText } from '../../src/views/purchaseOrders/poMatrix.mjs';
 
 // Resumen sintético con la forma de summary del endpoint /purchase-orders.
 const SUM = {
@@ -89,22 +89,34 @@ test('solicitud: valores del diseño (Cantidad, Normal, sin impacto) y catálogo
   assert.equal(REQUEST_TYPES[0][1], 'Cantidad'); assert.equal(IMPACTS[0][1], 'Sin impacto económico confirmado');
 });
 
-test('autoriza la modificación: activos con acceso, nunca quien solicita; el autorizador actual primero', () => {
-  const a = approverOptions(USERS, ME, { authorizer_name: 'AIME VEGA IBAÑEZ' });
-  assert.deepEqual(a.map(x => [x.id, x.current]), [['u2', true], ['u5', false]]);
-  assert.deepEqual(approverOptions(USERS, null, {}).map(x => x.id), ['u2', 'u5', 'u1'], 'sin autorizador actual: orden alfabético');
+test('catálogos del formulario original: tipo (11), urgencia (3) e impacto (8) en el mismo orden', () => {
+  assert.deepEqual(REQUEST_TYPES.map(x => x[1]), ['Cantidad', 'Precio', 'Partidas / alcance', 'Cancelación de partida', 'Proveedor', 'Fecha de entrega', 'Condiciones comerciales', 'Moneda / impuestos', 'Especificación', 'Cancelación total', 'Otro']);
+  assert.deepEqual(URGENCIES.map(x => x[1]), ['Normal', 'Alta', 'Crítica']);
+  assert.deepEqual(IMPACTS.map(x => x[1]), ['Sin impacto económico confirmado', 'Disminución de monto', 'Aumento de monto', 'Cambio de plazo', 'Cambio de alcance', 'Cancelación parcial', 'Cancelación total', 'Por determinar']);
+  for (const c of [REQUEST_TYPES, URGENCIES, IMPACTS]) assert.equal(new Set(c.map(x => x[0])).size, c.length, 'códigos únicos');
+  assert.equal(urgencyLabel('alta'), 'Alta'); assert.equal(urgencyLabel('critica', true), 'Critical'); assert.equal(urgencyLabel('CRÍTICA'), 'Crítica'); assert.equal(urgencyLabel('urgentísima'), 'urgentísima', 'texto importado desconocido: se muestra tal cual');
 });
 
-test('sin autorizadores: explica cuántos usuarios no pueden iniciar sesión y cómo habilitarlos', () => {
-  const only = [USERS[0], USERS[3], { id: 'u6', name: 'Sin acceso', email: 'd@x.invalid', status: 'active', access_enabled: false, credential_state: 'reset_required' }, USERS[2]];
+test('autoriza la modificación: todos los activos con acceso (como el original), nunca quien solicita; el autorizador actual primero', () => {
+  const a = approverOptions(USERS, ME, { authorizer_name: 'AIME VEGA IBAÑEZ' });
+  assert.deepEqual(a.map(x => [x.id, x.current, x.canSignIn]), [['u2', true, true], ['u5', false, true], ['u4', false, false]], 'u3 bloqueado y u1 (quien solicita) fuera');
+  assert.deepEqual(approverOptions(USERS, null, {}).map(x => x.id), ['u2', 'u5', 'u1', 'u4'], 'sin autorizador actual: orden alfabético');
+  assert.equal(approverOptions([...USERS, USERS[1]], ME, {}).filter(x => x.id === 'u2').length, 1, 'cada persona aparece una sola vez');
+  assert.equal(approverNote(a[0]), null, 'puede iniciar sesión: sin aviso');
+  assert.match(approverNote(a[2]), /^Sin credencial aún no inicia sesión en SupplyFlow \(sin contraseña local\): podrá decidir la solicitud cuando se le habilite el acceso/);
+  assert.match(approverNote(a[2], true), /Enable as Master Admin/);
+});
+
+test('sin autorizadores: solo queda quien solicita o el resto está deshabilitado/inactivo', () => {
+  const only = [USERS[0], { id: 'u6', name: 'Sin acceso', email: 'd@x.invalid', status: 'active', access_enabled: false, credential_state: 'reset_required' }, USERS[2]];
   assert.equal(approverOptions(only, ME, {}).length, 0);
   const g = approverGap(only, ME);
-  assert.deepEqual([g.ready, g.noPassword, g.noAccess], [0, 1, 1], 'quien solicita y los bloqueados no cuentan');
-  assert.match(g.text, /Nadie más puede autorizar todavía/);
-  assert.match(g.text, /Hay 1 usuario\(s\) activo\(s\) aún sin contraseña local .* y 1 con el acceso deshabilitado\./);
+  assert.deepEqual([g.noAccess, g.inactive], [1, 1], 'quien solicita no cuenta');
+  assert.match(g.text, /No hay otro usuario activo con acceso habilitado que pueda autorizar la modificación/);
+  assert.match(g.text, /Otros usuarios: 1 con el acceso deshabilitado y 1 inactivo\(s\)\./);
   assert.match(g.text, /Usuarios y roles › su ficha › «Habilitar como Master Admin»/);
   assert.match(approverGap(only, ME, true).text, /Enable as Master Admin/);
-  assert.doesNotMatch(approverGap([USERS[0]], ME).text, /Hay /, 'sin otros usuarios no inventa conteos');
+  assert.doesNotMatch(approverGap([USERS[0]], ME).text, /Otros usuarios/, 'sin otros usuarios no inventa conteos');
 });
 
 test('validación de la solicitud de modificación', () => {
