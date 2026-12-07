@@ -3,6 +3,7 @@ import { Search, Loader2, AlertCircle, Printer, X, ChevronLeft, ChevronRight, Gl
 import { getRfqContacts, listRfqs, getRfq, markRfqSent } from './api';
 import { label, tone, rfqState } from './model.mjs';
 import { initials, responseRate, filterContacts, rfqReference, registeredDoc, rfqDocHtml, canMarkSent, rfqSaveError } from './rfq.mjs';
+import { utcToLocalDate } from './cqClient.mjs';
 
 // Tarjeta 3 · Matriz de solicitudes de cotización (RFQ), diseño Grupo Gerez: primero las RFQ por contacto de compras
 // (tarjetas con métricas reales) y después la matriz paginada del contacto elegido. "Nueva RFQ" lleva a la tarjeta 2,
@@ -152,7 +153,8 @@ export function RfqMatrixCard({ en = false, notify, onNewRfq, docLang = 'es', on
               <td className="py-2.5 px-3.5">{r.currency}</td>
               <td className="py-2.5 px-3.5"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${tone(r.status)}`}>{r.legacy_status || label(r.status, en)}</span>
                 <div className={`text-[10px] mt-1 font-bold ${st === 'answered' ? 'text-emerald-700' : st === 'overdue' ? 'text-rose-600' : 'text-amber-700'}`}>{st === 'answered' ? `${tx('Respondida', 'Answered')} · ${r.quote_folio}` : ['draft', 'borrador'].includes(String(r.status).toLowerCase()) ? tx('Por enviar', 'Not sent yet') : st === 'overdue' ? tx('Vencida', 'Overdue') : tx('En espera', 'Waiting')}</div></td>
-              <td className="py-2.5 px-3.5 text-slate-400" title={tx('MariaDB no registra la fecha de envío de la RFQ.', 'MariaDB does not store the RFQ send date.')}>{DASH}</td>
+              {r.sent_at ? <td data-testid="rfq-sent-at" className="py-2.5 px-3.5 whitespace-nowrap" title={tx('Fecha en que se registró en SupplyFlow como enviada (bitácora).', 'Date it was recorded in SupplyFlow as sent (log).')}>{utcToLocalDate(r.sent_at)}</td>
+                : <td className="py-2.5 px-3.5 text-slate-400" title={tx('Sin fecha de envío registrada (borrador o RFQ importada del sistema original).', 'No send date recorded (draft or RFQ imported from the original system).')}>{DASH}</td>}
               <td className="py-2.5 px-3.5 text-center text-[11px] font-bold"><div className="flex items-center justify-center gap-1.5"><button type="button" onClick={() => setRfqId(r.id)} aria-label={`${tx('Ver formato', 'View format')} ${r.folio}`} className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg">{tx('Ver', 'View')}</button>
                 {canMarkSent(r) && <button type="button" onClick={() => { setMark(r); setMarkMsg(''); }} aria-label={`${tx('Marcar enviada', 'Mark as sent')} ${r.folio}`} className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg whitespace-nowrap">{tx('Marcar enviada', 'Mark sent')}</button>}</div></td>
             </tr>; })}

@@ -94,6 +94,7 @@ try:
     qa, qb = quotes
     setup = adm.get(f'{B}/rfq-setup'); prep = setup['contacts'][0]
     people = adm.get(f'{B}/customer-quote-setup')['people']; others = [x for x in people if x['id'] != prep['id']]
+    check('setup: cada persona asignable indica si puede firmar (rol Master Admin)', all(isinstance(x.get('can_sign'), bool) for x in people) and any(x['can_sign'] for x in people), json.dumps(people, ensure_ascii=False)[:300])
     if len(others) < 2: raise SystemExit('BLOCKED: se necesitan 3 usuarios activos (comprador, revisó, autorizó) en la base sintética')
     rev, apr = others[0], others[1]
     L = [{'line_id': lines[0]['id'], 'source': 'offer', 'quote_id': qb['id'], 'qty': '10', 'handling': '50', 'margin': '20', 'brand_model': f'Marca X {RUN}'},
@@ -125,7 +126,7 @@ try:
     check('moneda fuera del catálogo: 422 CURRENCY_UNAVAILABLE', s == 422 and r['error']['code'] == 'CURRENCY_UNAVAILABLE', f'{s} {r}')
     s, r = adm.call('POST', C, {**OK, 'preparer_id': ZERO})
     check('comprador que elabora sin usuario activo Comprador/Master Admin: 422 PREPARER_UNAVAILABLE', s == 422 and r['error']['code'] == 'PREPARER_UNAVAILABLE', f'{s} {r}')
-    check('Revisó/Autorizó: lista de usuarios activos con nombre y puesto, sin datos de acceso', len(people) >= 3 and all(set(x) == {'id', 'name', 'position'} for x in people), json.dumps(people[:2])[:200])
+    check('Revisó/Autorizó: lista de usuarios activos con nombre y puesto, sin datos de acceso', len(people) >= 3 and all(set(x) == {'id', 'name', 'position', 'can_sign'} for x in people), json.dumps(people[:2])[:200])
     s, r = adm.call('POST', C, {k: v for k, v in OK.items() if k != 'reviewer_id'})
     check('sin «Revisó»: 422 con campo reviewer_id', s == 422 and r['error'].get('field') == 'reviewer_id', f'{s} {r}')
     s, r = adm.call('POST', C, {**OK, 'approver_id': 'x'})

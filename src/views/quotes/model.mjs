@@ -2,6 +2,9 @@
 // cotización al cliente, control interno y entrega al cliente); adjudicar y emitir OC siguen bloqueados.
 import { money, escapeHtml } from '../generalMatrix/model.mjs';
 
+/** 409 sin efecto en la BD (candado ocupado u operación en curso): repetir con la MISMA Idempotency-Key para no duplicar. */
+export const RETRY_SAME_KEY = ['BUSY', 'IDEMPOTENCY_PENDING'];
+
 export { money };
 const fold = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const LABELS = {
@@ -64,7 +67,7 @@ export function customerQuoteHtml(d, en = false, { preview = false } = {}) {
 .tot { margin-left:auto; width:40%; margin-top:8px; } .tot div { display:flex; justify-content:space-between; padding:3px 0; } .tot .g { font-weight:bold; font-size:12px; border-top:2px solid #0f172a; }
 .sigs { display:flex; gap:20px; margin-top:36px; } .sig { flex:1; text-align:center; border-top:1px solid #0f172a; padding-top:4px; } .note { color:#64748b; font-size:8px; margin-top:16px; }
 </style></head><body>
-<div class="banner"><div><h1>${L('Cotización', 'Quotation')} ${escapeHtml(v.folio)}${Number(v.version_number) > 1 ? ` · Rev. ${escapeHtml(Number(v.version_number) - 1)}` : ''}</h1><div>Grupo Gerez · ${escapeHtml(v.client_name)}</div></div><div style="text-align:right">${L('Fecha', 'Date')}: <strong>${escapeHtml(v.quote_date || '—')}</strong><br>${L('Vigencia', 'Valid until')}: ${escapeHtml(v.valid_until || '—')}</div></div>
+<div class="banner"><div><h1>${L('Cotización', 'Quotation')} ${escapeHtml(v.folio)}${(v.revision ?? Number(v.version_number) - 1) > 0 ? ` · Rev. ${escapeHtml(v.revision ?? Number(v.version_number) - 1)}` : ''}</h1><div>Grupo Gerez · ${escapeHtml(v.client_name)}</div></div><div style="text-align:right">${L('Fecha', 'Date')}: <strong>${escapeHtml(v.quote_date || '—')}</strong><br>${L('Vigencia', 'Valid until')}: ${escapeHtml(v.valid_until || '—')}</div></div>
 <div class="box">${L('Cliente', 'Client')}: <strong>${escapeHtml(v.client_name)}</strong> · RFC ${escapeHtml(v.client_tax_id || '—')} · ${L('Requisición', 'Requisition')}: ${escapeHtml(v.requisition || '—')}</div>
 <table><thead><tr><th>#</th><th>${L('Descripción', 'Description')}</th><th>${L('Cantidad', 'Qty')}</th><th>${L('Unidad', 'Unit')}</th><th>${L('Precio unitario', 'Unit price')}</th><th>${L('Importe', 'Amount')}</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${L('Sin partidas registradas.', 'No line items recorded.')}</td></tr>`}</tbody></table>
 <div class="tot"><div><span>Subtotal</span><span>${escapeHtml(money(v.subtotal_amount, v.currency, en))}</span></div>${num(v.discount_amount) ? `<div><span>${L('Descuento', 'Discount')}</span><span>-${escapeHtml(money(v.discount_amount, v.currency, en))}</span></div>` : ''}<div><span>${L('Impuestos', 'Taxes')}</span><span>${escapeHtml(money(v.tax_amount, v.currency, en))}</span></div>${v.service_fee_enabled ? `<div><span>Service Fee</span><span>${escapeHtml(money(v.service_fee_total_amount, v.currency, en))}</span></div>` : ''}<div class="g"><span>Total</span><span>${escapeHtml(money(v.total_amount, v.currency, en))}</span></div></div>

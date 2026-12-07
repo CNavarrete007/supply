@@ -96,6 +96,8 @@ try:
           json.dumps({k: (before.get(k), after.get(k)) for k in ('status', 'total_amount', 'version')}))
     ni = buy.get(f"{C}/{nv['id']}/internal")['item']
     check('misma familia que la base (supersedes) y de SupplyFlow', ni.get('supersedes_id') == base['id'] and ni.get('imported') is False, json.dumps({k: ni.get(k) for k in ('supersedes_id', 'imported')}))
+    check('detalle interno: is_current (la nueva es la vigente; la base ya no) para el bloqueo de la tarjeta 6', before.get('is_current') is True and after.get('is_current') is False and ni.get('is_current') is True,
+          json.dumps([before.get('is_current'), after.get('is_current'), ni.get('is_current')]))
 
     # ---- Reglas que se conservan ----
     r = buy.call('POST', C, {**body, 'revision_of': top['id'], 'lines': [{**l, 'quote_id': top['id']} for l in body['lines']]})

@@ -94,8 +94,17 @@ const fmt = n => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, m
     await page.getByRole('combobox', { name: 'Comprador', exact: true }).selectOption({ index: 1 });
     // Revisó y Autorizó: obligatorios y distintos del Comprador y entre sí (segregación de funciones).
     const prepVal = await page.getByRole('combobox', { name: 'Comprador', exact: true }).inputValue();
-    const pplVals = (await page.getByRole('combobox', { name: 'Revisó' }).locator('option').evaluateAll(os => os.map(o => o.value))).filter(v => v && v !== prepVal);
+    const pplOpts = await page.getByRole('combobox', { name: 'Revisó' }).locator('option').evaluateAll(os => os.map(o => [o.value, o.textContent || '']));
+    const pplVals = pplOpts.filter(([v, t]) => v && v !== prepVal && !/sin permiso de firma/.test(t)).map(([v]) => v);
+    // Solo un Master Admin firma: quien no lo es aparece marcado y, al elegirlo, la tarjeta avisa (auditoría 7 dic 2026).
+    const nonSigner = pplOpts.find(([v, t]) => v && /sin permiso de firma/.test(t));
+    if (nonSigner) {
+      await page.getByRole('combobox', { name: 'Revisó' }).selectOption(nonSigner[0]);
+      const warn = page.getByRole('combobox', { name: 'Revisó' }).locator('..').getByTestId('cq-sign-warn');
+      check('Revisó: quien no es Master Admin sale «sin permiso de firma» y avisa que no podrá firmar', await warn.isVisible() && /no podrá firmar/.test(await warn.innerText()));
+    }
     await page.getByRole('combobox', { name: 'Revisó' }).selectOption(pplVals[0]);
+    check('Revisó: con un Master Admin no hay aviso de firma', (await page.getByRole('combobox', { name: 'Revisó' }).locator('..').getByTestId('cq-sign-warn').count()) === 0);
     await page.getByRole('combobox', { name: 'Autorizó' }).selectOption(pplVals[1]);
     await page.getByRole('textbox', { name: '1 USD = MXN' }).fill('18.5');
     await page.getByLabel('Service Fee %').fill('5');

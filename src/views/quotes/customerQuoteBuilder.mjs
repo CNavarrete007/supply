@@ -3,7 +3,7 @@
 // entrega/manipulación y % de margen; descuento, IVA, Service Fee y nivel de aprobación según la política vigente.
 // Los costos internos nunca salen en el formato del cliente. «Guardar» la registra como BORRADOR INTERNO en MariaDB (el
 // servidor toma el costo de la adjudicación u oferta registrada y recalcula todo); emitir, autorizar y enviar siguen bloqueados.
-import { label } from './model.mjs';
+import { label, RETRY_SAME_KEY } from './model.mjs';
 
 export const CQ_STATUSES = [['Borrador', 'Draft'], ['En revisión interna', 'Under internal review'], ['Pendiente de autorización', 'Pending authorization'], ['Enviada al cliente', 'Sent to the client'],
   ['Aprobada', 'Approved'], ['Rechazada', 'Rejected'], ['Solicitud de modificación', 'Change request'], ['Sustituida', 'Superseded'], ['Vencida', 'Expired']];
@@ -13,6 +13,10 @@ export const DEFAULT_PDF_NOTES = ['Precios expresados en la moneda indicada. Vig
 const t = v => String(v ?? '').trim();
 const DEC = /^-?(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,6})?$/;
 const num = v => (t(v) !== '' && DEC.test(t(v)) ? Number(t(v)) : null);
+// Tipos de cambio: hasta 10 decimales, como el servidor (CustomerQuoteInput::DEC10) y la columna de MariaDB.
+const RATE_DEC = /^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,10})?$/;
+const rnum = v => (t(v) !== '' && RATE_DEC.test(t(v)) ? Number(t(v)) : null);
+const rpos = v => rnum(v) !== null && rnum(v) > 0;
 const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
 const pos = v => num(v) !== null && num(v) > 0;
 const pct = v => num(v) !== null && num(v) >= 0 && num(v) <= 100;
@@ -27,7 +31,7 @@ export function emptyCq(today) {
 }
 
 /** MXN per 1 unit of the currency. */
-export function rate(cur, f) { if (cur === 'USD') return num(f.usd_mxn); if (cur === 'EUR') return num(f.eur_mxn); return cur === 'MXN' ? 1 : null; }
+export function rate(cur, f) { if (cur === 'USD') return rnum(f.usd_mxn); if (cur === 'EUR') return rnum(f.eur_mxn); return cur === 'MXN' ? 1 : null; }
 /** Converts an amount between MXN/USD/EUR through MXN; null when a needed rate is missing. */
 export function convert(amount, from, to, f) {
   const a = num(amount); if (a === null) return null; if (from === to) return a;
@@ -42,7 +46,7 @@ export function convert(amount, from, to, f) {
  */
 export function bestOffer(offers = [], rates = null) {
   const same = new Set(offers.map(o => o.currency || '')).size <= 1;
-  const mxn = o => { const r = !o.currency || o.currency === 'MXN' ? 1 : o.currency === 'USD' ? num(rates?.usd_mxn) : o.currency === 'EUR' ? num(rates?.eur_mxn) : null; return r && r > 0 ? num(o.unit_price) * r : null; };
+  const mxn = o => { const r = !o.currency || o.currency === 'MXN' ? 1 : o.currency === 'USD' ? rnum(rates?.usd_mxn) : o.currency === 'EUR' ? rnum(rates?.eur_mxn) : null; return r && r > 0 ? num(o.unit_price) * r : null; };
   return offers.map(o => ({ o, v: same ? num(o.unit_price) : mxn(o) })).filter(x => x.v !== null).sort((a, b) => a.v - b.v)[0]?.o;
 }
 
@@ -111,8 +115,8 @@ export function validateCq(f, lines = [], en = false) {
   if (!f.approver) errors.approver = m('Selecciona quién autoriza.', 'Select the approver.');
   else if (f.approver === f.preparer || f.approver === f.reviewer) errors.approver = m('Quien autoriza debe ser distinto del comprador y de quien revisa.', 'The approver must differ from the buyer and the reviewer.');
   const needs = new Set([f.currency, ...lines.map(l => l.cost_currency).filter(Boolean)]);
-  if (needs.has('USD') && !pos(f.usd_mxn)) errors.usd_mxn = m('Captura el tipo de cambio USD.', 'Enter the USD exchange rate.');
-  if (needs.has('EUR') && !pos(f.eur_mxn)) errors.eur_mxn = m('Captura el tipo de cambio EUR.', 'Enter the EUR exchange rate.');
+  if (needs.has('USD') && !rpos(f.usd_mxn)) errors.usd_mxn = m('Captura el tipo de cambio USD.', 'Enter the USD exchange rate.');
+  if (needs.has('EUR') && !rpos(f.eur_mxn)) errors.eur_mxn = m('Captura el tipo de cambio EUR.', 'Enter the EUR exchange rate.');
   if (!pct(f.discount)) errors.discount = m('Descuento entre 0 y 100.', 'Discount between 0 and 100.');
   if (!pct(f.vat)) errors.vat = m('IVA entre 0 y 100.', 'VAT between 0 and 100.');
   if (f.sf_enabled && !pct(f.sf_pct)) errors.sf_pct = m('Service Fee entre 0 y 100.', 'Service Fee between 0 and 100.');
@@ -185,8 +189,18 @@ export function cqFromBase(base, compLines = [], f = {}) {
   return { form: out, lines };
 }
 
-/** Form and lines of a registered draft (GET …/customer-quotes/{id}/draft) over the current lines of the comparison. */
-export function cqFromDraft(draft, compLines = [], f = {}) {
+/** Oferta con que se guardó la partida del borrador («Mejor oferta (sin adjudicar) · Proveedor (FOLIO)»), si sigue registrada. */
+function savedOffer(i, raw) {
+  const txt = t(i?.cost_source_text); const m = /^Mejor oferta.*\(([^()]+)\)$/.exec(txt);
+  return m ? (raw?.offers || []).find(o => o.offered && num(o.unit_price) !== null && t(o.quote_folio) === m[1]) || null : null;
+}
+
+/**
+ * Form and lines of a registered draft (GET …/customer-quotes/{id}/draft) over the current lines of the comparison.
+ * `rawLines` (comparativo sin procesar): cada partida conserva la oferta con que se guardó aunque después llegue otra más barata;
+ * `changed` lista las partidas cuyo costo ya no es el guardado (p. ej. hay adjudicación nueva o la oferta cambió) para avisar.
+ */
+export function cqFromDraft(draft, compLines = [], f = {}, rawLines = []) {
   const d = draft?.item || {}; const byLine = Object.fromEntries((draft?.items || []).map(i => [i.line_id, i]));
   const n = v => (v === null || v === undefined || v === '' ? '' : normQty(String(v)));
   const form = { ...f, requisition: d.requisition_id || f.requisition, revision: String(d.revision ?? 0), issue_date: String(d.quote_date || '').slice(0, 10), valid_until: String(d.valid_until || '').slice(0, 10),
@@ -195,16 +209,24 @@ export function cqFromDraft(draft, compLines = [], f = {}) {
     usd_mxn: d.usd_mxn_rate ? n(d.usd_mxn_rate) : (f.usd_mxn || '1'), eur_mxn: d.eur_mxn_rate ? n(d.eur_mxn_rate) : (f.eur_mxn || '1'), fx_source: d.exchange_rate_source || '',
     discount: n(d.discount_rate_pct) || '0', vat: n(d.tax_rate_pct) || '0', sf_enabled: Boolean(d.service_fee_enabled), sf_pct: n(d.service_fee_rate_pct) || '0.00', sf_comments: d.service_fee_comments || '' };
   // Una revisión conserva en sus partidas el «Costo de la Rev. N» (cuando no hay adjudicación vigente).
+  const raw = Object.fromEntries((rawLines || []).map(r => [r.id, r]));
+  const changed = [];
   const lines = compLines.map(l => {
     const i = byLine[l.key]; if (!i) return l;
-    const kept = { ...l, brand_model: i.brand_model || '', qty: n(i.quantity) || l.qty, handling: n(i.handling) || '0', margin: n(i.margin) };
+    let kept = { ...l, brand_model: i.brand_model || '', qty: n(i.quantity) || l.qty, handling: n(i.handling) || '0', margin: n(i.margin) };
     if (d.supersedes_id && l.source !== 'award' && /^Costo de la Rev\./.test(t(i.cost_source_text))) {
       const pc = prevCost(i, d.currency);
       return { ...kept, source: 'previous', quote_id: d.supersedes_id, cost_unit: String(Number(pc.cost)), cost_currency: pc.currency, supplier: t(i.cost_source_text).replace(/^Costo de la /, '') };
     }
+    const so = l.source === 'offer' ? savedOffer(i, raw[l.key]) : null;
+    if (so) kept = { ...kept, quote_id: so.quote_id || '', cost_unit: String(Number(so.unit_price)), cost_currency: so.currency, supplier: so.supplier_name };
+    const pc = prevCost(i, d.currency);
+    if (rawLines.length && pc.cost != null && kept.cost_unit !== '' && (Number(pc.cost) !== Number(kept.cost_unit) || (pc.currency || '') !== (kept.cost_currency || d.currency || ''))) {
+      changed.push({ line_number: l.line_number, before: `${Number(pc.cost)} ${pc.currency || ''}`.trim(), after: `${Number(kept.cost_unit)} ${kept.cost_currency || ''}`.trim(), source: kept.supplier || '' });
+    }
     return kept;
   });
-  return { form, lines };
+  return { form, lines, changed };
 }
 
 /**
@@ -302,6 +324,7 @@ export function cqSaveError(status, body, en = false) {
   if (CQ_BLOCKING.includes(code)) return { kind: 'warn', text: `${message || m('El guardado de Cotizaciones no está habilitado en este equipo.', 'Saving quotes is not enabled on this computer.')} ${m('Consulta «Activación en la PC» en docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.', 'See "Activación en la PC" in docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.')}` };
   if (status === 412) return { kind: 'warn', text: m('Otra sesión modificó este borrador desde que se abrió; no se guardó tu cambio. Se cargó la versión vigente: revisa los datos y vuelve a guardar.', 'Another session changed this draft since it was opened; your change was not saved. The current version was loaded: review it and save again.') };
   if (status === 422) return { kind: 'error', text: code === 'INVALID_CUSTOMER_QUOTE' ? m('Revisa el campo o la partida marcada: el servidor no lo aceptó.', 'Check the highlighted field or item: the server did not accept it.') : message || m('Revisa los datos capturados.', 'Check the entered data.'), field };
+  if (RETRY_SAME_KEY.includes(code)) return { kind: 'warn', text: m('El servidor estaba ocupado con otro guardado y no registró este. Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The server was busy with another save and did not record this one. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 404 || status === 409) return { kind: 'error', text: message || m('No se pudo guardar.', 'Could not save.'), field };
   return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.`, `The save was not confirmed (${message || 'server error'}). Press Save again.`), retry: true };
 }

@@ -876,7 +876,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     check('matriz interna: consulta las cotizaciones de proveedor (200)', (await first11).status() === 200);
     await page.getByTestId('sqm-supplier-card').first().waitFor();
     const t11 = flat(await page.getByTestId('sqm-card').innerText());
-    check('matriz interna: encabezado, acciones y sin "Comparar con IA"', ['Matriz de cotizaciones', 'Consulta todas las ofertas registradas y define cuál será la seleccionada.', 'Acciones:', 'EDITAR abre la cotización para modificarla.', 'ELIMINAR borra la cotización después de confirmar.'].every(x => t11.includes(x)) && !/Comparar con IA/i.test(t11));
+    check('matriz interna: encabezado, acciones y sin "Comparar con IA"', ['Matriz de cotizaciones', 'Consulta todas las ofertas registradas y abre el comparativo de su requisición.', 'Acciones:', 'EDITAR abre la cotización para modificarla.', 'ELIMINAR pide confirmar el folio; hoy no borra nada (bloqueado).'].every(x => t11.includes(x)) && !/Comparar con IA/i.test(t11));
     check('tarjetas: una por proveedor + "Todas las cotizaciones"', await page.getByTestId('sqm-supplier-card').count() === sup11.length + 1 && flat(await page.getByTestId('sqm-badge').innerText()) === `${sup11.length} proveedor(es) · ${s11('total')} cotización(es)`);
     const all11 = flat(await page.getByTestId('sqm-supplier-card').first().innerText());
     check('"Todas": cotizaciones, adjudicadas y sin adjudicar', all11.includes(`${s11('total')} Cotizaciones ${s11('awarded')} Adjudicadas ${s11('active')} Sin adjudicar`) && all11.includes('Abrir todas'), all11);

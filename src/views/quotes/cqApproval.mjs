@@ -3,7 +3,7 @@
 // cualquiera de los tres responsables puede «Devolver a borrador» con un motivo. Solo cotizaciones creadas en SupplyFlow.
 // La pantalla solo ofrece el paso a la persona asignada; el servidor lo vuelve a comprobar (sesión, estado, versión y segregación).
 
-import { money } from './model.mjs';
+import { money, RETRY_SAME_KEY } from './model.mjs';
 
 const t = v => String(v ?? '').trim();
 
@@ -67,6 +67,7 @@ export function stepResult(status, body, step, en = false) {
   if (['QUOTE_WRITE_NOT_PROVISIONED', 'QUOTE_WRITE_ACCOUNT_REJECTED', 'QUOTE_WRITE_GRANTS_INCOMPLETE'].includes(err.code)) {
     return { kind: 'warn', text: `${err.message || ''} ${m('Consulta «Activación en la PC» en docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.', 'See "Activación en la PC" in docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.')}`.trim() };
   }
+  if (RETRY_SAME_KEY.includes(err.code)) return { kind: 'warn', retry: true, text: m('El servidor estaba ocupado con otra operación y no registró este paso. Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'The server was busy with another operation and did not record this step. Try again: the same operation is repeated without duplicating it.') };
   if (status >= 500) return { kind: 'error', retry: true, text: m(`No se confirmó (${err.message || 'error del servidor'}). Vuelve a intentarlo.`, `Not confirmed (${err.message || 'server error'}). Try again.`) };
   return { kind: 'error', text: err.message || m('No se pudo completar el paso.', 'The step could not be completed.') };
 }

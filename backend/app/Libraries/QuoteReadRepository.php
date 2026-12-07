@@ -60,17 +60,30 @@ final class QuoteReadRepository
     private const REQ = ' JOIN requisitions r ON r.id=%1$s.requisition_id AND r.organization_id=%1$s.organization_id JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id';
     private const SUP = ' JOIN suppliers s ON s.id=%1$s.supplier_id AND s.organization_id=%1$s.organization_id JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id';
 
+    /** Today's date in the organization's business time zone (organizations.business_timezone, America/Mexico_City by default). */
+    private function businessToday(int $org): string
+    {
+        $tz = $this->rows('SELECT business_timezone FROM organizations WHERE id=?', [$org])[0]['business_timezone'] ?? null;
+        try {
+            $zone = new \DateTimeZone(is_string($tz) && $tz !== '' ? $tz : 'America/Mexico_City');
+        } catch (\Throwable) {
+            $zone = new \DateTimeZone('America/Mexico_City');
+        }
+        return (new \DateTimeImmutable('now', $zone))->format('Y-m-d');
+    }
+
     /** "Contacto de compras" of an RFQ: user (public id), historical name (legacy-<sha16>) or 'unassigned'. */
     private static function rfqContact(string $a = 'f'): array
     {
-        $snap = self::snapName("{$a}.contact_snapshot");
+        $snap = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.contactName')),". self::snapName("{$a}.contact_snapshot") . ')';
         $person = static fn (string $col): string => "(SELECT p.{$col} FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id={$a}.internal_contact_user_id AND u.organization_id={$a}.organization_id)";
         return [
             'key' => "CASE WHEN {$a}.internal_contact_user_id IS NOT NULL THEN CONVERT((SELECT u.public_id FROM users u WHERE u.id={$a}.internal_contact_user_id AND u.organization_id={$a}.organization_id) USING utf8mb4)
                 WHEN NULLIF(TRIM({$snap}),'') IS NOT NULL THEN CONCAT('legacy-',LEFT(SHA2(TRIM({$snap}),256),16)) ELSE 'unassigned' END",
+            // Snapshot keys: contactName/contactEmail/contactPhone (Apps Script and SupplyFlow RFQs) or name/email/phone.
             'name' => "COALESCE({$person('display_name')},NULLIF(TRIM({$snap}),''))",
-            'email' => "COALESCE({$person('email')},JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.email')))",
-            'phone' => "COALESCE({$person('phone')},JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.phone')))",
+            'email' => "COALESCE({$person('email')},JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.contactEmail')),JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.email')))",
+            'phone' => "COALESCE({$person('phone')},JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.contactPhone')),JSON_UNQUOTE(JSON_EXTRACT({$a}.contact_snapshot,'$.phone')))",
         ];
     }
 
@@ -80,14 +93,15 @@ final class QuoteReadRepository
         $c = self::rfqContact('f');
         $responded = 'EXISTS (SELECT 1 FROM supplier_quotes q WHERE q.organization_id=f.organization_id AND q.rfq_id=f.id)';
         $base = "SELECT {$c['key']} AS ck,{$c['name']} AS cname,{$c['email']} AS cemail,{$c['phone']} AS cphone,{$responded} AS answered,
-            (f.deadline<CURDATE() AND NOT {$responded}) AS late,f.supplier_id,f.requisition_id FROM rfqs f WHERE f.organization_id=?";
+            (f.deadline<? AND NOT {$responded}) AS late,f.supplier_id,f.requisition_id FROM rfqs f WHERE f.organization_id=?";
+        $today = $this->businessToday($org); // «Vencidas»: misma fecha local que la matriz (no la fecha UTC del servidor)
         $rows = $this->rows("SELECT C.ck AS `key`,MAX(C.cname) AS name,MAX(C.cemail) AS email,MAX(C.cphone) AS phone,COUNT(*) AS rfqs,COALESCE(SUM(C.answered),0) AS responded,
             COALESCE(SUM(C.late),0) AS overdue,COUNT(DISTINCT C.supplier_id) AS suppliers,COUNT(DISTINCT C.requisition_id) AS requisitions
-            FROM ({$base}) C GROUP BY C.ck ORDER BY rfqs DESC,C.ck='unassigned',name", [$org]);
+            FROM ({$base}) C GROUP BY C.ck ORDER BY rfqs DESC,C.ck='unassigned',name", [$today, $org]);
         foreach ($rows as &$r) { foreach (['rfqs', 'responded', 'overdue', 'suppliers', 'requisitions'] as $k) { $r[$k] = (int) $r[$k]; } }
         unset($r);
         $all = $this->rows("SELECT COUNT(*) AS rfqs,COALESCE(SUM(C.answered),0) AS responded,COALESCE(SUM(C.late),0) AS overdue,COUNT(DISTINCT C.supplier_id) AS suppliers,
-            COUNT(DISTINCT C.requisition_id) AS requisitions FROM ({$base}) C", [$org])[0] ?? [];
+            COUNT(DISTINCT C.requisition_id) AS requisitions FROM ({$base}) C", [$today, $org])[0] ?? [];
         return ['contacts' => $rows, 'all' => array_map('intval', $all) + ['contacts' => count($rows)]];
     }
 
@@ -110,23 +124,24 @@ final class QuoteReadRepository
             (SELECT COUNT(*) FROM rfq_items it WHERE it.organization_id=f.organization_id AND it.rfq_id=f.id) AS item_count,
             {$responded} AS responded,(SELECT q.folio FROM supplier_quotes q WHERE q.organization_id=f.organization_id AND q.rfq_id=f.id ORDER BY q.id LIMIT 1) AS quote_folio,
             {$ct['name']} AS contact_name,{$ct['key']} AS contact_key,r.internal_reference,r.project_reference_snapshot AS project,{$buyer} AS buyer_name,
-            e.row_version AS version,(e.imported_at IS NOT NULL OR e.legacy_id IS NOT NULL) AS imported",
+            e.row_version AS version,(e.imported_at IS NOT NULL OR e.legacy_id IS NOT NULL) AS imported,
+            (SELECT MAX(w.occurred_at) FROM workflow_events w WHERE w.entity_id=f.requisition_id AND w.organization_id=f.organization_id AND w.workflow_code='rfq'
+              AND (w.action_code='rfq.sent' OR (w.action_code='rfq.recorded' AND w.to_state='enviada')) AND JSON_VALUE(w.payload_json,'$.rfq')=CONVERT(e.public_id USING utf8mb4)) AS sent_at",
             $from, $where . $sq, [...$binds, ...$sb], 'COALESCE(f.request_date,DATE(e.created_at)) DESC,f.id DESC', $f);
         foreach ($res['items'] as &$i) { $i['item_count'] = (int) $i['item_count']; $i['responded'] = (bool) $i['responded']; $i['version'] = (int) $i['version']; $i['imported'] = (bool) $i['imported']; }
         unset($i);
-        $s = $this->rows("SELECT COUNT(*) AS total,COALESCE(SUM({$responded}),0) AS responded,COALESCE(SUM(f.deadline<CURDATE() AND NOT {$responded}),0) AS overdue FROM rfqs f WHERE f.organization_id=?", [$org])[0] ?? [];
+        $s = $this->rows("SELECT COUNT(*) AS total,COALESCE(SUM({$responded}),0) AS responded,COALESCE(SUM(f.deadline<? AND NOT {$responded}),0) AS overdue FROM rfqs f WHERE f.organization_id=?", [$this->businessToday($org), $org])[0] ?? [];
         $res['summary'] = array_map('intval', $s) + ['statuses' => $this->facet('SELECT f.status_code AS code,COUNT(*) AS count FROM rfqs f WHERE f.organization_id=? GROUP BY f.status_code ORDER BY count DESC', $org)];
         return $res;
     }
 
     public function rfq(int $org, string $id): ?array
     {
+        $ct = self::rfqContact('f');
         $h = $this->rows('SELECT e.public_id AS id,f.id AS db_id,e.row_version AS version,(e.imported_at IS NOT NULL OR e.legacy_id IS NOT NULL) AS imported,f.folio,f.request_date,f.deadline,f.required_date,f.currency_code AS currency,f.status_code AS status,f.legacy_status,f.delivery_place,f.requested_documents_text,f.terms_text,
             r.folio AS requisition,c.legal_name AS client_name,s.legal_name AS supplier_name,s.code AS supplier_code,s.tax_identifier AS supplier_tax_id,
             r.internal_reference,r.project_reference_snapshot AS project,r.contract_reference_snapshot AS contract,
-            COALESCE((SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=f.internal_contact_user_id AND u.organization_id=f.organization_id),' . self::snapName('f.contact_snapshot') . ') AS contact_name,
-            COALESCE((SELECT p.email FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=f.internal_contact_user_id AND u.organization_id=f.organization_id),JSON_UNQUOTE(JSON_EXTRACT(f.contact_snapshot,\'$.email\'))) AS contact_email,
-            COALESCE((SELECT p.phone FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=f.internal_contact_user_id AND u.organization_id=f.organization_id),JSON_UNQUOTE(JSON_EXTRACT(f.contact_snapshot,\'$.phone\'))) AS contact_phone
+            ' . $ct['name'] . ' AS contact_name,' . $ct['email'] . ' AS contact_email,' . $ct['phone'] . ' AS contact_phone
             FROM rfqs f JOIN business_entities e ON e.id=f.id AND e.organization_id=f.organization_id' . sprintf(self::REQ, 'f') . sprintf(self::SUP, 'f') . ' WHERE f.organization_id=? AND e.public_id=? LIMIT 1', [$org, $id]);
         if (! $h) {
             return null;
@@ -277,8 +292,12 @@ final class QuoteReadRepository
         unset($p);
         $issuer = $this->rows('SELECT legal_name,tax_identifier,phone,email,postal_address FROM organizations WHERE id=? LIMIT 1', [$org])[0] ?? null;
         // Tarjeta 6 · «Revisó» y «Autorizó»: usuarios activos con acceso (nombre y puesto).
-        $people = $this->rows("SELECT u.public_id AS id,p.display_name AS name,p.position_title AS position FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
+        // can_sign: solo un Master Admin firma en SupplyFlow (validar, revisar y autorizar); se avisa al asignar a alguien más.
+        $people = $this->rows("SELECT u.public_id AS id,p.display_name AS name,p.position_title AS position,
+              EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id WHERE ur.user_id=u.id AND ur.organization_id=u.organization_id AND ro.code='master_admin') AS can_sign
+            FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
             WHERE u.organization_id=? AND u.access_enabled=1 AND u.status_code='active' ORDER BY p.display_name,u.id", [$org]);
+        foreach ($people as &$pp) { $pp['can_sign'] = (bool) $pp['can_sign']; } unset($pp);
         return ['issuer' => $issuer, 'people' => $people, 'fx' => $fx ? ['usd_mxn' => $fx[0]['usd_mxn_rate'], 'eur_mxn' => $fx[0]['eur_mxn_rate'], 'date' => $fx[0]['exchange_rate_date'], 'source' => $fx[0]['exchange_rate_source'], 'folio' => $fx[0]['folio']] : null, 'policies' => $policies];
     }
 
@@ -635,7 +654,8 @@ final class QuoteReadRepository
               COALESCE(JSON_VALUE(v.people_snapshots,'$.approverAssignedId'),(SELECT u.public_id FROM users u WHERE u.id=v.approved_by AND u.organization_id=v.organization_id)) AS approver_id,
               (ve.imported_at IS NOT NULL OR ve.legacy_id IS NOT NULL) AS imported,COALESCE(v.legacy_status,v.document_status) AS status,v.document_status,v.internal_approval_status,v.client_decision_status,
               (SELECT se.public_id FROM business_entities se WHERE se.id=v.supersedes_version_id AND se.organization_id=v.organization_id) AS supersedes_id,v.delivery_place,v.lead_time_text,v.payment_terms,v.warranty_text,
-              v.inclusions_text,v.exclusions_text,v.notes,v.discount_rate_pct,v.tax_rate_pct,v.service_fee_enabled,v.service_fee_rate_pct,v.service_fee_comments,v.total_amount,v.approval_evaluation_snapshot
+              v.inclusions_text,v.exclusions_text,v.notes,v.discount_rate_pct,v.tax_rate_pct,v.service_fee_enabled,v.service_fee_rate_pct,v.service_fee_comments,v.total_amount,v.approval_evaluation_snapshot,
+              NOT EXISTS (SELECT 1 FROM customer_quote_versions nx WHERE nx.organization_id=v.organization_id AND nx.customer_quote_id=v.customer_quote_id AND nx.version_number>v.version_number) AS is_current
             FROM customer_quote_versions v JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id JOIN business_entities re ON re.id=v.requisition_id AND re.organization_id=v.organization_id
             WHERE v.organization_id=? AND ve.public_id=? AND ve.archived_at IS NULL" . ($draftOnly ? " AND ve.imported_at IS NULL AND ve.legacy_id IS NULL AND v.document_status='draft' AND v.internal_approval_status='not_requested'
               AND v.client_decision_status='not_recorded'" : '') . ' LIMIT 1', [$org, $id]);
@@ -647,7 +667,7 @@ final class QuoteReadRepository
             FROM customer_quote_items i JOIN requisition_items li ON li.id=i.requisition_item_id AND li.organization_id=i.organization_id WHERE i.organization_id=? AND i.customer_quote_version_id=? ORDER BY i.line_number,i.id', [$org, (int) $d['db_id']]);
         unset($d['db_id']);
         $d['version'] = (int) $d['version']; $d['revision'] = (int) $d['revision']; $d['service_fee_enabled'] = (bool) $d['service_fee_enabled'];
-        $d['imported'] = (bool) $d['imported']; foreach ($items as &$it) { $it['from_award'] = (bool) $it['from_award']; } unset($it);
+        $d['imported'] = (bool) $d['imported']; $d['is_current'] = (bool) $d['is_current']; foreach ($items as &$it) { $it['from_award'] = (bool) $it['from_award']; } unset($it);
         $d['approval_evaluation'] = $d['approval_evaluation_snapshot'] === null ? null : json_decode((string) $d['approval_evaluation_snapshot'], true);
         unset($d['approval_evaluation_snapshot']);
         return ['item' => $d, 'items' => $items];

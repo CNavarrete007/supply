@@ -48,7 +48,7 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
                 $src = ['award_id' => (int) $award['id'], 'cost' => (float) $award['unit_price'], 'cost_text' => (string) $award['unit_price'], 'currency' => $award['currency_code'],
                     'text' => mb_substr("Adjudicación vigente · {$award['legal_name']} ({$award['folio']})", 0, 255)];
             } elseif ($s['source'] === 'previous') {
-                $pi = $prev === null || $s['quote_id'] !== $prev ? null : $this->one("SELECT COALESCE(i.original_cost_amount,i.cost_amount) AS cost,
+                $pi = $prev === null || $s['quote_id'] !== $prev ? null : $this->one("SELECT CASE WHEN i.original_cost_amount IS NOT NULL AND i.original_cost_currency IS NOT NULL THEN i.original_cost_amount ELSE i.cost_amount END AS cost,
                     CASE WHEN i.original_cost_amount IS NOT NULL AND i.original_cost_currency IS NOT NULL THEN i.original_cost_currency ELSE v.currency_code END AS currency,
                     v.folio,COALESCE(v.legacy_revision_number,v.version_number-1) AS revision FROM customer_quote_items i
                     JOIN customer_quote_versions v ON v.id=i.customer_quote_version_id AND v.organization_id=i.organization_id JOIN business_entities ve ON ve.id=v.id AND ve.organization_id=v.organization_id

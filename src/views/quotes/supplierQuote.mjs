@@ -1,6 +1,7 @@
 // Cotizaciones › Registro de cotización (oferta del proveedor contra su RFQ) · lógica pura (sin red).
 // Captura y cálculo en el navegador con las partidas reales de la RFQ. «Guardar cotización» la registra en MariaDB
 // (POST/PUT /api/v1/quotes/supplier-quotes, cuenta quotewrite): el servidor vuelve a validar y calcula los importes.
+import { RETRY_SAME_KEY } from './model.mjs';
 
 export const PAYMENT_METHODS = [['PUE', 'PUE - Pago en una sola exhibición', 'PUE - Payment in a single installment'], ['PPD', 'PPD - Pago en parcialidades o diferido', 'PPD - Payment in installments or deferred']];
 // 8 MB: límite de transporte del gateway (el PDF viaja en base64 dentro del JSON; client_max_body_size 12m), igual que RF1.
@@ -188,6 +189,7 @@ export function quoteSaveError(status, body, lines = [], en = false) {
       : message || m('Revisa los datos capturados.', 'Check the entered data.');
     return { kind: 'error', text, field };
   }
+  if (RETRY_SAME_KEY.includes(code)) return { kind: 'warn', text: m('El servidor estaba ocupado con otro guardado y no registró este. Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The server was busy with another save and did not record this one. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 404 || status === 409) return { kind: 'error', text: message || m('No se pudo guardar.', 'Could not save.') };
   return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.`, `The save was not confirmed (${message || 'server error'}). Press Save again: the same operation is repeated without duplicating it.`), retry: true };
 }

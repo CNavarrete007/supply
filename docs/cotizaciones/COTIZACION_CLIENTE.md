@@ -117,7 +117,7 @@ girando). Además, una cotización propia **en revisión interna** solo mostraba
 
 | Cotización en la que se da clic en Editar | Qué pasa |
 |---|---|
-| Borrador de SupplyFlow sin validar | Se abre en la tarjeta 6 en edición (`PUT` con `If-Match`) |
+| Borrador de SupplyFlow sin validar | Se abre en la tarjeta 6 en edición (`PUT` con `If-Match`). Cada partida conserva la oferta con la que se guardó (7 dic 2026); si ya no existe o hay adjudicación vigente se usa la vigente y la tarjeta avisa qué partidas cambiaron de costo |
 | Importada, autorizada, enviada o decidida, vigente **en su familia** | Se abre como **nueva revisión Rev. N+1 de esa familia** (folio «base-N»), aunque otra familia de la requisición tenga una revisión más alta; la original no cambia |
 | Otra familia, cuando la requisición **ya tiene** su borrador de SupplyFlow | Aviso «La requisición ya tiene el borrador … solo hay un borrador por requisición» con el botón **Abrir el borrador …**, que lo carga en edición |
 | Propia **en revisión interna** (validada o revisada) y la sesión es Comprador, Revisó o Autorizó asignados | Se abre la ventana **Devolver a borrador** con la explicación, motivo obligatorio y firma; al confirmar se abre en la tarjeta 6 en edición. Después vuelve a pasar por Validar comprador, Revisión y Autorización |

@@ -2,6 +2,7 @@
 // Preparar la solicitud y su vista previa usa datos reales de MariaDB. «Guardar y siguiente RFQ» la registra en MariaDB
 // (POST /api/v1/quotes/rfqs, cuenta quotewrite; folio definitivo, Borrador o Enviada). SupplyFlow no envía correos.
 import { escapeHtml } from '../generalMatrix/model.mjs';
+import { RETRY_SAME_KEY } from './model.mjs';
 
 export const RFQ_STATUSES = [['draft', 'Borrador', 'Draft'], ['sent', 'Enviada', 'Sent'], ['answered', 'Respondida', 'Answered'], ['cancelled', 'Cancelada', 'Cancelled'], ['expired', 'Vencida', 'Expired']];
 export const CURRENCY_NAMES = { MXN: ['Peso mexicano', 'Mexican peso'], USD: ['Dólar estadounidense', 'US dollar'], EUR: ['Euro', 'Euro'] };
@@ -178,6 +179,7 @@ export function rfqSaveError(status, body, en = false) {
   if (RFQ_BLOCKING.includes(code)) return { kind: 'warn', text: `${message || m('El guardado de Cotizaciones no está habilitado en este equipo.', 'Saving quotes is not enabled on this computer.')} ${m('Consulta «Activación en la PC» en docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.', 'See "Activación en la PC" in docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.')}` };
   if (status === 412) return { kind: 'warn', text: m('La RFQ cambió desde que se abrió. Actualiza la matriz de RFQ.', 'The RFQ changed since it was opened. Refresh the RFQ matrix.') };
   if (status === 422) return { kind: 'error', text: code === 'INVALID_RFQ' ? (field === 'items' ? m('Revisa las partidas elegidas.', 'Check the selected items.') : m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field: the server did not accept it.')) : message || m('Revisa los datos capturados.', 'Check the entered data.'), field };
+  if (RETRY_SAME_KEY.includes(code)) return { kind: 'warn', text: m('El servidor estaba ocupado con otro guardado y no registró este. Presiona otra vez: se repite la misma operación sin duplicarla.', 'The server was busy with another save and did not record this one. Press again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 404 || status === 409) return { kind: 'error', text: message || m('No se pudo guardar.', 'Could not save.') };
   return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona otra vez: se repite la misma operación sin duplicarla.`, `The save was not confirmed (${message || 'server error'}). Press again: the same operation is repeated without duplicating it.`), retry: true };
 }

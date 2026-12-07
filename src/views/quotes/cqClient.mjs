@@ -3,6 +3,7 @@
 // Tarjeta 9: registrar el envío que hizo el usuario (SupplyFlow no envía correos) y la decisión del cliente, con evidencia opcional.
 // Solo las cotizaciones creadas en SupplyFlow y en su revisión vigente; las importadas se consultan y no se modifican.
 // El servidor vuelve a validar todo (permisos, orden, fechas, versión, idempotencia); aquí solo se guía al usuario.
+import { RETRY_SAME_KEY } from './model.mjs';
 
 /** Mismo límite que el servidor (CustomerQuoteClientInput::FILE_MAX_BYTES): 8 MB por archivo. */
 export const FILE_MAX = 8 * 1024 * 1024;
@@ -155,6 +156,7 @@ export function clientResult(status, body, action, en = false) {
   if (['QUOTE_WRITE_NOT_PROVISIONED', 'QUOTE_WRITE_ACCOUNT_REJECTED', 'QUOTE_WRITE_GRANTS_INCOMPLETE'].includes(err.code)) {
     return { kind: 'warn', text: `${err.message || ''} ${m('Consulta «Activación en la PC» en docs/cotizaciones/ENTREGA_CLIENTE.md.', 'See "Activación en la PC" in docs/cotizaciones/ENTREGA_CLIENTE.md.')}`.trim() };
   }
+  if (RETRY_SAME_KEY.includes(err.code)) return { kind: 'warn', retry: true, text: m('El servidor estaba ocupado con otra operación y no registró esta. Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'The server was busy with another operation and did not record this one. Try again: the same operation is repeated without duplicating it.') };
   if (['ALREADY_ISSUED', 'ALREADY_SENT', 'ALREADY_DECIDED', 'SUPERSEDED', 'NOT_ISSUED', 'NOT_SENT'].includes(err.code)) return { kind: 'warn', reload: true, text: err.message || m('La cotización ya cambió de etapa.', 'The quote already changed stage.') };
   if (status >= 500) return { kind: 'error', retry: true, text: m(`No se confirmó (${err.message || 'error del servidor'}). Vuelve a intentarlo.`, `Not confirmed (${err.message || 'server error'}). Try again.`) };
   return { kind: 'error', text: err.message || m('No se pudo completar la operación.', 'The operation could not be completed.') };

@@ -134,7 +134,9 @@ try:
           and {x['folio'] for x in det2['rfqs']} >= {a['folio'], b2['folio']}, json.dumps(sent_to))
     row = next((x for x in adm.get(f"{F}?q={a['folio']}&page=1&page_size=10")['items'] if x['folio'] == a['folio']), {})
     check('matriz de RFQ: fila con estatus, versión, contacto y sin respuesta', row.get('status') == 'borrador' and row.get('version') == 1 and row.get('imported') is False and row.get('responded') is False
-          and row.get('contact_key') == contact['id'], json.dumps(row, ensure_ascii=False)[:300])
+          and row.get('contact_key') == contact['id'] and row.get('sent_at') is None, json.dumps(row, ensure_ascii=False)[:300])
+    rowb = next((x for x in adm.get(f"{F}?q={b2['folio']}&page=1&page_size=10")['items'] if x['folio'] == b2['folio']), {})
+    check('matriz de RFQ: la registrada como Enviada muestra su fecha de envío (bitácora)', bool(rowb.get('sent_at')) and str(rowb['sent_at'])[:4] == str(TODAY.year), json.dumps(rowb, ensure_ascii=False)[:300])
 
     # Cotización contra borrador (no enviada) → bloqueada; marcar enviada; luego sí se registra.
     qlines = [{'line_number': int(x['line_number']), 'offered': True, 'qty': str(int(float(x['quantity']))), 'price': '2.5'} for x in d['items']]
@@ -159,6 +161,9 @@ try:
     check('flujo completo: la RFQ enviada recibe su cotización (201 COT)', s == 201 and re.fullmatch(r'COT-\d{4}-\d{4,}', q.get('folio', '')) and q.get('rfq') == a['folio'], f'{s} {q}')
     row2 = next((x for x in adm.get(f"{F}?q={a['folio']}&page=1&page_size=10")['items'] if x['folio'] == a['folio']), {})
     check('matriz de RFQ: ahora respondida con el folio de la cotización', row2.get('responded') is True and row2.get('quote_folio') == q.get('folio'), json.dumps(row2, ensure_ascii=False)[:200])
+    check('matriz de RFQ: tras «Marcar enviada» muestra la fecha de envío', bool(row2.get('sent_at')), json.dumps(row2, ensure_ascii=False)[:200])
+    cts = adm.get(f'{B}/rfq-contacts')
+    check('tarjetas por contacto: «Vencidas» con la fecha local del negocio (enteros, sin error)', isinstance(cts.get('all', {}).get('overdue'), int) and all(isinstance(c['overdue'], int) for c in cts['contacts']), json.dumps(cts.get('all')))
     imp = next((x for x in adm.get(f'{F}?page=1&page_size=50')['items'] if x.get('imported') and x['status'] in ('borrador', 'draft')), None)
     if imp:
         s, r = adm.call('POST', f"{F}/{imp['id']}/mark-sent", {}, ifm=imp['version'])
