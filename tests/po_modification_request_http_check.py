@@ -47,7 +47,7 @@ class S:
 err = lambda o: (o.get('error') or {}).get('code'); fld = lambda o: (o.get('error') or {}).get('field')
 adm = S(USER)
 st = adm.get('/api/v1/purchase-orders/write-status')
-check('write-status: cuenta powrite habilitada con 14 permisos (sin secretos)', st.get('code') == 'OK' and st.get('expected_grants') == 14 and st.get('missing_grants') == [] and st.get('enabled') is True, st)
+check('write-status: cuenta powrite habilitada con 19 permisos (sin secretos)', st.get('code') == 'OK' and st.get('expected_grants') == 19 and st.get('missing_grants') == [] and st.get('enabled') is True, st)
 if st.get('code') != 'OK':
     print(json.dumps(st)); print('BLOCKED: la cuenta powrite no está habilitada en esta API'); sys.exit(2)
 check('write-status no expone secretos ni usuarios SQL', not re.search(r'password|secret|supplyflow_\w+_local', json.dumps(st), re.I), st)

@@ -2,9 +2,12 @@
 """SupplyFlow · Órdenes de Compra: provision a least-privilege account for PURCHASE ORDER MODIFICATION REQUESTS on the local
 MariaDB socket. Creates/verifies ONLY the SQL login supplyflow_powrite_local and its grants (7 dec 2026): record the PENDING
 «Solicitud de modificación de Orden de Compra» in purchase_order_modification_requests (folio MOD-YYYY-NNNN) with its entity,
-the event in the PO history (workflow_events), the notification to the approver, idempotency and audit. No UPDATE of business
-records and no DELETE: it cannot approve or reject requests, generate the new Rev. N (MODIFICAR OC), or edit, cancel or delete
-purchase orders, and it does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep
+the event in the PO history (workflow_events), the notification to the approver, idempotency and audit. Since 8 dec 2026 it
+also records the «Compró / Comprador» signature of the PO format (card 6): a Master Admin captures it on behalf of the PO's
+assigned buyer (private PNG in files + signature_evidence with signer, capturer, consent and SHA-256 of the signed revision;
+SELECT purchase_order_items only to hash that content). An existing buyer signature is never replaced. No UPDATE of business
+records and no DELETE: it cannot approve or reject requests, generate the new Rev. N (MODIFICAR OC), record the Preparó/
+Autorizó signatures, or edit, cancel or delete purchase orders, and it does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep
 their 77/52 contract; catalogwrite, useradmin, mgmtwrite, quotewrite and servicewrite keep their own).
 Usage (profile powrite-tools): provision | verify
 """
@@ -23,8 +26,10 @@ SECRETS = Path('/run/supply-secrets')
 SECRET_FILE = 'powrite-db-password.txt'
 LOCK_NAME = 'supplyflow_powrite_provision_v1'
 TABLES_EXPECTED = (77, 78)  # 78 con la migración C1 (contractor_companies, ajena a esta cuenta)
-SELECT_TABLES = {'business_entities', 'idempotency_keys', 'organizations', 'people', 'purchase_order_modification_requests', 'purchase_orders', 'users'}
-INSERT_TABLES = {'audit_events', 'business_entities', 'idempotency_keys', 'notifications', 'purchase_order_modification_requests', 'workflow_events'}
+SELECT_TABLES = {'business_entities', 'files', 'idempotency_keys', 'organizations', 'people', 'purchase_order_items', 'purchase_order_modification_requests',
+                 'purchase_orders', 'signature_evidence', 'users'}
+INSERT_TABLES = {'audit_events', 'business_entities', 'files', 'idempotency_keys', 'notifications', 'purchase_order_modification_requests', 'signature_evidence',
+                 'workflow_events'}
 UPDATE_TABLES = {'idempotency_keys'}
 DELETE_TABLES = set()
 UPDATE_COLUMNS = {}

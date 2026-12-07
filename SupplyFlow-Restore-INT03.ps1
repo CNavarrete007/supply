@@ -232,7 +232,7 @@ switch ($Phase) {
     else { Say 'INFO' 'Registro de RFQ, cotizaciones de proveedor y borrador al cliente NO habilitado: falta secrets\quotewrite-db-password.txt (ver docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md).' }
     if ($ServiceWrite) { Say 'OK' 'Servicios Operativos: overlay compose.supply-servicewrite.yml incluido (Nueva solicitud y Nuevo servicio avisan si falta aprovisionar la cuenta).' }
     else { Say 'INFO' 'Guardado de Servicios Operativos NO habilitado: falta secrets\servicewrite-db-password.txt (ver docs/servicios/GUARDADO_SERVICIOS.md).' }
-    if ($PoWrite) { Say 'OK' 'Ordenes de Compra: overlay compose.supply-powrite.yml incluido (la solicitud de modificacion avisa si falta aprovisionar la cuenta o sus 14 permisos).' }
+    if ($PoWrite) { Say 'OK' 'Ordenes de Compra: overlay compose.supply-powrite.yml incluido (la solicitud de modificacion y la firma del comprador avisan si falta aprovisionar la cuenta o sus 19 permisos).' }
     else { Say 'INFO' 'Registro de solicitudes de modificacion de OC NO habilitado: falta secrets\powrite-db-password.txt (ver docs/ordenes-compra/SOLICITUD_MODIFICACION.md).' }
     if ($ok) { Say 'PASS' 'SupplyFlow en http://localhost:8080 (inicia sesion con tu usuario de la PC anterior).'; exit 0 }
     exit 1

@@ -422,10 +422,14 @@ final class PurchaseOrderReadRepository
         // Signatures registered for this PO version (metadata only; signature images are private files without download).
         $signatures = $this->rows("SELECT s.signature_role AS role,s.method_label AS method,s.signed_at,s.integrity_verification_status AS integrity,(s.signature_file_id IS NOT NULL) AS has_image,
               COALESCE((SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=s.signer_user_id AND u.organization_id=s.organization_id),
-                       CASE WHEN JSON_VALID(s.signer_snapshot) THEN JSON_UNQUOTE(JSON_EXTRACT(s.signer_snapshot,'$.name')) END) AS signer
+                       CASE WHEN JSON_VALID(s.signer_snapshot) THEN JSON_UNQUOTE(JSON_EXTRACT(s.signer_snapshot,'$.name')) END) AS signer,
+              (s.canonicalization_version='sf-po-sign-v1' AND s.signature_file_id IS NOT NULL) AS sf_image,
+              CASE WHEN s.canonicalization_version='sf-po-sign-v1' AND JSON_VALID(s.capture_actor_snapshot) THEN JSON_UNQUOTE(JSON_EXTRACT(s.capture_actor_snapshot,'$.name')) END AS captured_by
             FROM signature_evidence s WHERE s.organization_id=? AND s.entity_id=? ORDER BY s.signed_at,s.id", [$org, $id]);
         foreach ($signatures as &$sg) {
             $sg['has_image'] = (bool) $sg['has_image'];
+            // sf_image: firma capturada en SupplyFlow (tarjeta 6) cuya imagen privada se consulta en GET …/signatures/buyer.
+            $sg['sf_image'] = (bool) $sg['sf_image'];
         }
         unset($sg);
         return ['item' => $po, 'items' => $items, 'versions' => $versions, 'receipts' => $receipts, 'invoices' => $invoices, 'modification_requests' => $requests, 'signatures' => $signatures];

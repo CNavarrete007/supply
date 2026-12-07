@@ -147,6 +147,8 @@ $routes->get('api/v1/purchase-orders/tasks', 'PurchaseOrderController::tasks');
 // Órdenes de Compra · escrituras (cuenta supplyflow_powrite_local). write-status va ANTES de purchase-orders/(:segment).
 $routes->get('api/v1/purchase-orders/write-status', 'PurchaseOrderWriteController::writeStatus');
 $routes->post('api/v1/purchase-orders/(:segment)/modification-requests', 'PurchaseOrderWriteController::createModificationRequest/$1');
+$routes->post('api/v1/purchase-orders/(:segment)/signatures/buyer', 'PurchaseOrderWriteController::recordBuyerSignature/$1');
+$routes->get('api/v1/purchase-orders/(:segment)/signatures/buyer', 'PurchaseOrderWriteController::buyerSignature/$1');
 $routes->get('api/v1/purchase-orders/(:segment)', 'PurchaseOrderController::show/$1');
 $routes->get('api/v1/matrix/requisitions', 'MatrixController::requisitions');
 $routes->get('api/v1/matrix/requisitions/(:segment)', 'MatrixController::detail/$1');

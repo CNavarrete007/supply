@@ -210,8 +210,20 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('formato: "Cargar imagen" incorpora la firma (PNG)', await frame.locator('img[alt="Firma"]').count() === 2);
     await page.getByLabel('Imagen de firma: Preparó').setInputFiles({ name: 'firma.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>') });
     check('formato: imagen no permitida (SVG) se rechaza', (await page.getByTestId('po-sign-msg').innerText()).includes('PNG o JPG') && (await page.getByTestId('po-sign-status-preparer').innerText()) === 'Sin firma');
+    const prevWrites = writes.splice(0); const prevKeys = keys.splice(0); // la tarjeta 6 cuenta aparte sus POST abortados
+    const consent = page.getByTestId('po-sign-consent');
+    check('formato: confirmación a nombre del comprador de la OC bajo las firmas', (await consent.innerText()).includes('Confirmo que esta firma es de QA Comprador, comprador(a) de la OC OC-QA-0003') && !(await consent.locator('input[type=checkbox]').isChecked()));
     await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
-    check('formato: guardar firmas valida y NO escribe', (await page.getByTestId('po-sign-msg').innerText()).includes('Firmas validadas (Compró / Comprador, Autorizó), pero no se guardaron en OC-QA-0003'));
+    check('formato: sin confirmación no se envía nada (campo marcado)', (await page.getByTestId('po-sign-msg').innerText()).includes('Marca la confirmación: la firma es de QA Comprador') && writes.length === 0, writes.join(', '));
+    await consent.locator('input[type=checkbox]').check();
+    await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
+    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del servidor' }).waitFor();
+    check('formato: POST de la firma del comprador abortado → «sin respuesta», reintento con la misma clave', writes.length === 1 && writes[0] === `POST /api/v1/purchase-orders/${p3.id}/signatures/buyer` && /^[0-9a-f-]{36}$/.test(keys[0]), writes.join(', '));
+    await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="po-sign-save"]')?.getAttribute('aria-busy'));
+    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del servidor' }).waitFor();
+    check('formato: el reintento repite la misma Idempotency-Key (no duplica)', writes.length === 2 && keys[1] === keys[0], keys.join(', '));
+    writes.splice(0, writes.length, ...prevWrites); keys.splice(0, keys.length, ...prevKeys); // el total final cuenta solo la solicitud de modificación
     await shot(page, 'oc_6_formato');
     await page.getByTestId('po-sign-buyer').getByRole('button', { name: 'Limpiar' }).click();
     await page.getByTestId('po-sign-status-buyer').filter({ hasText: 'Sin firma' }).waitFor();

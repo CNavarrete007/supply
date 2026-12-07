@@ -48,7 +48,7 @@ async function login(context, email) {
     page.on('request', r => { if (r.method() !== 'GET' && /\/api\/v1\/purchase-orders/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); });
     const api = async p => (await page.request.get(UI + p)).json();
     const ws = await api('/api/v1/purchase-orders/write-status');
-    check('guardado habilitado (write-status OK, 14 permisos)', ws.code === 'OK' && ws.enabled === true && ws.expected_grants === 14, JSON.stringify(ws));
+    check('guardado habilitado (write-status OK, 19 permisos)', ws.code === 'OK' && ws.enabled === true && ws.expected_grants === 19, JSON.stringify(ws));
     const me = (await api('/api/v1/auth/me')).user;
     const users = []; for (let p = 1; ; p++) { const r = await api(`/api/v1/users?page=${p}`); users.push(...r.items); if (users.length >= r.total || !r.items.length) break; }
     const ap = users.find(u => u.email === APPROVER);

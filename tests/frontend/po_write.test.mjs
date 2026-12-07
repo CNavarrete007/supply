@@ -1,7 +1,7 @@
 // Órdenes de Compra · guardado de la «Solicitud de modificación de Orden de Compra» (cuenta powrite): lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { poWriteNotice, requestPayload, requestSavedText, requestSaveError, PO_BLOCKING_CODES, RETRY_SAME_KEY, STALE_CODES, PO_GUIDE, newKey } from '../../src/views/purchaseOrders/poWrite.mjs';
+import { poWriteNotice, requestPayload, requestSavedText, requestSaveError, PO_BLOCKING_CODES, RETRY_SAME_KEY, STALE_CODES, PO_GUIDE, PO_SIGN_GUIDE, newKey } from '../../src/views/purchaseOrders/poWrite.mjs';
 import { emptyRequest } from '../../src/views/purchaseOrders/poMatrix.mjs';
 
 test('aviso de write-status: nada cuando está habilitado o se desconoce', () => {
@@ -20,6 +20,9 @@ test('aviso de write-status: cuenta no aprovisionada, rechazada, permisos incomp
   assert.equal(poWriteNotice({ enabled: false, code: 'X' }).code, 'X');
   assert.equal(poWriteNotice({ enabled: false }).code, 'PO_WRITE_UNAVAILABLE');
   assert.match(poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' }, true).title, /not enabled/);
+  const sn = poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' }, false, 'sign');
+  assert.match(sn.title, /firma «Compró \/ Comprador» en OC no está habilitado/); assert.match(sn.text, /validar la firma/); assert.ok(sn.action.includes(PO_SIGN_GUIDE));
+  assert.ok(poWriteNotice({ enabled: false, code: 'PO_WRITE_GRANTS_INCOMPLETE', expected_grants: 19, missing_grants: ['INSERT files'] }, false, 'sign').action.includes(PO_SIGN_GUIDE));
 });
 
 test('cuerpo del POST: solo las claves que acepta el servidor, textos recortados y referencia vacía = null', () => {

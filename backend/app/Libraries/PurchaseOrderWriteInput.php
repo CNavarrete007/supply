@@ -84,6 +84,46 @@ final class PurchaseOrderWriteInput
         }
         return ['type' => $type, 'urgency' => $urgency, 'approver_id' => strtolower($approver), 'reference' => $reference, 'impact' => $impact, 'reason' => $reason];
     }
+
+    /** Imagen de firma: PNG (el navegador normaliza todo trazo, imagen pegada o cargada a PNG), de 1 B a 2 MB. */
+    public const SIGNATURE_MAX = 2097152;
+
+    /**
+     * Tarjeta 6 «Compró / Comprador» → {buyer_id, image (bytes PNG), sha256, size, width, height}. El cuerpo trae la firma como
+     * data URL PNG, el comprador que la pantalla mostró (se compara con el de la OC) y la confirmación explícita (consent=true).
+     */
+    public static function buyerSignature(mixed $j): array
+    {
+        if (! is_array($j) || array_is_list($j)) {
+            self::bad('form', 'El contenido de la firma no es válido.');
+        }
+        foreach (array_keys($j) as $k) {
+            if (! in_array($k, ['buyer_id', 'image', 'consent'], true)) {
+                self::bad('form', 'Campo no admitido: ' . $k);
+            }
+        }
+        $buyer = $j['buyer_id'] ?? null;
+        if (! self::uuid($buyer)) {
+            self::bad('buyer', 'La OC no tiene un comprador identificado para esta firma.');
+        }
+        if (($j['consent'] ?? null) !== true) {
+            self::bad('consent', 'Confirma que la firma corresponde al comprador y que cuentas con su autorización para registrarla.');
+        }
+        $url = $j['image'] ?? null;
+        if (! is_string($url) || strlen($url) > 2900000 || preg_match('#^data:image/png;base64,([A-Za-z0-9+/]+={0,2})$#D', $url, $m) !== 1) {
+            self::bad('image', 'Captura la firma (dibujada, pegada o cargada); se guarda como imagen PNG.');
+        }
+        $bytes = base64_decode($m[1], true);
+        if (! is_string($bytes) || $bytes === '' || strlen($bytes) > self::SIGNATURE_MAX || ! str_starts_with($bytes, "\x89PNG\r\n\x1a\n")
+            || ! str_ends_with($bytes, "IEND\xaeB`\x82")) {
+            self::bad('image', 'La firma debe ser una imagen PNG válida de hasta 2 MB.');
+        }
+        $info = @getimagesizefromstring($bytes);
+        if (! is_array($info) || ($info[2] ?? null) !== IMAGETYPE_PNG || $info[0] < 16 || $info[1] < 16 || $info[0] > 5000 || $info[1] > 5000) {
+            self::bad('image', 'La firma debe ser una imagen PNG válida (de 16 a 5000 píxeles por lado).');
+        }
+        return ['buyer_id' => strtolower($buyer), 'image' => $bytes, 'sha256' => hash('sha256', $bytes), 'size' => strlen($bytes), 'width' => (int) $info[0], 'height' => (int) $info[1]];
+    }
 }
 
 final class PurchaseOrderInputError extends InvalidArgumentException

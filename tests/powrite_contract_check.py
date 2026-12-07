@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cuenta powrite (Órdenes de Compra · solicitud de modificación) · el contrato de permisos del diagnóstico de la API
+"""Cuenta powrite (Órdenes de Compra · solicitud de modificación y firma «Compró / Comprador») · el contrato de permisos del diagnóstico de la API
 (PurchaseOrderWriteRepository::GRANTS y ::COLUMN_GRANTS) debe ser idéntico al que concede docker/supply-powrite/provision.py
 (leído por AST, sin ejecutarlo), y el repositorio solo debe escribir con INSERT (sin UPDATE de registros ni DELETE).
 Estático: no se conecta a nada.
@@ -25,13 +25,17 @@ c = re.search(r'public const COLUMN_GRANTS = \[(.*?)\];', php, re.S)
 check('GRANTS y COLUMN_GRANTS existen en el PHP', g and c)
 grants = {(t, p) for p, ts in re.findall(r"'(SELECT|INSERT|UPDATE|DELETE)' => \[([^\]]*)\]", g.group(1)) for t in re.findall(r"'([a-z_]+)'", ts)} if g else set()
 gcols = {(t, x) for t, xs in re.findall(r"'([a-z_]+)' => \[([^\]]*)\]", c.group(1)) for x in re.findall(r"'([a-z_]+)'", xs)} if c else set()
-check('provision.py concede 14 permisos de tabla y ninguno de columna', len(expected) == 14 and not expected_cols, f'{len(expected)} / {len(expected_cols)}')
+check('provision.py concede 19 permisos de tabla y ninguno de columna', len(expected) == 19 and not expected_cols, f'{len(expected)} / {len(expected_cols)}')
 check('GRANTS del PHP = permisos de tabla de provision.py', grants == expected, f'faltan en PHP: {sorted(expected - grants)} · sobran: {sorted(grants - expected)}')
 check('COLUMN_GRANTS del PHP = UPDATE por columna de provision.py (vacío)', gcols == expected_cols == set(), f'{sorted(gcols)} / {sorted(expected_cols)}')
 check('sin DELETE ni privilegios fuera de SELECT/INSERT/UPDATE', not prov.get('DELETE') and set(prov) <= {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}, str(prov.get('DELETE')))
 check('UPDATE de tabla completa solo en idempotency_keys', prov.get('UPDATE') == {'idempotency_keys'}, str(prov.get('UPDATE')))
-check('INSERT solo en la solicitud, su entidad, el historial de la OC, la notificación, la bitácora y la idempotencia',
-      prov.get('INSERT') == {'audit_events', 'business_entities', 'idempotency_keys', 'notifications', 'purchase_order_modification_requests', 'workflow_events'}, str(prov.get('INSERT')))
+check('INSERT solo en la solicitud, su entidad, la firma del comprador (archivo + evidencia), el historial, la notificación, la bitácora y la idempotencia',
+      prov.get('INSERT') == {'audit_events', 'business_entities', 'files', 'idempotency_keys', 'notifications', 'purchase_order_modification_requests', 'signature_evidence',
+                             'workflow_events'}, str(prov.get('INSERT')))
+check('partidas de la OC solo en lectura (para la huella del contenido firmado)', 'purchase_order_items' in prov.get('SELECT', set())
+      and 'purchase_order_items' not in prov.get('INSERT', set()) | prov.get('UPDATE', set()), '')
+check('signature_evidence y files sin UPDATE (una firma existente no se reemplaza)', not ({'signature_evidence', 'files'} & prov.get('UPDATE', set())), '')
 check('sin INSERT ni UPDATE sobre purchase_orders (la OC no se modifica)', 'purchase_orders' not in prov.get('INSERT', set()) | prov.get('UPDATE', set()), '')
 code = re.sub(r'/\*.*?\*/|//[^\n]*', '', php, flags=re.S)
 updates = set(re.findall(r'UPDATE\s+`?([a-z_]+)`?\s+SET', code))

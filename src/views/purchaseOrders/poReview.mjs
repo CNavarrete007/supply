@@ -57,8 +57,8 @@ const STATE_ES = { authorized: 'autorizada', approved: 'autorizada', pending_rev
 const STATE_EN = { authorized: 'authorized', approved: 'authorized', pending_review: 'pending review', pending_authorization: 'pending authorization', rejected: 'rejected', returned: 'returned', draft: 'draft', cancelled: 'cancelled', issued: 'issued', sent: 'sent' };
 
 /** Timeline entry of "Historial": original text of the event when recorded, else "{folio} {estado}". */
-const ACTION_ES = { 'po.modification.requested': 'solicitud de modificación enviada' };
-const ACTION_EN = { 'po.modification.requested': 'change request sent' };
+const ACTION_ES = { 'po.modification.requested': 'solicitud de modificación enviada', 'po.signature.buyer.recorded': 'firma del comprador registrada' };
+const ACTION_EN = { 'po.modification.requested': 'change request sent', 'po.signature.buyer.recorded': 'buyer signature recorded' };
 export function historyRow(h, en = false) {
   const state = (en ? STATE_EN : STATE_ES)[clean(h.to_state)] || clean(h.to_state) || (en ? ACTION_EN : ACTION_ES)[clean(h.action_code)] || clean(h.action_code);
   const text = clean(h.legacy_action_text) || `${h.folio} ${state}`.trim();

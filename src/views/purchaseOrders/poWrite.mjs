@@ -1,10 +1,12 @@
-// Órdenes de Compra · guardado en MariaDB (cuenta supplyflow_powrite_local, 7 dic 2026): SOLO la «Solicitud de modificación de
-// Orden de Compra» (queda pendiente para el autorizador; la OC no cambia). Aviso cuando el guardado no está habilitado en este
-// equipo (GET /api/v1/purchase-orders/write-status) y traducción de las respuestas del POST a mensajes y campos del formulario.
-// Lógica pura (node --test). No habilita nada más: aprobar/rechazar, MODIFICAR OC, editar y eliminar siguen bloqueados.
+// Órdenes de Compra · guardado en MariaDB (cuenta supplyflow_powrite_local): la «Solicitud de modificación de Orden de Compra»
+// (7 dic 2026; queda pendiente para el autorizador; la OC no cambia) y la firma «Compró / Comprador» de la tarjeta 6 (8 dic 2026;
+// sus mensajes viven en poFormat.mjs). Aviso cuando el guardado no está habilitado en este equipo (GET …/write-status) y
+// traducción de las respuestas del POST de la solicitud a mensajes y campos del formulario. Lógica pura (node --test).
+// No habilita nada más: aprobar/rechazar, MODIFICAR OC, firmas Preparó/Autorizó, editar y eliminar siguen bloqueados.
 import { REQUEST_TYPES, URGENCIES } from './poMatrix.mjs';
 
 export const PO_GUIDE = 'docs/ordenes-compra/SOLICITUD_MODIFICACION.md';
+export const PO_SIGN_GUIDE = 'docs/ordenes-compra/FIRMA_COMPRADOR.md';
 export const PO_BLOCKING_CODES = ['PO_WRITE_NOT_PROVISIONED', 'PO_WRITE_ACCOUNT_REJECTED', 'PO_WRITE_GRANTS_INCOMPLETE'];
 /** Códigos que se reintentan con la MISMA Idempotency-Key (el servidor no duplica). */
 export const RETRY_SAME_KEY = ['BUSY', 'IDEMPOTENCY_PENDING'];
@@ -13,25 +15,30 @@ export const STALE_CODES = ['REQUEST_EXISTS', 'NOT_CURRENT_VERSION', 'PO_CLOSED'
 const FIELDS = ['type', 'urgency', 'approver', 'reference', 'impact', 'reason'];
 const label = (list, code, en) => { const t = list.find(x => x[0] === code); return t ? (en ? t[2] : t[1]) : (code || '—'); };
 
-/** null cuando el guardado está habilitado (o el estado es desconocido). */
-export function poWriteNotice(status, en = false) {
+/**
+ * null cuando el guardado está habilitado (o el estado es desconocido). scope 'sign' = aviso de la tarjeta 6 (firma del comprador).
+ */
+export function poWriteNotice(status, en = false, scope = 'request') {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
+  const sign = scope === 'sign';
+  const what = sign ? m('El registro de la firma «Compró / Comprador» en OC', 'Recording the PO buyer signature') : m('El registro de solicitudes de modificación de OC', 'Recording PO change requests');
+  const item = sign ? m('la firma', 'the signature') : m('la solicitud', 'the request');
   const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
   switch (status.code) {
     case 'PO_WRITE_NOT_PROVISIONED':
-      return { code: status.code, title: m('El registro de solicitudes de modificación de OC no está habilitado en este equipo', 'Recording PO change requests is not enabled on this computer'),
-        text: m('La API se inició sin la cuenta de escritura de Órdenes de Compra (overlay compose.supply-powrite.yml y su secreto). Puedes capturar y validar la solicitud, pero no se guardará en MariaDB.',
-          'The API was started without the Purchase Orders write account (compose.supply-powrite.yml overlay and its secret). You can fill in and check the request, but it will not be saved to MariaDB.'),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${PO_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${PO_GUIDE} (backup first, with authorization).`) };
+      return { code: status.code, title: m(`${what} no está habilitado en este equipo`, `${what} is not enabled on this computer`),
+        text: m(`La API se inició sin la cuenta de escritura de Órdenes de Compra (overlay compose.supply-powrite.yml y su secreto). Puedes capturar y validar ${item}, pero no se guardará en MariaDB.`,
+          `The API was started without the Purchase Orders write account (compose.supply-powrite.yml overlay and its secret). You can fill in and check ${item}, but it will not be saved to MariaDB.`),
+        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${sign ? PO_SIGN_GUIDE : PO_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${sign ? PO_SIGN_GUIDE : PO_GUIDE} (backup first, with authorization).`) };
     case 'PO_WRITE_ACCOUNT_REJECTED':
       return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura de Órdenes de Compra', 'MariaDB rejected the Purchase Orders write account'),
         text: m('La cuenta supplyflow_powrite_local no existe en esta base o su contraseña no coincide con el secreto. No se guardará nada.', 'The supplyflow_powrite_local account does not exist in this database or its password does not match the secret. Nothing will be saved.'),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${PO_GUIDE}).`, `The administrator must run the account's provision and verify steps (${PO_GUIDE}).`) };
+        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`, `The administrator must run the account's provision and verify steps (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`) };
     case 'PO_WRITE_GRANTS_INCOMPLETE':
       return { code: status.code, title: m('A la cuenta de escritura de Órdenes de Compra le faltan permisos', 'The Purchase Orders write account is missing privileges'),
         text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). El registro fallará sin guardar nada.`, `${missing.length} of ${status.expected_grants || '?'} privileges are missing. Saving will fail without recording anything.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${PO_GUIDE}).`, `The administrator must run provision again (${PO_GUIDE}).`) };
+        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`, `The administrator must run provision again (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`) };
     default:
       return { code: status.code || 'PO_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Órdenes de Compra', 'Could not check whether Purchase Orders can save'),
         text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al enviar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };

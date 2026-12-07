@@ -37,7 +37,7 @@ if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\mgmtwrite-d
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\quotewrite-db-password.txt"){ $files+='compose.supply-quotewrite.yml' }
 # Servicios Operativos (cuenta servicewrite): solo si existe su secreto.
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\servicewrite-db-password.txt"){ $files+='compose.supply-servicewrite.yml' }
-# Órdenes de Compra · solicitud de modificación (cuenta powrite): solo si existe su secreto.
+# Órdenes de Compra · solicitud de modificación y firma «Compró / Comprador» (cuenta powrite, 19 permisos): solo si existe su secreto.
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\powrite-db-password.txt"){ $files+='compose.supply-powrite.yml' }
 $compose=@('compose','-p','supply','--project-directory',$root)
 foreach($f in $files) {

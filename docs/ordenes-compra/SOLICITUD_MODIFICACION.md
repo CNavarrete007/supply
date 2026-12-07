@@ -49,8 +49,12 @@ Los botones de esas acciones solo validan y avisan.
 
 ## Cuenta SQL `supplyflow_powrite_local`
 
-Tiene 14 permisos de tabla y ninguno de columna. **No tiene INSERT ni UPDATE sobre `purchase_orders`**, ni DELETE en ninguna
-tabla. El único UPDATE es sobre `idempotency_keys`.
+Para la solicitud usa 14 permisos de tabla y ninguno de columna. **No tiene INSERT ni UPDATE sobre `purchase_orders`**, ni
+DELETE en ninguna tabla. El único UPDATE es sobre `idempotency_keys`.
+
+> **Desde el 8 dic 2026 la cuenta tiene 19 permisos.** Se agregaron 5 (SELECT `files`, `purchase_order_items`,
+> `signature_evidence`; INSERT `files`, `signature_evidence`) para registrar la firma «Compró / Comprador» de la tarjeta 6. Ver
+> `docs/ordenes-compra/FIRMA_COMPRADOR.md`. En un equipo nuevo, `provision` otorga directamente los 19.
 
 | Permiso | Tablas |
 |---|---|
@@ -120,7 +124,7 @@ $compose += @('-f', (Join-Path $root 'compose.supply-powrite.yml'))
 & docker.exe @compose --profile powrite-tools run --rm powrite-db-tools verify
 ```
 
-**Paso 4 · Crear la cuenta y sus permisos.** Ambos comandos deben responder `"result": "PASS"`, `"grants": 14` y `"column_grants": 0`.
+**Paso 4 · Crear la cuenta y sus permisos.** Ambos comandos deben responder `"result": "PASS"`, `"grants": 19` (14 hasta el 7 dic 2026) y `"column_grants": 0`.
 `provision` solo crea la cuenta y otorga permisos. No modifica datos (`"source_rows_changed": false`).
 
 ```powershell
@@ -138,7 +142,7 @@ nuevos. Debe quedar `healthy`.
 
 **Paso 6 · Comprobar.**
 
-1. Con tu sesión de Master Admin abre `http://localhost:8080/api/v1/purchase-orders/write-status`. Debe decir `"enabled":true`, `"code":"OK"` y `"expected_grants":14`.
+1. Con tu sesión de Master Admin abre `http://localhost:8080/api/v1/purchase-orders/write-status`. Debe decir `"enabled":true`, `"code":"OK"` y `"expected_grants":19`.
 2. Recarga Órdenes de Compra → Matriz de órdenes → 🔐 SOLICITAR MODIFICACIÓN. El aviso amarillo ya no debe aparecer.
 3. Después de registrar tu primera solicitud real, ejecuta en phpMyAdmin `tests/sql/po_modification_requests_check.sql`. Es solo lectura y debe dar `anomalias = 0` en las 10 verificaciones.
 
@@ -152,10 +156,10 @@ secreto.
 
 | Prueba | Tipo | Resultado (sandbox sintético) |
 |---|---|---|
-| `tests/powrite_contract_check.py` | Estático: el contrato PHP coincide con `provision.py` (14 permisos), sin INSERT ni UPDATE en `purchase_orders` y sin DELETE | 11/11 |
+| `tests/powrite_contract_check.py` | Estático: el contrato PHP coincide con `provision.py` (19 permisos desde el 8 dic 2026), sin INSERT ni UPDATE en `purchase_orders` y sin DELETE | 13/13 |
 | `tests/po_modification_request_http_check.py` | HTTP, **escribe** (`SF_SYNTHETIC_WRITES=1`; OC `OC-QA-W###`), ver detalle abajo | 52/52 |
 | `tests/frontend/po_modification_write_ui_e2e.cjs` | Navegador, **escribe**, ver detalle abajo | 22/22 |
-| `tests/frontend/purchase_orders_ui_e2e.cjs` | Navegador, solo lectura: el POST de OC-QA-0001 se aborta → aviso «sin respuesta», la clave se conserva al reintentar y no hay otras escrituras | 128/128 |
+| `tests/frontend/purchase_orders_ui_e2e.cjs` | Navegador, solo lectura: el POST de OC-QA-0001 se aborta → aviso «sin respuesta», la clave se conserva al reintentar y no hay otras escrituras (más los POST abortados de la firma de la tarjeta 6) | 131/131 |
 | `tests/frontend/po_write.test.mjs`, `po_matrix.test.mjs`, `po_review.test.mjs` | Unidades: aviso de write-status, cuerpo del POST, mensajes de éxito y error, clave idempotente e historial | 9 nuevas; 464/464 en total |
 | `tests/sql/po_modification_requests_check.sql` | SQL, solo lectura (10 verificaciones) | 0 anomalías |
 

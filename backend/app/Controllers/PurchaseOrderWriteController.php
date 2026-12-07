@@ -18,8 +18,11 @@ use Throwable;
  * Órdenes de Compra · escrituras (Master Admin, cuenta supplyflow_powrite_local; 7 dic 2026):
  * - GET  /api/v1/purchase-orders/write-status                       diagnóstico de solo lectura de la cuenta (sin secretos).
  * - POST /api/v1/purchase-orders/{id}/modification-requests         «Solicitud de modificación de Orden de Compra» (tarjeta 2).
+ * - POST /api/v1/purchase-orders/{id}/signatures/buyer              firma «Compró / Comprador» (tarjeta 6; Master Admin a nombre
+ *                                                                    del comprador asignado; no reemplaza una firma existente).
+ * - GET  /api/v1/purchase-orders/{id}/signatures/buyer              imagen privada de esa firma para el formato (solo lectura).
  * Sesión, CSRF (X-SF-CSRF), JSON, Idempotency-Key y errores comunes. No aprueba ni rechaza solicitudes, no genera la Rev. N
- * (MODIFICAR OC) y no edita, cancela ni elimina OC.
+ * (MODIFICAR OC), no registra las firmas Preparó/Autorizó y no edita, cancela ni elimina OC.
  */
 final class PurchaseOrderWriteController extends BaseController
 {
@@ -70,7 +73,7 @@ final class PurchaseOrderWriteController extends BaseController
     }
 
     /** Common write boundary: session, role, CSRF, JSON, size and Idempotency-Key. Returns [json, key] or an error response. */
-    private function boundary(): array|ResponseInterface
+    private function boundary(int $maxBytes = 65536): array|ResponseInterface
     {
         if ($denied = $this->authorize()) {
             return $denied;
@@ -81,7 +84,7 @@ final class PurchaseOrderWriteController extends BaseController
         if (! str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')), 'application/json')) {
             return $this->fail(415, 'JSON_REQUIRED', 'Se requiere JSON.');
         }
-        if (strlen((string) $this->request->getBody()) > 65536) {
+        if (strlen((string) $this->request->getBody()) > $maxBytes) {
             return $this->fail(413, 'PAYLOAD_TOO_LARGE', 'Solicitud demasiado grande.');
         }
         $key = $this->request->getHeaderLine('Idempotency-Key');
@@ -118,6 +121,10 @@ final class PurchaseOrderWriteController extends BaseController
         }
         if ($errno === 1062) {
             return $this->fail(409, 'DUPLICATE_FOLIO', 'Otra solicitud tomó el mismo folio al mismo tiempo. No se guardó nada; vuelve a intentarlo.');
+        }
+        if ($e instanceof \RuntimeException && $e->getMessage() === 'PO_STORAGE_UNAVAILABLE') {
+            log_message('error', 'SupplyFlow purchase orders signature storage unavailable.');
+            return $this->fail(503, 'PO_STORAGE_UNAVAILABLE', 'No se pudo guardar la imagen de la firma en el almacenamiento privado de la API. No se guardó nada.');
         }
         log_message('error', 'SupplyFlow purchase orders write failed: ' . get_class($e) . ' errno ' . $errno);
         return $this->fail(503, 'PO_WRITE_UNAVAILABLE', 'No se pudo completar el guardado. No se confirmaron cambios parciales.');
@@ -161,6 +168,46 @@ final class PurchaseOrderWriteController extends BaseController
             return $this->reply($out['replayed'] ? 200 : 201, $out);
         } catch (Throwable $e) {
             return $this->handle($e, 'INVALID_MODIFICATION_REQUEST');
+        }
+    }
+
+    /** Tarjeta 6 «Formato de Orden de Compra»: firma «Compró / Comprador» capturada por un Master Admin a nombre del comprador. */
+    public function recordBuyerSignature(string $id = ''): ResponseInterface
+    {
+        $b = $this->boundary(3145728);
+        if ($b instanceof ResponseInterface) {
+            return $b;
+        }
+        [$json, $key] = $b;
+        if (! PurchaseOrderWriteInput::uuid($id)) {
+            return $this->fail(404, 'PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.');
+        }
+        try {
+            $p = PurchaseOrderWriteInput::buyerSignature($json);
+            $actor = ['id' => (int) $this->actor['id'], 'session_id' => (int) $this->actor['session_id'], 'public_id' => (string) $this->actor['public_id']];
+            $out = (new PurchaseOrderWriteRepository())->recordBuyerSignature((int) $this->actor['organization_id'], $actor, strtolower($id), $p, $key);
+            return $this->reply($out['replayed'] ? 200 : 201, $out);
+        } catch (Throwable $e) {
+            return $this->handle($e, 'INVALID_SIGNATURE');
+        }
+    }
+
+    /** Imagen de la firma «Compró / Comprador» registrada en SupplyFlow (data URL) para la vista previa y la impresión. */
+    public function buyerSignature(string $id = ''): ResponseInterface
+    {
+        if ($denied = $this->authorize()) {
+            return $denied;
+        }
+        if ($this->request->getGet() !== []) {
+            return $this->fail(422, 'INVALID_FILTER', 'Parámetros de consulta inválidos.');
+        }
+        if (! PurchaseOrderWriteInput::uuid($id)) {
+            return $this->fail(404, 'PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.');
+        }
+        try {
+            return $this->reply(200, (new PurchaseOrderWriteRepository())->buyerSignature((int) $this->actor['organization_id'], strtolower($id)));
+        } catch (Throwable $e) {
+            return $this->handle($e, 'INVALID_SIGNATURE');
         }
     }
 }
