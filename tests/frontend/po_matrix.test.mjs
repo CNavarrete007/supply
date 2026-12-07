@@ -1,7 +1,7 @@
 // Órdenes de Compra · tarjeta 2 "Matriz de órdenes": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PO_STATES, poState, revLabel, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, validateRequest, validateEdit, editForm, REQUEST_TYPES, IMPACTS, emptyRequest, approverOptions, requestLockedText } from '../../src/views/purchaseOrders/poMatrix.mjs';
+import { PO_STATES, poState, revLabel, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, validateRequest, validateEdit, editForm, REQUEST_TYPES, IMPACTS, emptyRequest, approverOptions, approverGap, requestLockedText } from '../../src/views/purchaseOrders/poMatrix.mjs';
 
 // Resumen sintético con la forma de summary del endpoint /purchase-orders.
 const SUM = {
@@ -93,6 +93,18 @@ test('autoriza la modificación: activos con acceso, nunca quien solicita; el au
   const a = approverOptions(USERS, ME, { authorizer_name: 'AIME VEGA IBAÑEZ' });
   assert.deepEqual(a.map(x => [x.id, x.current]), [['u2', true], ['u5', false]]);
   assert.deepEqual(approverOptions(USERS, null, {}).map(x => x.id), ['u2', 'u5', 'u1'], 'sin autorizador actual: orden alfabético');
+});
+
+test('sin autorizadores: explica cuántos usuarios no pueden iniciar sesión y cómo habilitarlos', () => {
+  const only = [USERS[0], USERS[3], { id: 'u6', name: 'Sin acceso', email: 'd@x.invalid', status: 'active', access_enabled: false, credential_state: 'reset_required' }, USERS[2]];
+  assert.equal(approverOptions(only, ME, {}).length, 0);
+  const g = approverGap(only, ME);
+  assert.deepEqual([g.ready, g.noPassword, g.noAccess], [0, 1, 1], 'quien solicita y los bloqueados no cuentan');
+  assert.match(g.text, /Nadie más puede autorizar todavía/);
+  assert.match(g.text, /Hay 1 usuario\(s\) activo\(s\) aún sin contraseña local .* y 1 con el acceso deshabilitado\./);
+  assert.match(g.text, /Usuarios y roles › su ficha › «Habilitar como Master Admin»/);
+  assert.match(approverGap(only, ME, true).text, /Enable as Master Admin/);
+  assert.doesNotMatch(approverGap([USERS[0]], ME).text, /Hay /, 'sin otros usuarios no inventa conteos');
 });
 
 test('validación de la solicitud de modificación', () => {

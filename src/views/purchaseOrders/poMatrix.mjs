@@ -135,6 +135,21 @@ export function approverOptions(users = [], me = null, po = null) {
     .sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));
 }
 
+/** Why the approver list is empty: other active users who cannot sign in yet (no local password, or access disabled). */
+export function approverGap(users = [], me = null, en = false) {
+  const m = (es, e) => (en ? e : es);
+  const others = users.filter(u => u.status === 'active' && u.id !== me?.public_id);
+  const ready = others.filter(u => u.access_enabled && u.credential_state === 'local_validated').length;
+  const noPassword = others.filter(u => u.access_enabled && u.credential_state !== 'local_validated').length;
+  const noAccess = others.filter(u => !u.access_enabled).length;
+  const parts = [noPassword && m(`${noPassword} usuario(s) activo(s) aún sin contraseña local (importados o con contraseña temporal sin cambiar)`, `${noPassword} active user(s) still without a local password (imported or with an unchanged temporary password)`),
+    noAccess && m(`${noAccess} con el acceso deshabilitado`, `${noAccess} with access disabled`)].filter(Boolean);
+  const text = m('Nadie más puede autorizar todavía: quien autoriza debe ser otro usuario activo que ya inicie sesión en SupplyFlow con su contraseña local.', 'Nobody else can authorize yet: the approver must be another active user who already signs in to SupplyFlow with a local password.')
+    + (parts.length ? ` ${m('Hay', 'There are')} ${parts.join(m(' y ', ' and '))}.` : '')
+    + ' ' + m('Para habilitar a la persona que autoriza: Usuarios y roles › su ficha › «Habilitar como Master Admin» (genera una contraseña temporal); al iniciar sesión y cambiarla aparecerá en esta lista.', 'To enable the approver: Users and roles › their record › «Enable as Master Admin» (issues a temporary password); once they sign in and change it they will appear in this list.');
+  return { ready, noPassword, noAccess, text };
+}
+
 /** SOLICITAR MODIFICACIÓN form → { ok, errors, first }. ctx: approvers (options), me (requester). */
 export function validateRequest(f = {}, { approvers = [], me = null } = {}, en = false) {
   const m = (es, e) => (en ? e : es);
