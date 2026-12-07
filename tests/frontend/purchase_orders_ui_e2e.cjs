@@ -104,9 +104,12 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await row3.getByRole('button', { name: /Solicitar modificación/i }).click();
     check('solicitar modificación con otra pendiente: no procede', (await page.getByTestId('po-action-msg').innerText()).includes('Ya existe una solicitud pendiente (MOD-QA-0001)'));
     const row1 = mx.locator('tr[data-folio="OC-QA-0001"]');
-    await row1.getByRole('button', { name: /^Editar$/i }).click();
-    check('EDITAR una OC autorizada remite a SOLICITAR MODIFICACIÓN', (await page.getByTestId('po-action-msg').innerText()).includes('ya fue autorizada/emitida'));
-    check('MODIFICAR OC deshabilitado sin solicitud aprobada', await row1.getByRole('button', { name: /Modificar OC/i }).isDisabled());
+    const acts1 = row1.getByTestId('po-row-actions');
+    const actNames = await acts1.getByRole('button').evaluateAll(bs => bs.map(b => b.textContent.replace(/\s+/g, ' ').trim()));
+    check('acciones del diseño: Solo consulta · 🗑 ELIMINAR OC · 🔐 SOLICITAR MODIFICACIÓN', JSON.stringify(actNames) === JSON.stringify(['Solo consulta', '🗑Eliminar OC', '🔐Solicitar modificación']), JSON.stringify(actNames));
+    check('acciones: sin EDITAR ni MODIFICAR OC en una OC autorizada sin solicitud aprobada', await acts1.getByRole('button', { name: /^Editar$/i }).count() === 0 && await acts1.getByRole('button', { name: /Modificar OC/i }).count() === 0);
+    await acts1.getByRole('button', { name: /^Solo consulta$/i }).click();
+    check('«Solo consulta» explica el motivo y remite a SOLICITAR MODIFICACIÓN', (await page.getByTestId('po-action-msg').innerText()).includes('ya fue autorizada/emitida'));
     await row1.getByRole('button', { name: /Solicitar modificación/i }).click();
     const rq = page.getByTestId('po-request'); await rq.waitFor();
     const po1 = head.items.find(x => x.folio === 'OC-QA-0001');
@@ -141,7 +144,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('solicitud validada pero NO registrada (tipo y autorizador)', (await page.getByTestId('po-request-msg').innerText()).includes(`Datos validados, pero no se registró la solicitud de modificación de OC-QA-0001 (Fecha de entrega, autoriza ${ap.name})`));
     await shot(page, 'oc_2_solicitud');
     await rq.getByRole('button', { name: 'Cancelar' }).click();
-    await row1.getByRole('button', { name: /^Eliminar$/i }).click();
+    await row1.getByRole('button', { name: /^Eliminar OC$/i }).click();
     const p1 = head.items.find(x => x.folio === 'OC-QA-0001');
     check('ELIMINAR con recepciones/facturas: no procede', (await page.getByTestId('po-delete').innerText()).includes(`${p1.receipt_count} recepción(es)`) && await page.getByTestId('po-delete').getByRole('button', { name: 'Eliminar', exact: true }).count() === 0);
     await page.getByTestId('po-delete').getByRole('button', { name: 'Cancelar' }).click();
