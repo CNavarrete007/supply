@@ -1,7 +1,7 @@
 // Órdenes de Compra · tarjeta 2 "Matriz de órdenes": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PO_STATES, poState, revLabel, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, validateRequest, validateEdit, editForm, REQUEST_TYPES, IMPACTS, emptyRequest, approverOptions, approverGap, approverNote, urgencyLabel, URGENCIES, requestLockedText } from '../../src/views/purchaseOrders/poMatrix.mjs';
+import { PO_STATES, poState, revLabel, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, validateRequest, validateEdit, editForm, REQUEST_TYPES, IMPACTS, emptyRequest, approverOptions, approverGap, approverNote, urgencyLabel, URGENCIES } from '../../src/views/purchaseOrders/poMatrix.mjs';
 
 // Resumen sintético con la forma de summary del endpoint /purchase-orders.
 const SUM = {
@@ -132,12 +132,6 @@ test('validación de la solicitud de modificación', () => {
   assert.match(validateRequest({ ...ok, impact: 'x' }, ctx).first, /impacto/);
   assert.match(validateRequest({ ...ok, reason: 'x'.repeat(1001) }, ctx).first, /1000/);
   assert.equal(validateRequest({ ...ok, approver: '' }, ctx, true).errors.approver, 'Select who authorizes the change.');
-});
-
-test('solicitud validada: mensaje de no registrada con tipo y autorizador', () => {
-  const t = requestLockedText({ folio: 'OC-1' }, emptyRequest('u2'), { name: 'Aime Vega Ibáñez' });
-  assert.match(t, /^Datos validados, pero no se registró la solicitud de modificación de OC-1 \(Cantidad, autoriza Aime Vega Ibáñez\)/);
-  assert.match(t, /La OC no se modificó\.$/);
 });
 
 test('validación de EDITAR (borrador)', () => {

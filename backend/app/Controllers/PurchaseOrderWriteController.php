@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Libraries\ClientInput;
+use App\Libraries\PurchaseOrderConflict;
+use App\Libraries\PurchaseOrderInputError;
+use App\Libraries\PurchaseOrderWriteInput;
+use App\Libraries\PurchaseOrderWriteRepository;
+use App\Libraries\PurchaseOrderWriteUnavailable;
+use App\Libraries\SupplyAuthRepository;
+use CodeIgniter\HTTP\ResponseInterface;
+use Throwable;
+
+/**
+ * Órdenes de Compra · escrituras (Master Admin, cuenta supplyflow_powrite_local; 7 dic 2026):
+ * - GET  /api/v1/purchase-orders/write-status                       diagnóstico de solo lectura de la cuenta (sin secretos).
+ * - POST /api/v1/purchase-orders/{id}/modification-requests         «Solicitud de modificación de Orden de Compra» (tarjeta 2).
+ * Sesión, CSRF (X-SF-CSRF), JSON, Idempotency-Key y errores comunes. No aprueba ni rechaza solicitudes, no genera la Rev. N
+ * (MODIFICAR OC) y no edita, cancela ni elimina OC.
+ */
+final class PurchaseOrderWriteController extends BaseController
+{
+    private array $actor = [];
+
+    private function reply(int $status, array $data): ResponseInterface
+    {
+        return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')->setHeader('X-Content-Type-Options', 'nosniff')->setJSON($data);
+    }
+
+    private function fail(int $status, string $code, string $message, array $extra = []): ResponseInterface
+    {
+        return $this->reply($status, ['error' => ['code' => $code, 'message' => $message] + $extra]);
+    }
+
+    private function authorize(): ?ResponseInterface
+    {
+        try {
+            $user = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
+        } catch (Throwable) {
+            return $this->fail(503, 'AUTH_UNAVAILABLE', 'No es posible validar la sesión.');
+        }
+        if (! $user) {
+            return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
+        }
+        if (! in_array('master_admin', array_column($user['roles'] ?? [], 'code'), true)) {
+            return $this->fail(403, 'FORBIDDEN', 'No cuentas con permisos para esta operación.');
+        }
+        $this->actor = $user;
+        return null;
+    }
+
+    private function csrfValid(): bool
+    {
+        $cookie = $_COOKIE['sf_csrf'] ?? '';
+        $header = $this->request->getHeaderLine('X-SF-CSRF');
+        $origin = $this->request->getHeaderLine('Origin');
+        if ($origin !== '') {
+            $parts = parse_url($origin);
+            if (! is_array($parts) || ! isset($parts['host'])) {
+                return false;
+            }
+            if (strtolower((string) $parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '') !== strtolower($this->request->getHeaderLine('Host'))) {
+                return false;
+            }
+        }
+        return is_string($cookie) && preg_match('/^[a-f0-9]{64}$/D', $cookie) === 1 && preg_match('/^[a-f0-9]{64}$/D', $header) === 1 && hash_equals($cookie, $header);
+    }
+
+    /** Common write boundary: session, role, CSRF, JSON, size and Idempotency-Key. Returns [json, key] or an error response. */
+    private function boundary(): array|ResponseInterface
+    {
+        if ($denied = $this->authorize()) {
+            return $denied;
+        }
+        if (! $this->csrfValid()) {
+            return $this->fail(403, 'CSRF_INVALID', 'Solicitud no autorizada.');
+        }
+        if (! str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')), 'application/json')) {
+            return $this->fail(415, 'JSON_REQUIRED', 'Se requiere JSON.');
+        }
+        if (strlen((string) $this->request->getBody()) > 65536) {
+            return $this->fail(413, 'PAYLOAD_TOO_LARGE', 'Solicitud demasiado grande.');
+        }
+        $key = $this->request->getHeaderLine('Idempotency-Key');
+        if (! ClientInput::uuidValid($key)) {
+            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud (Idempotency-Key).');
+        }
+        try {
+            $json = json_decode((string) $this->request->getBody(), true, 8, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            $json = null;
+        }
+        return [$json, strtolower($key)];
+    }
+
+    private function handle(Throwable $e, string $invalid): ResponseInterface
+    {
+        if ($e instanceof PurchaseOrderInputError) {
+            return $this->fail(422, $invalid, $e->getMessage(), ['field' => $e->field]);
+        }
+        if ($e instanceof PurchaseOrderConflict) {
+            return $this->fail($e->status, $e->errorCode, $e->getMessage(), $e->field ? ['field' => $e->field] : []);
+        }
+        if ($e instanceof PurchaseOrderWriteUnavailable) {
+            $messages = [
+                'PO_WRITE_NOT_PROVISIONED' => 'El guardado de Órdenes de Compra no está habilitado en este equipo (falta la cuenta de escritura: overlay compose.supply-powrite.yml y su secreto). No se guardó nada.',
+                'PO_WRITE_ACCOUNT_REJECTED' => 'MariaDB rechazó la cuenta de escritura de Órdenes de Compra (no existe o su contraseña no coincide con el secreto). No se guardó nada.',
+            ];
+            $code = $e->getMessage();
+            return $this->fail(503, $code, $messages[$code] ?? 'No se pudo conectar con MariaDB para guardar. No se guardó nada.');
+        }
+        $errno = $e instanceof \mysqli_sql_exception ? (int) $e->getCode() : 0;
+        if (in_array($errno, [1142, 1143, 1044], true)) {
+            return $this->fail(503, 'PO_WRITE_GRANTS_INCOMPLETE', 'A la cuenta de escritura de Órdenes de Compra le faltan permisos en MariaDB. No se guardó nada.');
+        }
+        if ($errno === 1062) {
+            return $this->fail(409, 'DUPLICATE_FOLIO', 'Otra solicitud tomó el mismo folio al mismo tiempo. No se guardó nada; vuelve a intentarlo.');
+        }
+        log_message('error', 'SupplyFlow purchase orders write failed: ' . get_class($e) . ' errno ' . $errno);
+        return $this->fail(503, 'PO_WRITE_UNAVAILABLE', 'No se pudo completar el guardado. No se confirmaron cambios parciales.');
+    }
+
+    public function writeStatus(): ResponseInterface
+    {
+        if ($denied = $this->authorize()) {
+            return $denied;
+        }
+        if ($this->request->getGet() !== []) {
+            return $this->fail(422, 'INVALID_FILTER', 'Parámetros de consulta inválidos.');
+        }
+        $body = ['enabled' => false, 'code' => 'PO_WRITE_UNAVAILABLE', 'expected_grants' => PurchaseOrderWriteRepository::expectedGrants(), 'missing_grants' => [], 'read_only' => true];
+        try {
+            $missing = (new PurchaseOrderWriteRepository())->missingGrants();
+            $body['missing_grants'] = $missing;
+            $body['enabled'] = $missing === [];
+            $body['code'] = $missing === [] ? 'OK' : 'PO_WRITE_GRANTS_INCOMPLETE';
+        } catch (PurchaseOrderWriteUnavailable $e) {
+            $body['code'] = $e->getMessage();
+        } catch (Throwable) {
+            log_message('error', 'SupplyFlow purchase orders write status check failed.');
+        }
+        return $this->reply(200, $body);
+    }
+
+    public function createModificationRequest(string $id = ''): ResponseInterface
+    {
+        $b = $this->boundary();
+        if ($b instanceof ResponseInterface) {
+            return $b;
+        }
+        [$json, $key] = $b;
+        if (! PurchaseOrderWriteInput::uuid($id)) {
+            return $this->fail(404, 'PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.');
+        }
+        try {
+            $p = PurchaseOrderWriteInput::modificationRequest($json);
+            $out = (new PurchaseOrderWriteRepository())->createModificationRequest((int) $this->actor['organization_id'], (int) $this->actor['id'], strtolower($id), $p, $key);
+            return $this->reply($out['replayed'] ? 200 : 201, $out);
+        } catch (Throwable $e) {
+            return $this->handle($e, 'INVALID_MODIFICATION_REQUEST');
+        }
+    }
+}

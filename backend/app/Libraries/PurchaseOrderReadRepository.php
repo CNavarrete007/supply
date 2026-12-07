@@ -28,14 +28,14 @@ final class PurchaseOrderReadRepository
      * Displayed status of a PO (design list): the original Apps Script status when present (Cancelada, Recibida, Enviada…),
      * otherwise the operational code. Used by the matrix pill and the `state` filter.
      */
-    private const STATE = "(CASE WHEN NULLIF(TRIM(po.legacy_status),'') IS NOT NULL THEN (CASE"
+    public const STATE = "(CASE WHEN NULLIF(TRIM(po.legacy_status),'') IS NOT NULL THEN (CASE"
         . " WHEN LOWER(po.legacy_status) LIKE '%cancel%' THEN 'cancelled' WHEN LOWER(po.legacy_status) LIKE '%sustitu%' OR LOWER(po.legacy_status) LIKE '%reemplaz%' THEN 'superseded'"
         . " WHEN LOWER(po.legacy_status) LIKE '%parcial%' THEN 'partially_received' WHEN LOWER(po.legacy_status) LIKE '%recibid%' OR LOWER(po.legacy_status) LIKE '%cerrad%' THEN 'received'"
         . " WHEN LOWER(po.legacy_status) LIKE '%acept%' THEN 'accepted' WHEN LOWER(po.legacy_status) LIKE '%enviad%' THEN 'sent' WHEN LOWER(po.legacy_status) LIKE '%borrador%' THEN 'draft'"
         . " WHEN LOWER(po.legacy_status) LIKE '%emitid%' THEN 'issued' ELSE 'other' END)"
         . " ELSE (CASE po.operational_status WHEN 'cancelled' THEN 'cancelled' WHEN 'superseded' THEN 'superseded' WHEN 'partially_received' THEN 'partially_received'"
         . " WHEN 'received' THEN 'received' WHEN 'closed' THEN 'received' WHEN 'accepted' THEN 'accepted' WHEN 'sent' THEN 'sent' WHEN 'draft' THEN 'draft' WHEN 'issued' THEN 'issued' ELSE 'other' END) END)";
-    private const LATEST = 'NOT EXISTS (SELECT 1 FROM purchase_orders nx WHERE nx.organization_id=po.organization_id AND nx.series_public_id=po.series_public_id AND nx.version_number>po.version_number)';
+    public const LATEST = 'NOT EXISTS (SELECT 1 FROM purchase_orders nx WHERE nx.organization_id=po.organization_id AND nx.series_public_id=po.series_public_id AND nx.version_number>po.version_number)';
 
     private BaseConnection $db;
 

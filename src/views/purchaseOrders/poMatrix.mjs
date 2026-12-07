@@ -184,14 +184,6 @@ export function validateRequest(f = {}, { approvers = [], me = null } = {}, en =
   return { ok: !k.length, errors, first: k.length ? errors[k[0]] : '' };
 }
 
-/** Message after a valid request: nothing is recorded and the PO stays as it is. */
-export function requestLockedText(po, f, approver, en = false) {
-  const t = REQUEST_TYPES.find(x => x[0] === f.type); const label = t ? (en ? t[2] : t[1]) : f.type;
-  return en
-    ? `Data validated, but the change request for ${po.folio} (${label}, to be authorized by ${approver?.name || '—'}) was not recorded: it requires an authorized write endpoint. The PO was not modified.`
-    : `Datos validados, pero no se registró la solicitud de modificación de ${po.folio} (${label}, autoriza ${approver?.name || '—'}): requiere un endpoint de escritura autorizado. La OC no se modificó.`;
-}
-
 /** EDITAR form (header data of a not yet authorized PO) → { ok, errors, first, changed }. */
 export function validateEdit(f = {}, original = {}, en = false) {
   const m = (es, e) => (en ? e : es);

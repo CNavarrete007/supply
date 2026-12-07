@@ -52,6 +52,9 @@ if ($QuoteWrite) { $Files += 'compose.supply-quotewrite.yml' }
 # Servicios Operativos (requisicion maestra de servicio y expediente en service_orders): cuenta servicewrite (docs/servicios/GUARDADO_SERVICIOS.md).
 $ServiceWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\servicewrite-db-password.txt') -PathType Leaf
 if ($ServiceWrite) { $Files += 'compose.supply-servicewrite.yml' }
+# Ordenes de Compra (solo registrar la solicitud de modificacion de OC, pendiente; no modifica la OC): cuenta powrite (docs/ordenes-compra/SOLICITUD_MODIFICACION.md).
+$PoWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\powrite-db-password.txt') -PathType Leaf
+if ($PoWrite) { $Files += 'compose.supply-powrite.yml' }
 $script:Problems = New-Object System.Collections.Generic.List[string]
 
 function Say([string]$Status, [string]$Text) { Write-Host ('[{0,-7}] {1}' -f $Status, $Text) }
@@ -229,6 +232,8 @@ switch ($Phase) {
     else { Say 'INFO' 'Registro de RFQ, cotizaciones de proveedor y borrador al cliente NO habilitado: falta secrets\quotewrite-db-password.txt (ver docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md).' }
     if ($ServiceWrite) { Say 'OK' 'Servicios Operativos: overlay compose.supply-servicewrite.yml incluido (Nueva solicitud y Nuevo servicio avisan si falta aprovisionar la cuenta).' }
     else { Say 'INFO' 'Guardado de Servicios Operativos NO habilitado: falta secrets\servicewrite-db-password.txt (ver docs/servicios/GUARDADO_SERVICIOS.md).' }
+    if ($PoWrite) { Say 'OK' 'Ordenes de Compra: overlay compose.supply-powrite.yml incluido (la solicitud de modificacion avisa si falta aprovisionar la cuenta o sus 14 permisos).' }
+    else { Say 'INFO' 'Registro de solicitudes de modificacion de OC NO habilitado: falta secrets\powrite-db-password.txt (ver docs/ordenes-compra/SOLICITUD_MODIFICACION.md).' }
     if ($ok) { Say 'PASS' 'SupplyFlow en http://localhost:8080 (inicia sesion con tu usuario de la PC anterior).'; exit 0 }
     exit 1
   }

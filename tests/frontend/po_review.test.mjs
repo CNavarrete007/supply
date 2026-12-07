@@ -48,6 +48,13 @@ test('historial: texto original o "{folio} {estado}", persona y comentario', () 
   assert.deepEqual([h.title, h.actor, h.comment], ['OC-31 · OC-31 pendiente de autorización', 'CARLOS', 'lista']);
 });
 
+test('historial: solicitud de modificación registrada (sin cambio de estado de la OC)', () => {
+  const h = historyRow({ occurred_at: '2026-12-07 10:00:00', folio: 'OC-40', to_state: null, action_code: 'po.modification.requested', actor_name: 'Ana', comment_text: 'MOD-2026-0001 · Precio' });
+  assert.equal(h.title, 'OC-40 · OC-40 solicitud de modificación enviada');
+  assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.modification.requested' }, true).title, 'OC-40 · OC-40 change request sent');
+  assert.equal(historyRow({ folio: 'OC-40', action_code: 'po.other' }).title, 'OC-40 · OC-40 po.other');
+});
+
 const MODS = [
   { folio: 'MOD-1', status: 'pending', assigned_to_me: true, requested_by_me: false },
   { folio: 'MOD-2', status: 'pending', assigned_to_me: false, requested_by_me: false },

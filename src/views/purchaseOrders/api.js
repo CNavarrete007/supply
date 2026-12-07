@@ -1,4 +1,7 @@
-// Órdenes de Compra · cliente HTTP de SOLO LECTURA (GET con la sesión del servidor; sin datos de demostración).
+// Órdenes de Compra · cliente HTTP: consultas (GET con la sesión del servidor; sin datos de demostración) y, desde el 7 dic 2026,
+// una sola escritura: registrar la «Solicitud de modificación de Orden de Compra» (cuenta powrite; CSRF + Idempotency-Key).
+// Reintentar la MISMA operación con la misma clave no la duplica. Aprobar/rechazar, MODIFICAR OC, editar y eliminar siguen bloqueados.
+import { getCsrf } from '../../apiAuth';
 async function getJson(path, signal) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
   const body = await response.json().catch(() => ({}));
@@ -19,3 +22,27 @@ export function poDetail(id, signal) {
   if (!/^[0-9a-f-]{36}$/i.test(String(id))) return Promise.reject(new Error('Identificador inválido.'));
   return getJson(`/api/v1/purchase-orders/${encodeURIComponent(id)}`, signal);
 }
+
+// Escritura: { ok, status, data } (no lanza por un 4xx/5xx; un fallo de red sí lanza y la pantalla conserva la clave para reintentar).
+async function write(method, path, { data, key }) {
+  const token = await getCsrf();
+  const r = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': token, 'Idempotency-Key': key },
+    body: JSON.stringify(data) });
+  return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+}
+/** Tarjeta 2 · «Solicitud de modificación de Orden de Compra»: queda pendiente para el autorizador; no modifica la OC. */
+export function createModificationRequest(poId, { data, key }) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(poId))) return Promise.reject(new Error('Identificador inválido.'));
+  return write('POST', `/api/v1/purchase-orders/${encodeURIComponent(poId)}/modification-requests`, { data, key });
+}
+let statusCache = null;
+/** Diagnóstico del guardado (una consulta por minuto); 401/403/red → null (sin aviso). */
+export function poWriteStatus(now = Date.now()) {
+  if (statusCache && now - statusCache.at < 60000) return statusCache.promise;
+  const promise = fetch('/api/v1/purchase-orders/write-status', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+    .then(r => (r.ok ? r.json() : null)).catch(() => null);
+  statusCache = { at: now, promise };
+  return promise;
+}
+export const resetPoWriteStatus = () => { statusCache = null; };

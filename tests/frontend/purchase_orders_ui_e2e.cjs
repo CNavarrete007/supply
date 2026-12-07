@@ -1,5 +1,7 @@
 // Órdenes de Compra · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Solo lectura: toda petición /api
-// que no sea GET (salvo login/logout) se aborta. Valores esperados calculados desde la API (OC-QA-0001, OC-QA-0003 Rev. 1 = versión 2,
+// que no sea GET (salvo login/logout) se aborta; el único POST esperado (registrar la solicitud de modificación de OC-QA-0001)
+// también se aborta y se comprueba que la pantalla lo reintenta con la MISMA Idempotency-Key (el guardado real lo cubre
+// po_modification_write_ui_e2e.cjs sobre OC sintéticas OC-QA-W###). Valores esperados calculados desde la API (OC-QA-0001, OC-QA-0003 Rev. 1 = versión 2,
 // OC-QA-0009 cancelada, solicitud MOD-QA-0001 asignada a QA Admin A y la adjudicación sintética sin OC).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/purchase_orders_ui_e2e.cjs
 const { chromium } = require('playwright');
@@ -19,11 +21,11 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
   await context.addInitScript(() => { window.print = () => {}; window.close = () => {}; });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
-  const writes = [];
+  const writes = []; const keys = [];
   await context.route('**/api/**', route => {
     const r = route.request();
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
-    writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
+    writes.push(`${r.method()} ${new URL(r.url()).pathname}`); keys.push(r.headers()['idempotency-key'] || ''); return route.abort('blockedbyclient');
   });
   try {
     await page.goto(UI + '/');
@@ -74,7 +76,10 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await page.getByTestId('po-range').filter({ hasText: `de ${head.total} órdenes de compra` }).waitFor();
     check('encabezado: "Todas las órdenes de compra" con registros y compradores', (await page.getByTestId('po-buyer-head').innerText()).replace(/\s+/g, ' ').includes(`${head.total} registros de ${comp(nB)}`));
     check('rango "Mostrando 1–N de N órdenes de compra"', (await page.getByTestId('po-range').innerText()).trim() === `Mostrando 1–${Math.min(15, head.total)} de ${head.total} órdenes de compra`);
-    check('aviso de acciones del diseño', (await mx.innerText()).includes('SOLICITAR MODIFICACIÓN requiere aprobación previa. Solo después se habilita MODIFICAR OC'));
+    check('aviso de acciones del diseño', (await mx.innerText()).includes('SOLICITAR MODIFICACIÓN registra en MariaDB una solicitud pendiente para quien autoriza (la OC no cambia) y requiere su aprobación previa. Solo después se habilita MODIFICAR OC'));
+    // Las OC sintéticas de escritura (OC-QA-W###) se agregan al inicio: con más de 15 OC se muestran 50 filas para ver las fijas.
+    const rows50 = async () => { const r = page.waitForResponse(x => /page_size=50/.test(x.url())); await mx.getByRole('combobox', { name: 'Filas por página' }).selectOption('50'); await r; };
+    if (head.total > 15) await rows50();
     const row3 = mx.locator('tr[data-folio="OC-QA-0003"]');
     const p3 = head.items.find(x => x.folio === 'OC-QA-0003');
     const t3 = (await row3.innerText()).replace(/\s+/g, ' ');
@@ -98,6 +103,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const rowsResp = page.waitForResponse(r => /page_size=25/.test(r.url()));
     await mx.getByRole('combobox', { name: 'Filas por página' }).selectOption('25');
     check('filas por página en el servidor (25)', (await rowsResp).status() === 200);
+    if (head.total > 25) await rows50();
     await shot(page, 'oc_2_matriz');
 
     // Acciones: SOLICITAR MODIFICACIÓN con solicitud pendiente, EDITAR emitida, MODIFICAR sin aprobación, ELIMINAR protegido
@@ -147,7 +153,14 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('solicitud: exige justificación (mín. 10)', (await page.getByTestId('po-request-msg').innerText()).includes('mínimo 10 caracteres'));
     await rq.getByRole('textbox', { name: 'Motivo / justificación' }).fill('Proveedor solicita nueva fecha de entrega (prueba E2E sintética)');
     await rq.getByRole('button', { name: /Enviar para aprobación/ }).click();
-    check('solicitud validada pero NO registrada (tipo y autorizador)', (await page.getByTestId('po-request-msg').innerText()).includes(`Datos validados, pero no se registró la solicitud de modificación de OC-QA-0001 (Fecha de entrega, autoriza ${ap.name})`));
+    const wst = await api('/api/v1/purchase-orders/write-status');
+    check('aviso de guardado según write-status', (await page.getByTestId('po-write-status').count()) === (wst.enabled ? 0 : 1), JSON.stringify(wst.code));
+    await page.getByTestId('po-request-msg').waitFor();
+    check('envío válido: sin respuesta (POST abortado por la prueba) → reintento sin duplicar', (await page.getByTestId('po-request-msg').innerText()).includes('No se confirmó el registro (sin respuesta del servidor)'));
+    await rq.getByRole('button', { name: /Enviar para aprobación/ }).click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="po-request"] button[aria-busy="true"]'));
+    check('reintento: misma Idempotency-Key en ambos envíos', keys.length === 2 && keys[0] && keys[0] === keys[1], JSON.stringify(keys));
+    check('el diálogo sigue abierto con los datos capturados', (await rq.getByRole('textbox', { name: 'Motivo / justificación' }).inputValue()).startsWith('Proveedor solicita nueva fecha'));
     await shot(page, 'oc_2_solicitud');
     await rq.getByRole('button', { name: 'Cancelar' }).click();
     await row1.getByRole('button', { name: /^Eliminar OC$/i }).click();
@@ -311,6 +324,8 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('enmiendas: KPI = MariaDB (familias, con enmienda, cambios pendientes, conciliación)', await kpi4('families') === curAll.length && await kpi4('amended') === curAll.filter(p => p.versions > 1).length && await kpi4('pending') === pend4 && await kpi4('reconciliation') === rec4);
     check('enmiendas: una tarjeta por familia', await am.getByTestId('po-family').count() === Math.min(12, curAll.length));
     const p3a = curAll.find(p => p.folio === 'OC-QA-0003');
+    // 12 familias por página: con OC sintéticas de escritura (OC-QA-W###) se buscan las fijas OC-QA-000N.
+    if (curAll.length > 12) { await am.getByRole('searchbox', { name: 'Buscar familias de OC' }).fill('OC-QA-000'); await am.locator('[data-testid="po-family"][data-folio="OC-QA-0003"]').waitFor(); }
     const f3 = am.locator('[data-testid="po-family"][data-folio="OC-QA-0003"]');
     const f3t = (await f3.innerText()).replace(/\s+/g, ' ');
     check('enmiendas: familia con Rev. N, monto original (Rev. 0) y vigente, recepción y factura vigente', [`Rev. ${p3a.version_number - 1}`, money(p3a.original_total_amount, p3a.original_currency).slice(1), money(p3a.total_amount, p3a.currency).slice(1), 'Monto original', 'Monto vigente', 'Recepción', 'Factura vigente'].every(x => f3t.includes(x)) && Number(p3a.original_total_amount) !== Number(p3a.total_amount), f3t);
@@ -328,6 +343,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
       check('enmiendas: SOLICITAR MODIFICACIÓN abre el formulario de solicitud de la OC', await dlg4.isVisible() && (await dlg4.innerText()).includes('OC-QA-0001'));
       await dlg4.getByRole('button', { name: 'Cancelar' }).click();
     }
+    await am.getByRole('searchbox', { name: 'Buscar familias de OC' }).fill('');
     const sel4 = am.getByRole('combobox', { name: 'Estado de la familia' });
     check('enmiendas: estados del diseño', JSON.stringify(await sel4.locator('option').allInnerTexts()) === JSON.stringify(['Todos los estados', 'Cambio pendiente', 'Con enmienda', 'Conciliación requerida', 'Cancelada']));
     await sel4.selectOption('amended');
@@ -336,7 +352,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('enmiendas: filtro "Cancelada"', await am.getByTestId('po-family').count() === curAll.filter(p => p.state_key === 'cancelled').length);
     await sel4.selectOption('all');
     await am.getByRole('searchbox', { name: 'Buscar familias de OC' }).fill('aceros sinteticos');
-    check('enmiendas: búsqueda por proveedor sin acentos', await am.getByTestId('po-family').count() === curAll.filter(p => /aceros sint/i.test(p.supplier_name)).length);
+    check('enmiendas: búsqueda por proveedor sin acentos', await am.getByTestId('po-family').count() === Math.min(12, curAll.filter(p => /aceros sint/i.test(p.supplier_name)).length));
     await am.getByRole('searchbox', { name: 'Buscar familias de OC' }).fill('');
     check('enmiendas: rango "Mostrando…"', (await page.getByTestId('po-amend-range').innerText()).includes(`de ${curAll.length} familias`));
     await shot(page, 'oc_4_enmiendas');
@@ -358,7 +374,8 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     if (!pendMine) check('flujo: sin tareas pendientes (mensaje del diseño)', (await page.getByTestId('po-review-empty').innerText()).includes('No tienes tareas pendientes de revisión o autorización.'));
     await rv.getByRole('tab', { name: /Enviadas por mí/ }).click();
     check('flujo: una tarjeta por OC relacionada', await rv.getByTestId('po-flow-card').count() === tk.related.length);
-    const rqf = tk.related.find(p => p.client_quote);
+    // con recepciones (la comprobación de ELIMINAR lo requiere); las OC sintéticas de escritura OC-QA-W### no tienen
+    const rqf = tk.related.find(p => p.client_quote && p.receipt_count > 0) || tk.related.find(p => p.client_quote);
     if (rqf) {
       const cd = rv.locator(`[data-testid="po-flow-card"][data-folio="${rqf.folio}"]`);
       const cdt = (await cd.innerText()).replace(/\s+/g, ' ');
@@ -370,7 +387,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
       const dlq = page.waitForEvent('download', { timeout: 60000 }); await cd.getByRole('button', { name: /Descargar/ }).click();
       const fq = await dlq; check('flujo: "Descargar" genera el PDF de la cotización', /\.pdf$/.test(fq.suggestedFilename()) && fq.suggestedFilename().includes(rqf.client_quote.folio.replace(/[^\p{L}\p{N}._-]+/gu, '_')), fq.suggestedFilename());
       await cd.getByRole('button', { name: /Eliminar OC/i }).click();
-      check('flujo: ELIMINAR OC usa las protecciones de la Matriz (no procede con recepciones/facturas)', (await page.getByTestId('po-delete').innerText()).includes('recepción(es)'));
+      check('flujo: ELIMINAR OC usa las protecciones de la Matriz (no procede con recepciones/facturas)', rqf.receipt_count > 0 ? (await page.getByTestId('po-delete').innerText()).includes('recepción(es)') : await page.getByTestId('po-delete').count() === 1);
       await page.getByTestId('po-delete').getByRole('button', { name: 'Cancelar' }).click();
     }
     await rv.getByRole('tab', { name: /Historial/ }).click();
@@ -406,7 +423,8 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await shot(page, 'oc_5_tareas');
 
 
-    check('sin escrituras a la API', writes.length === 0, writes.join(', '));
+    const po1id = head.items.find(x => x.folio === 'OC-QA-0001').id;
+    check('sin escrituras a la API salvo el POST abortado de la solicitud (2 intentos)', writes.length === 2 && writes.every(w => w === `POST /api/v1/purchase-orders/${po1id}/modification-requests`), writes.join(', '));
     check('sin errores JavaScript', jsErrors.length === 0, jsErrors.join(' | '));
   } catch (e) {
     check('flujo sin excepción', false, e.stack || String(e));

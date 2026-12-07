@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, Printer, Eye, X } from 'lucide-react';
-import { listPurchaseOrders, poIssuance, poTasks, poDetail } from './api';
-import { PO_STATES, poState, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, REQUEST_TYPES, URGENCIES, IMPACTS, emptyRequest, approverOptions, approverGap, approverNote, urgencyLabel, validateRequest, requestLockedText, validateEdit, editForm } from './poMatrix.mjs';
+import { listPurchaseOrders, poIssuance, poTasks, poDetail, createModificationRequest, poWriteStatus } from './api';
+import { poWriteNotice, requestPayload, requestSavedText, requestSaveError, PO_BLOCKING_CODES, newKey } from './poWrite.mjs';
+import { PO_STATES, poState, buyerCardList, filterBuyers, buyersBadge, rangeText, buyerCaption, editBlock, requestBlock, modifyBlock, deleteBlock, folioConfirmed, REQUEST_TYPES, URGENCIES, IMPACTS, emptyRequest, approverOptions, approverGap, approverNote, urgencyLabel, validateRequest, validateEdit, editForm } from './poMatrix.mjs';
 import { allUsers, authMe } from '../usersRoles/api.js';
 import { buildPoPdf, pdfName, loadPoLogo } from './poPdf.mjs';
 import { controlAlerts, partialNote, poLine, overdueDays, otherChecks } from './poControl.mjs';
@@ -14,8 +15,10 @@ import { docModel, quoteDocHtml, docFileName } from '../quotes/quoteDocument.mjs
 import { money, opLabel, statusTone, progressOf, revLabel } from './model.mjs';
 import { issuanceOptions, winningSuppliers, supplierTotal, toGenerate, validateIssuance, issuanceLockedText } from './poIssuance.mjs';
 
-// Órdenes de Compra · diseño Grupo Gerez (6 tarjetas) conectado a MariaDB en modo consulta.
-// GET /api/v1/purchase-orders[/issuance|/tasks|/{id}] (Master Admin). Emitir, autorizar, modificar y eliminar OC siguen
+// Órdenes de Compra · diseño Grupo Gerez (6 tarjetas) conectado a MariaDB.
+// GET /api/v1/purchase-orders[/issuance|/tasks|/{id}] (Master Admin). Única escritura habilitada (7 dic 2026, autorizada por el
+// usuario): registrar la «Solicitud de modificación de Orden de Compra» (POST …/{id}/modification-requests, cuenta powrite), que
+// queda pendiente y NO modifica la OC. Emitir, autorizar, aprobar/rechazar solicitudes, MODIFICAR OC, editar y eliminar siguen
 // bloqueados: son escrituras comerciales que requieren validación integral (regla del proyecto).
 const DASH = '—';
 const show = v => (v === null || v === undefined || String(v).trim() === '' ? DASH : String(v));
@@ -25,7 +28,7 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (t, m, k = 'info') => { if (typeof onNotify === 'function') onNotify(t, m, k); };
-  const LOCK = tx('Modo consulta MariaDB: emitir, autorizar, modificar y eliminar órdenes de compra son escrituras comerciales que permanecen bloqueadas hasta su validación integral.', 'MariaDB read mode: issuing, authorizing, amending and deleting purchase orders are commercial writes that remain blocked until fully validated.');
+  const LOCK = tx('Conectado a MariaDB. SOLICITAR MODIFICACIÓN guarda la solicitud pendiente y no cambia la OC. Emitir, autorizar, aprobar o rechazar solicitudes, MODIFICAR OC, editar y eliminar órdenes de compra siguen bloqueados hasta su validación integral.', 'Connected to MariaDB. REQUEST CHANGE saves the pending request and does not change the PO. Issuing, authorizing, approving or rejecting requests, MODIFY PO, editing and deleting purchase orders remain blocked until fully validated.');
   const cards = [
     [1, '🛒', tx('Emisión de orden de compra', 'Purchase Order Issuance'), tx('Adjudicaciones listas para OC y OC ya generadas.', 'Awards ready for PO and POs already generated.')],
     [2, '📋', tx('Matriz de órdenes', 'Orders Matrix'), tx('Consulta, imprime y da seguimiento a las OC.', 'View, print and track POs.')],
@@ -99,15 +102,37 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
     if (!reqDlg || reqDlg.form.approver || !approvers[0]?.current) return;
     setReqDlg(x => (x && !x.form.approver ? { ...x, form: { ...x.form, approver: approvers[0].id } } : x));
   }, [approvers, reqDlg?.po?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const onRequest = po => { const b = requestBlock(po, en); if (b) { setActMsg({ kind: 'info', folio: po.folio, text: b }); return; } setActMsg(null); loadPeople(); setReqDlg({ po, form: emptyRequest(), msg: null, tried: false }); };
-  const setReq = (k, v) => setReqDlg(x => ({ ...x, form: { ...x.form, [k]: v }, msg: null }));
-  const sendRequest = () => setReqDlg(x => {
+  // Estado del guardado (cuenta powrite): aviso dentro del diálogo cuando no está habilitado en este equipo.
+  const [poWst, setPoWst] = useState(null);
+  const onRequest = po => {
+    const b = requestBlock(po, en); if (b) { setActMsg({ kind: 'info', folio: po.folio, text: b }); return; }
+    setActMsg(null); loadPeople(); poWriteStatus().then(setPoWst);
+    setReqDlg({ po, form: emptyRequest(), msg: null, tried: false, key: null, busy: false });
+  };
+  // Cambiar un dato después de un envío sin confirmar inicia un envío nuevo (otra Idempotency-Key): si el anterior sí se guardó,
+  // el servidor responde REQUEST_EXISTS y no se duplica.
+  const setReq = (k, v) => setReqDlg(x => (x.busy ? x : { ...x, form: { ...x.form, [k]: v }, msg: null, key: null }));
+  const sendRequest = async () => {
+    const x = reqDlg; if (!x || x.busy) return;
     const v = validateRequest(x.form, { approvers, me: people.me }, en);
-    if (!v.ok) return { ...x, tried: true, errors: v.errors, msg: { kind: 'error', text: v.first } };
-    const text = requestLockedText(x.po, x.form, approvers.find(a => a.id === x.form.approver), en);
-    notify(tx('Solicitud no registrada', 'Request not recorded'), text, 'warning');
-    return { ...x, tried: true, errors: {}, msg: { kind: 'locked', text } };
-  });
+    if (!v.ok) { setReqDlg({ ...x, tried: true, errors: v.errors, msg: { kind: 'error', text: v.first } }); return; }
+    const key = x.key || newKey(); // misma clave al reintentar sin cambios (red, BUSY, IDEMPOTENCY_PENDING)
+    setReqDlg({ ...x, tried: true, errors: {}, key, busy: true, msg: null });
+    let r;
+    try { r = await createModificationRequest(x.po.id, { data: requestPayload(x.form), key }); } catch { r = { ok: false, status: 0, data: {} }; }
+    if (r.ok) {
+      const text = requestSavedText(r.data, en);
+      setReqDlg(y => (y && y.key === key ? null : y));
+      setActMsg({ kind: 'success', folio: null, text });
+      notify(tx('Solicitud de modificación registrada', 'Change request recorded'), text, 'success');
+      setRevision(n => n + 1); // la matriz, Enmiendas y Revisión muestran la solicitud pendiente
+      return;
+    }
+    const e = requestSaveError(r.status, r.data, en);
+    setReqDlg(y => (y && y.key === key ? { ...y, busy: false, key: e.retry ? key : null, errors: e.field ? { [e.field]: e.text } : {}, msg: { kind: e.kind, text: e.text } } : y));
+    if (e.stale) setRevision(n => n + 1);
+    if (PO_BLOCKING_CODES.includes(e.code)) { setPoWst({ enabled: false, code: e.code, missing_grants: [] }); notify(tx('Solicitud no registrada', 'Request not recorded'), e.text, 'warning'); }
+  };
   const onModify = po => { const b = modifyBlock(po, en); setActMsg({ kind: b ? 'info' : 'locked', folio: po.folio, text: b || tx(`Solicitud ${po.mod_approved} aprobada, pero no se generó la nueva revisión de ${po.folio}: modificar OC es una escritura comercial bloqueada (la Rev. N volvería a revisión/autorización).`, `Request ${po.mod_approved} is approved, but the new revision of ${po.folio} was not generated: modifying POs is a commercial write blocked (Rev. N would go back to review/authorization).`) }); };
   const onDelete = po => { setActMsg(null); setDelDlg({ po, folio: '', reason: '', msg: null, block: deleteBlock(po, en) }); };
   const tryDelete = () => setDelDlg(x => {
@@ -332,9 +357,9 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
         </div>
         <div className="p-3.5 rounded-xl border border-blue-100 bg-blue-50/50 text-[10.5px] text-slate-700 leading-relaxed">
           <strong>{tx('Vista por comprador:', 'Buyer view:')}</strong> <strong>{tx('VER PDF', 'VIEW PDF')}</strong> {tx('genera el formato de la Orden de Compra.', 'generates the Purchase Order format.')} <strong>{tx('EDITAR', 'EDIT')}</strong> {tx('aparece solo en órdenes aún no autorizadas;', 'appears only on orders not yet authorized;')} <strong>{tx('Solo consulta', 'View only')}</strong> {tx('indica que la OC ya está autorizada, cancelada o sustituida (púlsalo para ver el motivo).', 'means the PO is already authorized, cancelled or superseded (click it to see why).')} <strong>{tx('AVANCE', 'PROGRESS')}</strong> {tx('refleja el porcentaje recibido de la OC.', 'reflects the received percentage of the PO.')} <strong>{tx('ELIMINAR OC', 'DELETE PO')}</strong> {tx('pide confirmar el folio y el motivo; hoy no borra nada (escritura bloqueada).', 'asks to confirm the folio and the reason; it deletes nothing today (write blocked).')}<br />
-          <strong>{tx('SOLICITAR MODIFICACIÓN', 'REQUEST CHANGE')}</strong> {tx('requiere aprobación previa. Solo después se habilita', 'requires prior approval. Only then is')} <strong>{tx('MODIFICAR OC', 'MODIFY PO')}</strong>{tx('; la Rev. N vuelve a revisión/autorización.', ' enabled; Rev. N goes back to review/authorization.')}
+          <strong>{tx('SOLICITAR MODIFICACIÓN', 'REQUEST CHANGE')}</strong> {tx('registra en MariaDB una solicitud pendiente para quien autoriza (la OC no cambia) y requiere su aprobación previa. Solo después se habilita', 'records a pending request in MariaDB for the approver (the PO does not change) and requires their prior approval. Only then is')} <strong>{tx('MODIFICAR OC', 'MODIFY PO')}</strong>{tx('; la Rev. N vuelve a revisión/autorización.', ' enabled; Rev. N goes back to review/authorization.')}
         </div>
-        {actMsg && <div data-testid="po-action-msg" role={actMsg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 p-3 rounded-xl border text-xs ${actMsg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : actMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}><span className="flex items-start gap-2">{actMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{actMsg.folio ? <strong>{actMsg.folio}: </strong> : null}{actMsg.text}</span></span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setActMsg(null)} className="p-1 rounded hover:bg-white/60"><X className="w-3.5 h-3.5" /></button></div>}
+        {actMsg && <div data-testid="po-action-msg" role={actMsg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 p-3 rounded-xl border text-xs ${actMsg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : actMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : actMsg.kind === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-blue-50 border-blue-200 text-blue-900'}`}><span className="flex items-start gap-2">{actMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{actMsg.folio ? <strong>{actMsg.folio}: </strong> : null}{actMsg.text}</span></span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setActMsg(null)} className="p-1 rounded hover:bg-white/60"><X className="w-3.5 h-3.5" /></button></div>}
         <div className="overflow-auto max-h-[70vh] rounded-2xl border border-slate-200/80"><table className="w-full text-left border-collapse min-w-[1700px]">
           <thead className="sticky top-0 z-10"><tr className="bg-slate-50 text-[10px] font-extrabold text-slate-600 uppercase tracking-wider border-b border-slate-200">{[tx('OC', 'PO'), tx('Requisición', 'Requisition'), tx('Referencia interna', 'Internal ref.'), tx('Proveedor', 'Vendor'), tx('Comprador', 'Buyer'), tx('Preparó / Revisó', 'Prepared / Reviewed'), tx('Autorizó', 'Authorized'), tx('Partidas', 'Items'), tx('Monto', 'Amount'), tx('Emisión', 'Issued'), tx('Compromiso', 'Commitment'), tx('Estatus', 'Status'), tx('PDF automático', 'Automatic PDF'), tx('Avance', 'Progress')].map(h => <th key={h} className="py-3 px-3 bg-slate-50">{h}</th>)}<th className="py-3 px-3 text-center sticky right-0 bg-slate-50 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)]">{tx('Acciones', 'Actions')}</th></tr></thead>
           <tbody className="divide-y divide-slate-100 text-[11px] text-slate-700">
@@ -380,6 +405,7 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
           <span className="text-xs font-black shrink-0"><button type="button" onClick={() => setReqDlg(null)} className="px-3 py-2 rounded-xl border border-white/40 bg-white/15 hover:bg-white/25 flex items-center gap-1.5"><X className="w-4 h-4" />{tx('Cerrar', 'Close')}</button></span>
         </div>
         <div className="p-4 sm:p-6 space-y-4">
+          {(() => { const n = poWriteNotice(poWst, en); return n && <div role="alert" data-testid="po-write-status" data-code={n.code} className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs flex items-start gap-2.5"><span aria-hidden="true" className="text-base leading-none">⚠️</span><div className="space-y-1"><p className="font-bold">{n.title}</p><p>{n.text}</p>{n.action && <p className="text-amber-800">{n.action}</p>}</div></div>; })()}
           <div data-testid="po-request-context" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">{[
             [reqDlg.po.folio, `${revLabel(reqDlg.po)} · ${poState(reqDlg.po, en).text}`],
             [show(reqDlg.po.requisitions), show(reqDlg.po.clients)],
@@ -400,8 +426,8 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
           {people.status === 'error' && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{tx('No se pudo consultar la lista de autorizadores', 'The approver list could not be loaded')}: {people.error?.message}</p>}
           {(() => { const note = approverNote(approvers.find(a => a.id === reqDlg.form.approver), en); return note && <p data-testid="po-request-approver-note" role="status" className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><span>{note}</span></p>; })()}
           {people.status === 'ready' && !approvers.length && <p data-testid="po-request-noapprover" role="status" className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><span>{approverGap(people.users, people.me, en).text}</span></p>}
-          {reqDlg.msg && <p data-testid="po-request-msg" role={reqDlg.msg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${reqDlg.msg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>{reqDlg.msg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{reqDlg.msg.text}</span></p>}
-          <div className="flex flex-wrap justify-end gap-3 text-sm font-black"><button type="button" onClick={() => setReqDlg(null)} className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl">{tx('Cancelar', 'Cancel')}</button><button type="button" onClick={sendRequest} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md flex items-center gap-2"><span aria-hidden="true">📨</span>{tx('Enviar para aprobación', 'Send for approval')}</button></div>
+          {reqDlg.msg && <p data-testid="po-request-msg" data-kind={reqDlg.msg.kind} role={reqDlg.msg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${reqDlg.msg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-800'}`}><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><span>{reqDlg.msg.text}</span></p>}
+          <div className="flex flex-wrap justify-end gap-3 text-sm font-black"><button type="button" onClick={() => setReqDlg(null)} className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl">{tx('Cancelar', 'Cancel')}</button><button type="button" onClick={sendRequest} disabled={reqDlg.busy} aria-busy={reqDlg.busy ? 'true' : undefined} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white rounded-xl shadow-md flex items-center gap-2">{reqDlg.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span aria-hidden="true">📨</span>}{reqDlg.busy ? tx('Registrando…', 'Recording…') : tx('Enviar para aprobación', 'Send for approval')}</button></div>
         </div>
       </div>
     </div>}
@@ -473,7 +499,7 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
         <div key={key} data-testid={`po-amend-kpi-${key}`} className="relative overflow-hidden bg-white rounded-2xl border border-slate-200/80 px-4 pt-5 pb-3 shadow-2xs"><div className={`absolute top-0 left-0 right-0 h-1.5 ${bar}`} /><div className="text-xl font-black text-slate-900 tabular-nums">{fam.status === 'ready' ? n : '…'}</div><div className="text-[10.5px] font-bold text-slate-600">{l}</div></div>)}</div>; })()}
       <input type="search" aria-label={tx('Buscar familias de OC', 'Search PO families')} value={amendQ} onChange={e => { setAmendQ(e.target.value); setAmendPage(1); }} maxLength={120} placeholder={tx('Buscar OC, proveedor, requisición, CR o estatus...', 'Search PO, supplier, requisition, CR or status...')} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
       <select aria-label={tx('Estado de la familia', 'Family state')} value={amendF} onChange={e => { setAmendF(e.target.value); setAmendPage(1); }} className="w-full px-4 py-3 bg-white border border-blue-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20">{AMEND_FILTERS.map(([v, es, e2]) => <option key={v} value={v}>{en ? e2 : es}</option>)}</select>
-      {actMsg && <div data-testid="po-amend-msg" role={actMsg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 p-3 rounded-xl border text-xs ${actMsg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : actMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}><span className="flex items-start gap-2">{actMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{actMsg.folio ? <strong>{actMsg.folio}: </strong> : null}{actMsg.text}</span></span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setActMsg(null)} className="p-1 rounded hover:bg-white/60"><X className="w-3.5 h-3.5" /></button></div>}
+      {actMsg && <div data-testid="po-amend-msg" role={actMsg.kind === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 p-3 rounded-xl border text-xs ${actMsg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : actMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : actMsg.kind === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-blue-50 border-blue-200 text-blue-900'}`}><span className="flex items-start gap-2">{actMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{actMsg.folio ? <strong>{actMsg.folio}: </strong> : null}{actMsg.text}</span></span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setActMsg(null)} className="p-1 rounded hover:bg-white/60"><X className="w-3.5 h-3.5" /></button></div>}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">{shownFamilies.slice((amendPage - 1) * AMEND_PAGE, amendPage * AMEND_PAGE).map(f => { const on = openFamily === f.id; const h = hist[f.id]; const busy = pdfBusy === `${f.id}:view`;
         return <div key={f.id} data-testid="po-family" data-folio={f.folio} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-col gap-3">
           <div><h4 className="text-[12.5px] font-black text-slate-900 uppercase leading-snug">{f.folio} · {f.supplier}</h4><p className="text-[10.5px] text-slate-500 mt-1.5">{f.reference} · {f.cr}</p></div>

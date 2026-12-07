@@ -48,6 +48,7 @@ Continuar el desarrollo real de SupplyFlow (módulo de Compras de Grupo Gerez), 
 - R3B debe conservar independencia entre solicitante y revisor. R3C3 distingue solicitante, registrante de evidencia y revisor; para el flujo completo pueden necesitarse tres identidades autorizadas. No crear autoaprobación.
 - R3C2/R3C3: las consultas GET del expediente pasaron en INT02; **escrituras comerciales aún no validadas de extremo a extremo**. Mantener bloqueadas operaciones de emisión, autorización o enmienda real de RFQ, cotizaciones y OC. No presentar evidencia verificada como confirmación externa.
 - **Excepción autorizada (Cotizaciones Fase 1, 3 dic 2026):** el usuario autorizó y quedaron validadas de extremo a extremo (datos sintéticos) la emisión del PDF oficial (tarjeta 7), el registro del envío y la decisión del cliente (tarjeta 9), **solo** para cotizaciones creadas en SupplyFlow (`calculation_version='sf-cq-v1'`, sin `imported_at`/`legacy_id`) y su revisión vigente; las importadas siguen de consulta. Requiere la cuenta `quotewrite` con **125** permisos (40 tabla + 85 columna; guía `docs/cotizaciones/ENTREGA_CLIENTE.md`). SupplyFlow no envía correos: solo registra el envío. **Siguen bloqueadas:** selección preliminar (tarjeta 5, Fase 3 con migración C2 autorizada una sola vez), adjudicación definitiva (tarjeta 10, Fase 2, condicionada a la aprobación del cliente), OC y enmiendas reales de RFQ/cotizaciones/OC.
+- **Excepción autorizada (Órdenes de Compra, 7 dic 2026):** el usuario autorizó «Habilita el guardado de la solicitud de modificación en la BD». **Solo** el registro de la solicitud de modificación de OC (pendiente, folio MOD-AAAA-NNNN; tarjetas 2 y 4), con la cuenta `powrite` de **14** permisos, sin INSERT ni UPDATE en `purchase_orders` (guía `docs/ordenes-compra/SOLICITUD_MODIFICACION.md`). La OC no cambia. **Siguen bloqueados:** aprobar o rechazar solicitudes, MODIFICAR OC (Rev. N), editar, eliminar, emitir y autorizar OC.
 - Conservar formato/flujo del Google Apps Script como referencia; si sus fuentes originales no están presentes, pedir el material necesario para validar reglas complejas, no inventarlas.
 - Si el nuevo equipo usa una DB restaurada, contrastar integridad, permisos, versión, usuarios y documentos antes de activar escrituras.
 
@@ -119,6 +120,10 @@ if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets
 # Servicios Operativos (cuenta servicewrite: requisición maestra de servicio y expediente en service_orders): igual, solo si existe su secreto.
 if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets\servicewrite-db-password.txt') -PathType Leaf) {
   $files += 'compose.supply-servicewrite.yml'
+}
+# Órdenes de Compra (cuenta powrite: solo registrar la solicitud de modificación de OC, pendiente; no modifica la OC — 14 permisos): igual, solo si existe su secreto.
+if (Test-Path -LiteralPath (Join-Path $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR 'secrets\powrite-db-password.txt') -PathType Leaf) {
+  $files += 'compose.supply-powrite.yml'
 }
 $compose = @('compose','-p','supply','--project-directory',$root)
 foreach ($file in $files) {
