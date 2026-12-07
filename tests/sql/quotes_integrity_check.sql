@@ -97,11 +97,14 @@ UNION ALL SELECT '36 · Control interno: autorizada sin firma de quien autorizó
 UNION ALL SELECT '37 · Control interno: firmas internas sin sesión, sin huella o sin verificar', (SELECT COUNT(*) FROM signature_evidence g WHERE g.signature_role IN ('cq_buyer', 'cq_reviewer', 'cq_approver')
           AND (g.signer_auth_session_id IS NULL OR g.document_sha256 IS NULL OR g.integrity_verification_status <> 'verified' OR g.signer_user_id IS NULL))
 -- Nuevas revisiones (Rev. N+1) creadas desde EDITAR sobre una cotización importada o autorizada (30 nov 2026)
-UNION ALL SELECT '33 · Revisión: no está en la misma familia ni en la misma requisición que su base', (SELECT COUNT(*) FROM sf_rev r JOIN customer_quote_versions b ON b.id = r.supersedes_version_id AND b.organization_id = r.organization_id
+UNION ALL SELECT '60 · Revisión: no está en la misma familia ni en la misma requisición que su base', (SELECT COUNT(*) FROM sf_rev r JOIN customer_quote_versions b ON b.id = r.supersedes_version_id AND b.organization_id = r.organization_id
           WHERE b.customer_quote_id <> r.customer_quote_id OR b.requisition_id <> r.requisition_id)
-UNION ALL SELECT '34 · Revisión: su número no es mayor que el de su base', (SELECT COUNT(*) FROM sf_rev r JOIN customer_quote_versions b ON b.id = r.supersedes_version_id AND b.organization_id = r.organization_id
+UNION ALL SELECT '61 · Revisión: su número no es mayor que el de su base', (SELECT COUNT(*) FROM sf_rev r JOIN customer_quote_versions b ON b.id = r.supersedes_version_id AND b.organization_id = r.organization_id
           WHERE COALESCE(r.legacy_revision_number, r.version_number - 1) <= COALESCE(b.legacy_revision_number, b.version_number - 1) OR r.version_number <= b.version_number)
-UNION ALL SELECT '35 · Revisión: folio repetido en la organización', (SELECT COUNT(*) FROM sf_rev r WHERE EXISTS (SELECT 1 FROM customer_quote_versions o WHERE o.organization_id = r.organization_id AND o.folio = r.folio AND o.id <> r.id))
+UNION ALL SELECT '62 · Revisión: folio repetido en la organización', (SELECT COUNT(*) FROM sf_rev r WHERE EXISTS (SELECT 1 FROM customer_quote_versions o WHERE o.organization_id = r.organization_id AND o.folio = r.folio AND o.id <> r.id))
+-- Un solo borrador editable de SupplyFlow por requisición (misma regla del servidor, DRAFT_EXISTS; 7 dic 2026)
+UNION ALL SELECT '63 · Cot. cliente: más de un borrador editable de SupplyFlow en la misma requisición', (SELECT COUNT(*) FROM (SELECT 1 FROM sf_cq WHERE document_status = 'draft'
+          AND internal_approval_status = 'not_requested' AND client_decision_status = 'not_recorded' GROUP BY organization_id, requisition_id HAVING COUNT(*) > 1) d)
 
 -- Idempotencia y control de versión
 UNION ALL SELECT '40 · Claves de idempotencia de Cotizaciones sin completar (> 1 h)', (SELECT COUNT(*) FROM idempotency_keys k WHERE k.endpoint_code LIKE '%quote%'
