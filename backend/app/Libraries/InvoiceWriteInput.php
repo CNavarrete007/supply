@@ -35,6 +35,35 @@ final class InvoiceWriteInput
         throw new InvoiceInputError($field, $message);
     }
 
+    /**
+     * UUID / Folio fiscal del CFDI, con el mismo criterio que la pantalla (invoiceForm.mjs normalizeUuid): sin espacios, saltos de
+     * línea ni invisibles (lo que agrega copiar del PDF), guiones tipográficos como «-», 32 dígitos hexadecimales con formato
+     * 8-4-4-4-12 y en MAYÚSCULAS. Vacío → null. El mensaje dice qué falta o qué carácter sobra.
+     */
+    public static function uuid(mixed $v): ?string
+    {
+        if ($v === null || $v === '') {
+            return null;
+        }
+        if (! is_string($v) || preg_match('//u', $v) !== 1 || strlen($v) > 200) {
+            self::bad('uuid', 'UUID inválido (formato 8-4-4-4-12 del CFDI).');
+        }
+        $s = preg_replace(['/[\s\x{00A0}\x{180E}\x{200B}-\x{200D}\x{2060}\x{FEFF}]+/u', '/[\x{2010}-\x{2015}\x{2212}\x{2E3A}\x{2E3B}\x{FE58}\x{FE63}\x{FF0D}]/u'], ['', '-'], $v);
+        if ($s === '' || $s === null) {
+            return null;
+        }
+        $hex = str_replace('-', '', $s);
+        if (preg_match('/^[0-9A-Fa-f]{32}$/D', $hex) === 1) {
+            return strtoupper(substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20));
+        }
+        if (preg_match_all('/[^0-9A-Fa-f-]/u', $s, $m) > 0) {
+            $bad = array_slice(array_values(array_unique($m[0])), 0, 6);
+            $hint = array_intersect($bad, ['O', 'o']) ? ' ¿Se escribió la letra O en lugar del número 0?' : (array_intersect($bad, ['I', 'i', 'L', 'l']) ? ' ¿Se escribió la letra I o L en lugar del número 1?' : '');
+            self::bad('uuid', 'El UUID solo admite números 0-9, letras A-F y guiones; revisa: «' . implode('», «', $bad) . '».' . $hint);
+        }
+        self::bad('uuid', 'El UUID tiene ' . strlen($hex) . ' de 32 dígitos: debe quedar como 8-4-4-4-12 (36 caracteres con guiones).');
+    }
+
     private static function object(mixed $j, array $keys): array
     {
         if (! is_array($j) || ($j !== [] && array_is_list($j))) {
@@ -127,10 +156,7 @@ final class InvoiceWriteInput
         if (preg_match(self::NUMBER, $number) !== 1) {
             self::bad('number', 'Número inválido (letras, números, espacio, punto, guion o diagonal; máximo 40).');
         }
-        $uuid = self::text($j['fiscal_uuid'] ?? null, 'uuid', 36);
-        if ($uuid !== null && preg_match(self::UUID, $uuid) !== 1) {
-            self::bad('uuid', 'UUID inválido (formato 8-4-4-4-12 del CFDI).');
-        }
+        $uuid = self::uuid($j['fiscal_uuid'] ?? null);
         $issue = self::date($j['issue_date'] ?? null, 'issue', true);
         $due = self::date($j['due_date'] ?? null, 'due', false);
         if ($due !== null && $due < $issue) {

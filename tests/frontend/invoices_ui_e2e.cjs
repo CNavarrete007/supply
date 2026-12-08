@@ -18,6 +18,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: UI });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
   const writes = []; let postTried = false;
@@ -159,8 +160,24 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const iv = l => form.getByLabel(l, { exact: true }).inputValue();
     const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
     check('valores iniciales: emisión hoy, MXN, Registrada', await iv('Fecha de emisión') === today && await iv('Moneda') === 'MXN' && await iv('Estatus') === 'registered');
-    for (const [l, ph] of [['Número de factura', 'Ej. A-1058'], ['UUID / Folio fiscal', 'UUID del CFDI'], ['Condiciones / método de pago', 'Ej. Transferencia · Crédito 30 días']]) check(`placeholder "${ph}"`, await form.getByLabel(l, { exact: true }).getAttribute('placeholder') === ph);
+    for (const [l, ph] of [['Número de factura', 'Ej. A-1058'], ['UUID / Folio fiscal', 'Ej. 6F9619FF-8B86-D011-B42D-00C04FC964FF'], ['Condiciones / método de pago', 'Ej. Transferencia · Crédito 30 días']]) check(`placeholder "${ph}"`, await form.getByLabel(l, { exact: true }).getAttribute('placeholder') === ph);
     check('sin archivo cargado', (await page.getByTestId('invoice-file').innerText()).includes('No se ha cargado ningún archivo de factura.'));
+    // UUID / Folio fiscal: pegarlo del PDF (espacio inicial, salto de línea, guion tipográfico) ya no lo recorta a 36 caracteres.
+    const uuidIn = form.getByLabel('UUID / Folio fiscal', { exact: true }); const uuidHint = form.getByTestId('invoice-uuid-hint');
+    const EX = '6F9619FF-8B86-D011-B42D-00C04FC964FF';
+    check('UUID: ayuda del formato con el campo vacío', (await uuidHint.innerText()).includes('36 caracteres (8-4-4-4-12)'));
+    const paste = async t => { await uuidIn.fill(''); await page.evaluate(x => navigator.clipboard.writeText(x), t); await uuidIn.focus(); await page.keyboard.press('Control+V'); return uuidIn.inputValue(); };
+    const pasted = [];
+    for (const t of [' 6F9619FF-8B86-D011-B42D-00C04FC964FF', '6f9619ff-8b86-d011-\nb42d-00c04fc964ff ', '6F9619FF–8B86–D011–B42D–00C04FC964FF', 'UUID: 6F9619FF-8B86-D011-B42D-00C04FC964FF', '6F9619FF8B86D011B42D00C04FC964FF']) pasted.push(await paste(t));
+    check('UUID pegado del PDF (espacios, salto de línea, guion –, prefijo «UUID:», sin guiones) → 36 caracteres en mayúsculas', pasted.every(v => v === EX), pasted.join(' | '));
+    check('UUID completo: «✓ UUID válido» con los 36 caracteres visibles bajo el campo', await uuidHint.getAttribute('data-ok') === '1' && (await uuidHint.innerText()).includes(`UUID válido: ${EX}`) && await uuidIn.getAttribute('title') === EX);
+    await page.keyboard.type('7'); check('UUID: un dígito de más no se descarta en silencio (33 de 32)', await uuidIn.inputValue() === `${EX}7` && (await uuidHint.innerText()).includes('33 de 32 dígitos'));
+    await uuidIn.fill('6F9619FF-8B86-DO11-B42D-00C04FC964FF'); await form.getByLabel('Número de factura', { exact: true }).focus();
+    check('UUID con la letra O: al salir del campo se explica el carácter (sin pulsar Guardar)', await form.getByRole('alert').filter({ hasText: /revisa: «O».*letra O en lugar del número 0/ }).count() === 1);
+    await uuidIn.fill('6f9619ff-8b86-d011-b42d-00c04fc964'); await form.getByLabel('Número de factura', { exact: true }).focus();
+    check('UUID incompleto: dice cuántos dígitos tiene', await form.getByRole('alert').filter({ hasText: '30 de 32 dígitos' }).count() === 1);
+    await uuidIn.fill(''); await form.getByLabel('Número de factura', { exact: true }).focus();
+    check('UUID vacío: sin error (es opcional) y vuelve la ayuda', await form.getByRole('alert').count() === 0 && (await uuidHint.innerText()).includes('36 caracteres'));
     check('"Ver archivo" y "Quitar archivo" deshabilitados sin archivo', await form.getByRole('button', { name: /Ver archivo/ }).isDisabled() && await form.getByRole('button', { name: /Quitar archivo/ }).isDisabled());
     for (const t of ['Guardar factura', 'Limpiar', 'Calcular total', 'Ver matriz']) check(`botón "${t}" habilitado`, await form.getByRole('button', { name: new RegExp(t) }).isEnabled());
     await form.getByRole('button', { name: /Guardar factura/ }).click();

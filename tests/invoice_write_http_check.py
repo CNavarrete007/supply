@@ -188,6 +188,10 @@ bad = [
 for name, p, f, field in bad:
     s, o = adm.create(p, f)
     check(f'422 {name} (campo {field})', s == 422 and fld(o) == field, (s, o))
+s, o = adm.create(payload(fiscal_uuid='6F9619FF-8B86-DO11-B42D-00C04FC964FF'), ('f.pdf', 'application/pdf', pdf()))
+check('422 UUID con la letra O: el mensaje señala «O» y sugiere el número 0', s == 422 and fld(o) == 'uuid' and '«O»' in o['error']['message'] and 'número 0' in o['error']['message'], (s, o))
+s, o = adm.create(payload(fiscal_uuid='6F9619FF-8B86-D011-B42D-00C04FC964F'), ('f.pdf', 'application/pdf', pdf()))
+check('422 UUID incompleto: el mensaje dice cuántos dígitos tiene (31 de 32)', s == 422 and fld(o) == 'uuid' and '31 de 32' in o['error']['message'], (s, o))
 s, o = adm.create(payload(), ('f.pdf', 'application/pdf', pdf()), extra={'requisition_id': req['id']})
 check('422 campo de formulario extra (solo payload y file)', s == 422 and fld(o) == 'payload', (s, o))
 s, o = adm.create(payload(requisition_id=str(uuid.uuid4())), ('f.pdf', 'application/pdf', pdf()))
@@ -196,14 +200,16 @@ check('ningún intento inválido guardó facturas', adm.get('/api/v1/invoices?pa
 
 # ---------- Registro (una transacción: invoices + invoice_purchase_orders + files + entity_files + historial + bitácora) ----------
 U1 = U(); X1 = cfdi(U1); k1 = str(uuid.uuid4())
-s, a = adm.create(payload(fiscal_uuid=U1.lower()), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
+# Como se copia del PDF del CFDI: espacio inicial, guion tipográfico, salto de línea, minúsculas y espacio duro final → se guarda U1.
+M1 = ' ' + U1.lower()[:8] + '\u2013' + U1.lower()[9:19] + '\r\n' + U1.lower()[19:] + '\u00a0'
+s, a = adm.create(payload(fiscal_uuid=M1), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
 year = date.today().year
 check('201 factura registrada con su XML del CFDI', s == 201 and re.fullmatch(rf'FAC-{year}-\d{{4}}', a.get('folio', '')) and a.get('version') == 1 and a.get('document_revision_number') == 1, (s, a))
 check('ligada a las dos OC vigentes de la requisición (la primera es la principal)', a.get('purchase_orders') == sorted([pa['folio'], pb['folio']]), a.get('purchase_orders'))
 check('archivo privado con huella SHA-256 y tipo detectado por contenido', (a.get('file') or {}).get('sha256') == sha(X1) and a['file'].get('mime') == 'application/xml' and a['file'].get('size_bytes') == len(X1), a.get('file'))
-s2, a2 = adm.create(payload(fiscal_uuid=U1.lower()), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
+s2, a2 = adm.create(payload(fiscal_uuid=M1), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
 check('reintento con la misma clave → 200 replayed, sin duplicar', s2 == 200 and a2.get('replayed') is True and a2.get('id') == a.get('id'), (s2, a2))
-s, o = adm.create(payload(fiscal_uuid=U1.lower(), notes='otro contenido'), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
+s, o = adm.create(payload(fiscal_uuid=M1, notes='otro contenido'), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
 check('misma clave con otro contenido → 409 IDEMPOTENCY_CONFLICT', s == 409 and err(o) == 'IDEMPOTENCY_CONFLICT', (s, o))
 check('una sola factura nueva en la matriz', adm.get('/api/v1/invoices?page=1&page_size=1')['total'] == before_total + 1)
 d = adm.get(f"/api/v1/invoices/{a['id']}")
@@ -220,8 +226,8 @@ check('la requisición ahora aparece como facturada', any(r['id'] == req['id'] a
 P2 = pdf()
 s, o = adm.create(payload(invoice_number=(NUM + '-1').lower().replace('-', ' ')), ('f2.pdf', 'application/pdf', P2))
 check('409 número repetido aunque cambie mayúsculas/separadores (DUPLICATE_NUMBER)', s == 409 and err(o) == 'DUPLICATE_NUMBER' and fld(o) == 'number' and a['folio'] in o['error']['message'], (s, o))
-s, o = adm.create(payload(invoice_number=NUM + '-2', fiscal_uuid=U1), ('f2.pdf', 'application/pdf', P2))
-check('409 UUID ya registrado en otra factura (DUPLICATE_UUID)', s == 409 and err(o) == 'DUPLICATE_UUID' and fld(o) == 'uuid', (s, o))
+s, o = adm.create(payload(invoice_number=NUM + '-2', fiscal_uuid=U1.replace('-', '').lower()), ('f2.pdf', 'application/pdf', P2))
+check('409 UUID ya registrado en otra factura, aunque se capture sin guiones y en minúsculas (DUPLICATE_UUID)', s == 409 and err(o) == 'DUPLICATE_UUID' and fld(o) == 'uuid', (s, o))
 s, o = adm.create(payload(invoice_number=NUM + '-2', fiscal_uuid=U1), ('mismo.xml', 'application/xml', X1))
 check('409 el mismo XML ya está en otra factura (FILE_ALREADY_USED o DUPLICATE_UUID)', s == 409 and err(o) in ('FILE_ALREADY_USED', 'DUPLICATE_UUID'), (s, o))
 s, b = adm.create(payload(invoice_number=NUM + '-2', subtotal='', taxes='80.00', total='580.00', status='pending_payment', due_date=''), ('Factura QA 2.pdf', 'application/pdf', P2))

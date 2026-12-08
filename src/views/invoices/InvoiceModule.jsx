@@ -3,7 +3,7 @@ import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRigh
 import { listInvoices, invoiceDetail, invoiceRequisitions, invoiceContext, invoiceControl, createInvoice, updateInvoice, cancelInvoice, deleteInvoice, fileToBase64, invoiceFile, invoiceWriteStatus, resetInvoiceWriteStatus } from './api';
 import { money, stateLabel, stateTone, statusText, daysOverdue, moneyList, controlCards, acceptLabel, poList, acceptedText, historyLabel } from './model.mjs';
 import { clientCards, clientBadge, cardMoney, cardsEmpty, clientCaption, invoiceDeleteBlock, invoiceCancelBlock, invoiceNumberConfirmed, deleteReasonError } from './invoiceMatrix.mjs';
-import { CURRENCIES, FORM_STATUSES, STATUSES, FILE_TYPES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, invoiceEditState, operationPrint } from './invoiceForm.mjs';
+import { CURRENCIES, FORM_STATUSES, STATUSES, FILE_TYPES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, invoiceEditState, operationPrint, normalizeUuid, uuidProblem, UUID_EXAMPLE, UUID_INPUT_MAX } from './invoiceForm.mjs';
 import { invoiceNotice, invoiceSaveError, keyKeeper } from './writeStatus.mjs';
 
 // Factura · diseño Grupo Gerez (3 tarjetas) conectado a MariaDB. Consultas: GET /api/v1/invoices* (Master Admin).
@@ -103,7 +103,7 @@ export function InvoiceModule({ lang = 'es', language, isEnglish, onNotify }) {
   const cur = cd?.invoices?.find(v => v.id === invSel) || null;
   const [form, setForm] = useState(() => emptyInvoice(day));
   const [original, setOriginal] = useState(null);
-  const [tried, setTried] = useState(false); const [saveMsg, setSaveMsg] = useState(null);
+  const [tried, setTried] = useState(false); const [uuidBlur, setUuidBlur] = useState(false); const [saveMsg, setSaveMsg] = useState(null);
   const [busy, setBusy] = useState(false); const [saved, setSaved] = useState(null); // saved = registro recién guardado (formulario limpio y bloqueado)
   const fileRef = useRef(null);
   useEffect(() => { // new capture for the selected requisition, or update mode for the chosen invoice
@@ -111,7 +111,7 @@ export function InvoiceModule({ lang = 'es', language, isEnglish, onNotify }) {
     else if (!saved) { // from update mode start clean; within a new capture keep what was typed, but context fields come from the new requisition
       setForm(x => (original ? { ...emptyInvoice(day), requisition: reqId } : { ...x, requisition: reqId, issuer: '', receiver: '', currency: 'MXN' })); setOriginal(null);
     }
-    if (cur || !saved) { setTried(false); setSaveMsg(null); }
+    if (cur || !saved) { setTried(false); setUuidBlur(false); setSaveMsg(null); }
     if (fileRef.current) fileRef.current.value = '';
   }, [reqId, cur?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // the open invoice changed in MariaDB (own save, cancellation or another session): show its current data
@@ -185,7 +185,7 @@ export function InvoiceModule({ lang = 'es', language, isEnglish, onNotify }) {
     } catch (e) { if (tok === fileTok.current) setFileView({ folio: v.folio, status: 'error', error: e.message }); }
   };
   const closeFile = () => { fileTok.current += 1; if (fileUrl.current) { URL.revokeObjectURL(fileUrl.current); fileUrl.current = ''; } setFileView(null); };
-  const clearForm = () => { setReqLabel(''); setReqId(''); setInvSel(''); setForm(emptyInvoice(day)); setOriginal(null); setTried(false); setSaveMsg(null); setSaved(null); keys.save.done(); if (fileRef.current) fileRef.current.value = ''; };
+  const clearForm = () => { setReqLabel(''); setReqId(''); setInvSel(''); setForm(emptyInvoice(day)); setOriginal(null); setTried(false); setUuidBlur(false); setSaveMsg(null); setSaved(null); keys.save.done(); if (fileRef.current) fileRef.current.value = ''; };
   const calcTotal = () => { const t = computeTotal(form); if (t === null) { notify(tx('Calcular total', 'Calculate total'), tx('Captura un subtotal válido (y los impuestos, si aplican).', 'Enter a valid subtotal (and taxes, if any).'), 'warning'); setTried(true); return; } setF('total', t); };
   const viewFile = () => { // local preview only, with a forced safe type (never HTML/SVG in the app origin)
     const type = previewType(form.file); if (!type) { setTried(true); return; }
@@ -202,7 +202,7 @@ export function InvoiceModule({ lang = 'es', language, isEnglish, onNotify }) {
     if (busy || saved) return;
     if (cur && edit.readOnly) { setSaveMsg({ kind: 'warn', text: edit.reason }); return; }
     const changed = cur ? changedInvoiceFields(form, original, en) : [];
-    if (cur && !changed.length) { setTried(false); setSaveMsg({ kind: 'note', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
+    if (cur && !changed.length) { setTried(false); setUuidBlur(false); setSaveMsg({ kind: 'note', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
     setTried(true);
     if (!fv.ok) { setSaveMsg({ kind: 'error', text: fv.first }); notify(tx('Factura incompleta', 'Incomplete invoice'), fv.first, 'warning'); return; }
     setBusy(true); setSaveMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving to MariaDB…') });
@@ -222,11 +222,11 @@ export function InvoiceModule({ lang = 'es', language, isEnglish, onNotify }) {
         if (cur) {
           const text = tx(`Factura ${d.folio} actualizada en MariaDB (versión ${d.version}): ${changed.join(', ')}.${d.file ? ` Archivo reemplazado: revisión ${d.document_revision_number} (SHA-256 ${String(d.file.sha256).slice(0, 12)}…).` : ''}${again}`,
             `Invoice ${d.folio} updated in MariaDB (version ${d.version}): ${changed.join(', ')}.${d.file ? ` File replaced: revision ${d.document_revision_number}.` : ''}${again}`);
-          setTried(false); setSaveMsg({ kind: 'success', text }); notify(tx('Factura actualizada', 'Invoice updated'), text, 'success');
+          setTried(false); setUuidBlur(false); setSaveMsg({ kind: 'success', text }); notify(tx('Factura actualizada', 'Invoice updated'), text, 'success');
         } else {
           const text = tx(`Factura ${d.folio} registrada en MariaDB: ${d.invoice_number} · ${money(d.total, d.currency, en)} · OC ${(d.purchase_orders || []).join(', ')}. Archivo privado guardado (${d.file?.name}, SHA-256 ${String(d.file?.sha256 || '').slice(0, 12)}…).${d.subtotal_derived ? ' Subtotal registrado como total − impuestos.' : ''}${again}`,
             `Invoice ${d.folio} recorded in MariaDB: ${d.invoice_number} · ${money(d.total, d.currency, en)} · PO ${(d.purchase_orders || []).join(', ')}. Private file stored (${d.file?.name}).${d.subtotal_derived ? ' Subtotal recorded as total − taxes.' : ''}${again}`);
-          setForm({ ...emptyInvoice(day), requisition: reqId }); setOriginal(null); setTried(false); setSaved(d); if (fileRef.current) fileRef.current.value = '';
+          setForm({ ...emptyInvoice(day), requisition: reqId }); setOriginal(null); setTried(false); setUuidBlur(false); setSaved(d); if (fileRef.current) fileRef.current.value = '';
           setSaveMsg({ kind: 'success', text }); notify(tx('Factura registrada', 'Invoice recorded'), text, 'success');
         }
         setRev(n => n + 1);
@@ -256,12 +256,14 @@ export function InvoiceModule({ lang = 'es', language, isEnglish, onNotify }) {
         : saved ? <div data-testid="invoice-mode" data-mode="saved" className="flex items-center gap-3 p-4 rounded-2xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-900"><CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />{tx(`Factura ${saved.folio} guardada. El formulario quedó limpio y bloqueado: presiona Limpiar para registrar otra factura.`, `Invoice ${saved.folio} saved. The form was cleared and locked: press Clear to record another invoice.`)}</div>
         : <div data-testid="invoice-mode" className="flex items-center gap-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-xs font-black text-emerald-900"><span className="w-5 h-5 rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 shadow-inner shrink-0" />{tx('Modo nueva captura activo. Completa la información y presiona Guardar. Al terminar, el formulario se limpiará y bloqueará.', 'New capture mode active. Fill in the information and press Save. When finished, the form will be cleared and locked.')}</div>}
       <Wait s={reqs} /><Err s={reqs} />
-      {(() => { const lbl = (t, req, k, child, cls = '') => <label className={`block ${cls}`}><span className="block text-[11px] font-black text-slate-900 mb-1.5">{t}{req ? ' *' : ''}</span>{child}{tried && fv.errors[k] && <span role="alert" className="block text-[10.5px] text-rose-600 font-semibold mt-1">{fv.errors[k]}</span>}</label>;
-        const ctl = k => `w-full px-3.5 py-3 bg-white border rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed ${(tried && fv.errors[k]) || saveMsg?.field === k ? 'border-rose-400' : 'border-slate-300'}`;
+      {(() => { const shown = k => !!fv.errors[k] && (tried || (k === 'uuid' && uuidBlur));
+        const lbl = (t, req, k, child, cls = '') => <label className={`block ${cls}`}><span className="block text-[11px] font-black text-slate-900 mb-1.5">{t}{req ? ' *' : ''}</span>{child}{shown(k) && <span role="alert" className="block text-[10.5px] text-rose-600 font-semibold mt-1">{fv.errors[k]}</span>}</label>;
+        const ctl = k => `w-full px-3.5 py-3 bg-white border rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed ${shown(k) || saveMsg?.field === k ? 'border-rose-400' : 'border-slate-300'}`;
         return <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           {lbl(tx('Requisición entregada y aceptada', 'Delivered and accepted requisition'), true, 'requisition', <select id="inv-req" aria-label={tx('Requisición entregada y aceptada', 'Delivered and accepted requisition')} value={reqId} disabled={!!saved || busy} onChange={e => { setReqId(e.target.value); setInvSel(''); setReqLabel(''); }} className={ctl('requisition')}><option value="">{tx('Seleccionar requisición...', 'Select requisition...')}</option>{reqId && reqs.data && !reqs.data.items.some(r => r.id === reqId) && <option value={reqId}>{cd?.requisition?.folio || reqLabel || reqId}</option>}{(reqs.data?.items || []).map(r => <option key={r.id} value={r.id}>{r.folio} · {r.client_name} · {r.invoiced ? tx('facturada', 'invoiced') : r.ready ? tx('lista para facturar', 'ready to invoice') : tx('entrega/aceptación pendiente', 'delivery/acceptance pending')}</option>)}</select>, 'md:col-span-2')}
           {lbl(tx('Número de factura', 'Invoice number'), true, 'number', <input type="text" aria-label={tx('Número de factura', 'Invoice number')} disabled={lockedField('number')} value={form.number} maxLength={40} placeholder={tx('Ej. A-1058', 'E.g. A-1058')} onChange={e => setF('number', e.target.value)} className={ctl('number')} />)}
-          {lbl(tx('UUID / Folio fiscal', 'UUID / Tax folio'), false, 'uuid', <input type="text" aria-label={tx('UUID / Folio fiscal', 'UUID / Tax folio')} disabled={lockedField('uuid')} value={form.uuid} maxLength={36} placeholder={tx('UUID del CFDI', 'CFDI UUID')} onChange={e => setF('uuid', e.target.value)} className={`${ctl('uuid')} font-mono`} />)}
+          {lbl(tx('UUID / Folio fiscal', 'UUID / Tax folio'), false, 'uuid', <><input type="text" aria-label={tx('UUID / Folio fiscal', 'UUID / Tax folio')} disabled={lockedField('uuid')} value={form.uuid} title={form.uuid || undefined} maxLength={UUID_INPUT_MAX} autoComplete="off" spellCheck={false} placeholder={`${tx('Ej.', 'E.g.')} ${UUID_EXAMPLE}`} onChange={e => setF('uuid', normalizeUuid(e.target.value))} onBlur={() => { setUuidBlur(true); const u = normalizeUuid(form.uuid).toUpperCase(); if (u !== form.uuid) setF('uuid', u); }} className={`${ctl('uuid')} font-mono`} />
+            {!shown('uuid') && !lockedField('uuid') && (() => { const u = normalizeUuid(form.uuid); const ok = !!u && !uuidProblem(u); return <span data-testid="invoice-uuid-hint" data-ok={ok ? '1' : '0'} className={`block text-[10.5px] mt-1 ${ok ? 'text-emerald-700 font-semibold' : 'text-slate-500'}`}>{!u ? tx('36 caracteres (8-4-4-4-12): números 0-9 y letras A-F. Puedes pegarlo del PDF; se llena solo al elegir el XML.', '36 characters (8-4-4-4-12): digits 0-9 and letters A-F. You can paste it from the PDF; it fills in when you choose the XML.') : ok ? <>{tx('✓ UUID válido:', '✓ Valid UUID:')} <span className="font-mono">{u.toUpperCase().split('-').map((g, i, all) => <span key={i} className="whitespace-nowrap">{g}{i < all.length - 1 ? '-' : ''}{i < all.length - 1 && <wbr />}</span>)}</span></> : tx(`${u.replace(/-/g, '').length} de 32 dígitos · formato 8-4-4-4-12`, `${u.replace(/-/g, '').length} of 32 digits · 8-4-4-4-12 format`)}</span>; })()}</>)}
           {lbl(tx('Fecha de emisión', 'Issue date'), true, 'issue', <input type="date" aria-label={tx('Fecha de emisión', 'Issue date')} disabled={lockedField('issue')} value={form.issue} max={day} onChange={e => setF('issue', e.target.value)} className={ctl('issue')} />)}
           {lbl(tx('Fecha de vencimiento', 'Due date'), false, 'due', <input type="date" aria-label={tx('Fecha de vencimiento', 'Due date')} disabled={lockedField('due')} value={form.due} min={form.issue || undefined} onChange={e => setF('due', e.target.value)} className={ctl('due')} />)}
           {lbl(tx('Moneda', 'Currency'), false, 'currency', <select aria-label={tx('Moneda', 'Currency')} disabled={lockedField('currency')} value={form.currency} onChange={e => setF('currency', e.target.value)} className={ctl('currency')}>{CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select>)}

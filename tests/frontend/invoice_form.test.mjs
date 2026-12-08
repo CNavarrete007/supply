@@ -1,7 +1,7 @@
 // Factura · tarjeta 1 "Registro de factura": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, invoiceEditState, operationPrint } from '../../src/views/invoices/invoiceForm.mjs';
+import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, UUID_EXAMPLE, UUID_INPUT_MAX, invoiceEditState, operationPrint } from '../../src/views/invoices/invoiceForm.mjs';
 
 const TODAY = '2026-11-18';
 const READY = { ready: true, received: true, accepted: true };
@@ -142,7 +142,7 @@ test('estatus: «Cancelada» solo con la acción Cancelar factura (motivo); el e
 test('cuerpo de la petición: POST con requisition_id, PUT sin él; importes sin separador de miles', () => {
   const f = good({ number: '  A-1058 ', subtotal: '1,000.50', taxes: '160.08', total: '1,160.58', terms: ' Transferencia ', notes: ' nota ', due: '' });
   const post = invoicePayload(f, true);
-  assert.deepEqual(post, { requisition_id: 'r1', invoice_number: 'A-1058', fiscal_uuid: 'abcdef01-2345-4678-9abc-def012345678', issue_date: TODAY, due_date: '', currency: 'MXN', status: 'registered',
+  assert.deepEqual(post, { requisition_id: 'r1', invoice_number: 'A-1058', fiscal_uuid: 'ABCDEF01-2345-4678-9ABC-DEF012345678', issue_date: TODAY, due_date: '', currency: 'MXN', status: 'registered',
     issuer: '', receiver: '', subtotal: '1000.50', taxes: '160.08', total: '1160.58', payment_terms: 'Transferencia', notes: 'nota' });
   const put = invoicePayload(f, false);
   assert.equal('requisition_id' in put, false); assert.equal(put.total, '1160.58');
@@ -175,4 +175,31 @@ test('huella de la operación (clave de idempotencia): mismos datos y archivo �
   assert.notEqual(a, operationPrint('create', '', '', { total: '2' }, { name: 'a.pdf', size: 10, type: 'application/pdf', lastModified: 1 }));
   assert.notEqual(a, operationPrint('create', '', '', { total: '1' }, { name: 'b.pdf', size: 10, type: 'application/pdf', lastModified: 1 }));
   assert.notEqual(operationPrint('update', 'i1', 1, {}, null), operationPrint('update', 'i1', 2, {}, null), 'otra versión → otra clave');
+});
+
+test('UUID / Folio fiscal: lo pegado del PDF se normaliza sin recortarse y el error dice qué falta', () => {
+  const U = '6F9619FF-8B86-D011-B42D-00C04FC964FF';
+  assert.equal(UUID_EXAMPLE, U); assert.ok(UUID_INPUT_MAX > 36);
+  for (const raw of [U, U.toLowerCase(), ` ${U}`, `${U} `, '6F9619FF-8B86-D011-\nB42D-00C04FC964FF', '6F9619FF-8B86-D011-\r\n B42D-00C04FC964FF',
+    '6F9619FF8B86D011B42D00C04FC964FF', '6f9619ff8b86d011b42d00c04fc964ff', '6F9619FF–8B86—D011−B42D‐00C04FC964FF', '\u200B6F9619FF-8B86-D011-B42D-00C04FC964FF\u00A0',
+    `UUID: ${U}`, `Folio fiscal ${U}`, '6F9619FF8-B86D-011B-42D0-0C04FC964FF', '6F96 19FF 8B86 D011 B42D 00C0 4FC9 64FF']) {
+    assert.equal(normalizeUuid(raw), U, JSON.stringify(raw));
+    assert.equal(uuidProblem(raw), null, JSON.stringify(raw));
+  }
+  // Captura en curso: se conserva lo escrito (sin mover el cursor) y solo se quitan espacios.
+  assert.equal(normalizeUuid('6f9619ff-8b'), '6f9619ff-8b'); assert.equal(normalizeUuid(''), ''); assert.equal(normalizeUuid(null), '');
+  // Un carácter hexadecimal pegado al UUID no se descarta en silencio.
+  assert.equal(normalizeUuid(`A${U}`), `A${U}`); assert.match(uuidProblem(`A${U}`), /33 de 32 dígitos/);
+  // Mensajes concretos.
+  assert.match(uuidProblem('6F9619FF-8B86-DO11-B42D-00C04FC964FF'), /«O».*letra O en lugar del número 0/);
+  assert.match(uuidProblem('6F9619FF-8B86-D0I1-B42D-00C04FC964FF'), /«I».*número 1/);
+  assert.match(uuidProblem('6F9619FG-8B86-D011-B42D-00C04FC964FF'), /revisa: «G»/);
+  assert.match(uuidProblem('6F9619FF-8B86-D011-B42D-00C04FC964F'), /31 de 32 dígitos.*8-4-4-4-12/);
+  assert.match(uuidProblem('6F9619FF-8B86-D011-B42D-00C04FC964F', true), /31 of 32 digits/);
+  // El formulario valida y envía el UUID normalizado (MAYÚSCULAS, como el timbre del SAT).
+  const v = f => validateInvoice(f, { readiness: READY, invoices: INVS, today: TODAY });
+  assert.equal(v(good({ uuid: ` ${U.toLowerCase()}\n` })).errors.uuid, undefined);
+  assert.equal(invoicePayload(good({ uuid: '6f9619ff8b86d011b42d00c04fc964ff' })).fiscal_uuid, U);
+  assert.match(v(good({ uuid: '6F9619FF-8B86-DO11-B42D-00C04FC964FF' })).errors.uuid, /letra O/);
+  assert.match(v(good({ uuid: ` ${A1.fiscal_uuid.toUpperCase()} ` })).errors.uuid, /ya está registrado/);
 });
