@@ -61,7 +61,7 @@ final class ServiceReadRepository
                    {$st} AS status,so.status_code,so.quantity,so.unit_label,so.cost_amount AS cost,so.price_amount AS price,so.commercial_currency AS currency,
                    COALESCE((SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=so.responsible_user_id AND u.organization_id=so.organization_id),so.responsible_snapshot) AS responsible,
                    (SELECT COUNT(*) FROM entity_files ef WHERE ef.organization_id=so.organization_id AND ef.entity_id=so.id) AS evidence_count,
-                   (SELECT GROUP_CONCAT(i.folio ORDER BY i.folio SEPARATOR ', ') FROM invoices i WHERE i.organization_id=so.organization_id AND i.requisition_id=so.requisition_id
+                   (SELECT GROUP_CONCAT(i.folio ORDER BY i.folio SEPARATOR ', ') FROM invoices i WHERE i.organization_id=so.organization_id AND i.requisition_id=so.requisition_id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=i.id AND iae.archived_at IS NOT NULL)
                       AND LOWER(COALESCE(i.legacy_status,i.status_code,'')) NOT IN ('cancelada','cancelled','cancelado')) AS invoices,
                    COALESCE({$buyerKey},'unassigned') AS buyer_key,{$buyerName} AS buyer,
                    ({$st} NOT IN {$this->closed()}) AS is_open,({$st} IN {$this->done()}) AS is_done,

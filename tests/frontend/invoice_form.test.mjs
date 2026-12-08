@@ -1,7 +1,7 @@
 // Factura · tarjeta 1 "Registro de factura": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENCIES, STATUSES, FILE_MAX, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize } from '../../src/views/invoices/invoiceForm.mjs';
+import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, invoiceEditState, operationPrint } from '../../src/views/invoices/invoiceForm.mjs';
 
 const TODAY = '2026-11-18';
 const READY = { ready: true, received: true, accepted: true };
@@ -90,13 +90,15 @@ test('importes: decimales, total > 0 y total = subtotal + impuestos', () => {
   assert.equal(v(good({ subtotal: '', taxes: '', total: '500' })).ok, true);
 });
 
-test('archivo: PDF/XML/imagen, coherente con su extensión, no vacío y ≤ 10 MB', () => {
+test('archivo: PDF/XML/imagen, coherente con su extensión, no vacío y ≤ 8 MB (igual que el servidor)', () => {
+  assert.equal(FILE_MAX, 8 * 1024 * 1024);
   assert.equal(v(good({ file: file('cfdi.xml', 'text/xml') })).ok, true);
   assert.equal(v(good({ file: file('scan.JPG', 'image/jpeg') })).ok, true);
   assert.match(v(good({ file: file('a.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') })).errors.file, /PDF, XML o imagen/);
   assert.match(v(good({ file: file('x.pdf', 'text/html') })).errors.file, /PDF, XML o imagen/, 'HTML renombrado');
   assert.match(v(good({ file: file('a.pdf', 'application/pdf', 0) })).errors.file, /vacío/);
-  assert.match(v(good({ file: file('a.pdf', 'application/pdf', FILE_MAX + 1) })).errors.file, /10 MB/);
+  assert.match(v(good({ file: file('a.pdf', 'application/pdf', FILE_MAX + 1) })).errors.file, /8 MB/);
+  assert.equal(v(good({ file: file('a.pdf', 'application/pdf', FILE_MAX) })).ok, true, 'exactamente 8 MiB se acepta');
   assert.equal(v(good({ file: null }), { editing: A1 }).errors.file, undefined, 'la actualización conserva el archivo registrado');
 });
 
@@ -125,4 +127,52 @@ test('cambios de una actualización', () => {
 test('inglés y tamaño de archivo', () => {
   assert.equal(validateInvoice(emptyInvoice(''), {}, true).errors.number, 'Enter the invoice number.');
   assert.equal(fileSize(500), '500 B'); assert.equal(fileSize(2048), '2.0 KB'); assert.equal(fileSize(3 * 1048576), '3.0 MB');
+});
+
+test('estatus: «Cancelada» solo con la acción Cancelar factura (motivo); el estatus del servidor manda en la edición', () => {
+  assert.deepEqual(FORM_STATUSES.map(x => x[0]), ['registered', 'pending_payment', 'paid']);
+  assert.equal(STATUSES.length, 4);
+  assert.match(v(good({ status: 'cancelled' })).errors.status, /Cancelar factura/);
+  assert.equal(v(good({ status: 'cancelled' }), { editing: { ...A2 } }).errors.status, undefined, 'una cancelada se muestra (solo consulta)');
+  assert.equal(fromInvoice({ ...A1, status_code: 'registered', state: 'overdue' }).status, 'registered', 'status_code del servidor antes que el estado derivado');
+  assert.equal(fromInvoice({ ...A1, status_code: 'paid' }).status, 'paid');
+  assert.equal(fromInvoice({ ...A1, status_code: null, state: 'overdue' }).status, 'pending_payment', 'importada sin status_code: se deriva del estado');
+});
+
+test('cuerpo de la petición: POST con requisition_id, PUT sin él; importes sin separador de miles', () => {
+  const f = good({ number: '  A-1058 ', subtotal: '1,000.50', taxes: '160.08', total: '1,160.58', terms: ' Transferencia ', notes: ' nota ', due: '' });
+  const post = invoicePayload(f, true);
+  assert.deepEqual(post, { requisition_id: 'r1', invoice_number: 'A-1058', fiscal_uuid: 'abcdef01-2345-4678-9abc-def012345678', issue_date: TODAY, due_date: '', currency: 'MXN', status: 'registered',
+    issuer: '', receiver: '', subtotal: '1000.50', taxes: '160.08', total: '1160.58', payment_terms: 'Transferencia', notes: 'nota' });
+  const put = invoicePayload(f, false);
+  assert.equal('requisition_id' in put, false); assert.equal(put.total, '1160.58');
+  assert.equal('file' in post, false, 'el archivo viaja aparte (FormData en el registro, base64 en la edición)');
+});
+
+test('UUID del timbre del XML del CFDI (se llena solo si el campo está vacío)', () => {
+  const xml = '<?xml version="1.0"?><cfdi:Comprobante xmlns:cfdi="x" xmlns:tfd="y"><cfdi:Complemento><tfd:TimbreFiscalDigital Version="1.1" UUID="ad6b0c4e-1f2a-4b3c-8d9e-0123456789ab" FechaTimbrado="2026-12-01T10:00:00"/></cfdi:Complemento></cfdi:Comprobante>';
+  assert.equal(xmlUuid(xml), 'AD6B0C4E-1F2A-4B3C-8D9E-0123456789AB');
+  assert.equal(xmlUuid("<TimbreFiscalDigital UUID='11111111-2222-4333-8444-555555555555'/>"), '11111111-2222-4333-8444-555555555555');
+  assert.equal(xmlUuid('<cfdi:Comprobante Total="1"/>'), '', 'sin timbre');
+  assert.equal(xmlUuid('<x UUID="11111111-2222-4333-8444-555555555555"/>'), '', 'solo el UUID del TimbreFiscalDigital');
+  assert.equal(xmlUuid(null), '');
+});
+
+test('qué se puede editar: importadas y canceladas son de consulta; con acuses se bloquean los datos fiscales', () => {
+  assert.deepEqual(invoiceEditState(null), { readOnly: false, reason: '', ackLocked: false });
+  const imported = invoiceEditState({ folio: 'FAC-QA-0001', editable: false, state: 'pending' });
+  assert.equal(imported.readOnly, true); assert.match(imported.reason, /importada/);
+  const cancelled = invoiceEditState({ folio: 'FAC-2026-0001', editable: true, state: 'cancelled', status_code: 'cancelled' });
+  assert.equal(cancelled.readOnly, true); assert.match(cancelled.reason, /cancelada/);
+  assert.deepEqual(invoiceEditState({ folio: 'FAC-2026-0002', editable: true, state: 'pending', acknowledgments: 0 }), { readOnly: false, reason: '', ackLocked: false });
+  assert.equal(invoiceEditState({ folio: 'FAC-2026-0003', editable: true, state: 'paid', acknowledgments: 2 }).ackLocked, true);
+  assert.deepEqual(ACK_LOCKED_FIELDS, ['number', 'uuid', 'issue', 'currency', 'subtotal', 'taxes', 'total', 'file']);
+});
+
+test('huella de la operación (clave de idempotencia): mismos datos y archivo → misma huella', () => {
+  const a = operationPrint('create', '', '', { total: '1' }, { name: 'a.pdf', size: 10, type: 'application/pdf', lastModified: 1 });
+  assert.equal(a, operationPrint('create', '', '', { total: '1' }, { name: 'a.pdf', size: 10, type: 'application/pdf', lastModified: 1 }));
+  assert.notEqual(a, operationPrint('create', '', '', { total: '2' }, { name: 'a.pdf', size: 10, type: 'application/pdf', lastModified: 1 }));
+  assert.notEqual(a, operationPrint('create', '', '', { total: '1' }, { name: 'b.pdf', size: 10, type: 'application/pdf', lastModified: 1 }));
+  assert.notEqual(operationPrint('update', 'i1', 1, {}, null), operationPrint('update', 'i1', 2, {}, null), 'otra versión → otra clave');
 });

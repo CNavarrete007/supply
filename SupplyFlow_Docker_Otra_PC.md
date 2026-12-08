@@ -41,6 +41,8 @@ if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\servicewrit
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\powrite-db-password.txt"){ $files+='compose.supply-powrite.yml' }
 # Recepción y Entrega · recepción por partida con fotografías y formato de entrega firmado (cuenta receptionwrite, 30 permisos): solo si existe su secreto.
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\receptionwrite-db-password.txt"){ $files+='compose.supply-receptionwrite.yml' }
+# Factura · registrar, editar, cancelar y eliminar (lógico) facturas de SupplyFlow con su XML/PDF privado (cuenta invoicewrite, 43 permisos): solo si existe su secreto.
+if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\invoicewrite-db-password.txt"){ $files+='compose.supply-invoicewrite.yml' }
 $compose=@('compose','-p','supply','--project-directory',$root)
 foreach($f in $files) {
   $p=Join-Path $root $f

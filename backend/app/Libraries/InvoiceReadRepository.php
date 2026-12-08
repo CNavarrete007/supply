@@ -9,8 +9,9 @@ use Config\Database;
 use RuntimeException;
 
 /**
- * Factura · read-only queries (API account, schema SELECT). Registering, editing, cancelling or deleting invoices and
- * downloading their private files is NOT exposed; files are described by metadata only.
+ * Factura · read-only queries (API account, schema SELECT). Writes (register, edit, cancel, logical delete) go through
+ * InvoiceWriteRepository with the invoicewrite account; this class also streams the private file of an invoice registered in
+ * SupplyFlow (file(), verified against its SHA-256). Deleted invoices (business_entities.archived_at) are never listed.
  *
  * State per invoice (documented in docs/frontend/MAPA_MODULOS_CONECTADOS.md):
  *   cancelled = legacy/status "Cancelada"/"cancelled"; paid = "Pagada"/"paid"; overdue = active, unpaid and due date in the
@@ -55,7 +56,9 @@ final class InvoiceReadRepository
             re.public_id AS requisition_id,r.folio AS requisition,r.project_reference_snapshot AS project,ce.public_id AS client_id,c.legal_name AS client_name,
             COALESCE((SELECT GROUP_CONCAT(DISTINCT COALESCE(po.folio,ip.po_folio_snapshot) ORDER BY ip.is_primary DESC,ip.source_ordinal SEPARATOR ', ') FROM invoice_purchase_orders ip LEFT JOIN purchase_orders po ON po.id=ip.purchase_order_id AND po.organization_id=ip.organization_id WHERE ip.organization_id=i.organization_id AND ip.invoice_id=i.id),
                      (SELECT po.folio FROM purchase_orders po WHERE po.id=i.primary_purchase_order_id AND po.organization_id=i.organization_id)) AS po_folios,
-            f.detected_mime AS file_mime,f.size_bytes AS file_size,f.scan_status AS file_scan,
+            f.detected_mime AS file_mime,f.size_bytes AS file_size,f.scan_status AS file_scan,f.storage_backend AS file_backend,
+            (SELECT ef.original_filename FROM entity_files ef WHERE ef.organization_id=i.organization_id AND ef.entity_id=i.id AND ef.file_id=i.document_file_id ORDER BY ef.id DESC LIMIT 1) AS file_name,
+            e.row_version AS version,(i.calculation_version='sf-inv-v1' AND e.imported_at IS NULL AND e.legacy_id IS NULL) AS editable,
             (SELECT COUNT(*) FROM invoice_acknowledgments ia WHERE ia.organization_id=i.organization_id AND ia.invoice_id=i.id) AS acknowledgments
             SQL;
     }
@@ -75,8 +78,11 @@ final class InvoiceReadRepository
         foreach ($rows as &$r) {
             $r['document_revision_number'] = (int) $r['document_revision_number'];
             $r['acknowledgments'] = (int) $r['acknowledgments'];
-            $r['file'] = $r['file_mime'] === null ? null : ['mime' => $r['file_mime'], 'size_bytes' => (int) $r['file_size'], 'scan_status' => $r['file_scan']];
-            unset($r['file_mime'], $r['file_size'], $r['file_scan']);
+            $r['version'] = (int) $r['version'];
+            $r['editable'] = (bool) $r['editable'];
+            $r['file'] = $r['file_mime'] === null ? null : ['mime' => $r['file_mime'], 'size_bytes' => (int) $r['file_size'], 'scan_status' => $r['file_scan'], 'name' => $r['file_name'],
+                'downloadable' => $r['file_backend'] === InvoiceWriteRepository::STORAGE];
+            unset($r['file_mime'], $r['file_size'], $r['file_scan'], $r['file_backend'], $r['file_name']);
         }
         unset($r);
     }
@@ -189,7 +195,40 @@ final class InvoiceReadRepository
             $a['revision'] = (int) $a['revision'];
         }
         unset($a);
-        return ['item' => $inv, 'purchase_orders' => $pos, 'acknowledgments' => $acks];
+        // Historial (registro, ediciones, revisiones del archivo, cancelación): eventos del flujo de la factura.
+        $history = $this->rows(<<<'SQL'
+            SELECT we.action_code AS action,we.from_state,we.to_state,we.comment_text AS comment,we.occurred_at,p.display_name AS actor
+            FROM workflow_events we LEFT JOIN users u ON u.id=we.actor_user_id AND u.organization_id=we.organization_id LEFT JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
+            WHERE we.organization_id=? AND we.entity_id=? AND we.workflow_code='invoice' ORDER BY we.occurred_at,we.id
+            SQL, [$org, $dbId]);
+        return ['item' => $inv, 'purchase_orders' => $pos, 'acknowledgments' => $acks, 'history' => $history];
+    }
+
+    /**
+     * Archivo vigente (revisión actual) de una factura no eliminada: solo los guardados en el almacenamiento privado de SupplyFlow,
+     * verificados contra su SHA-256 y tamaño. null = no existe; ['stored' => false] = archivo importado sin contenido en este equipo.
+     */
+    public function file(int $org, string $id): ?array
+    {
+        $f = $this->rows(<<<'SQL'
+            SELECT i.folio,i.document_revision_number AS revision,f.storage_backend,f.storage_key,f.sha256,f.size_bytes,f.detected_mime,
+              (SELECT ef.original_filename FROM entity_files ef WHERE ef.organization_id=i.organization_id AND ef.entity_id=i.id AND ef.file_id=i.document_file_id ORDER BY ef.id DESC LIMIT 1) AS name
+            FROM invoices i JOIN business_entities e ON e.id=i.id AND e.organization_id=i.organization_id
+            JOIN files f ON f.id=i.document_file_id AND f.organization_id=i.organization_id
+            WHERE i.organization_id=? AND e.public_id=? AND e.entity_kind='invoice' AND e.archived_at IS NULL
+            SQL, [$org, $id])[0] ?? null;
+        if (! $f) {
+            return null;
+        }
+        if ($f['storage_backend'] !== InvoiceWriteRepository::STORAGE || ! in_array($f['detected_mime'], InvoiceWriteInput::TYPES, true) || ! preg_match('#^\d+/[0-9a-f]{64}$#D', (string) $f['storage_key'])) {
+            return ['stored' => false, 'folio' => $f['folio']];
+        }
+        $path = InvoiceWriteRepository::storageRoot() . '/' . $f['storage_key'];
+        $bytes = is_file($path) ? file_get_contents($path) : false;
+        if (! is_string($bytes) || strlen($bytes) !== (int) $f['size_bytes'] || ! hash_equals((string) $f['sha256'], hash('sha256', $bytes, true))) {
+            throw new RuntimeException('INVOICE_FILE_UNAVAILABLE');
+        }
+        return ['stored' => true, 'folio' => $f['folio'], 'revision' => (int) $f['revision'], 'name' => (string) ($f['name'] ?? ''), 'mime' => $f['detected_mime'], 'bytes' => $bytes];
     }
 
     /** Requisitions with current POs and their stage-6 readiness (card 1 selector). */

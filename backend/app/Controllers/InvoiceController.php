@@ -8,7 +8,7 @@ use App\Libraries\InvoiceReadRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
 
-/** Factura · read-only. Registering, editing, cancelling or deleting invoices and downloading files is NOT exposed. */
+/** Factura · consultas y descarga del archivo privado (Master Admin). Las escrituras están en InvoiceWriteController (cuenta invoicewrite). */
 final class InvoiceController extends ReadOnlyModuleController
 {
     private function run(array $spec, callable $fn, bool $paged = true): ResponseInterface
@@ -56,4 +56,46 @@ final class InvoiceController extends ReadOnlyModuleController
     public function requisitions(): ResponseInterface { return $this->run([], fn ($r, $o) => $r->requisitions($o), false); }
     public function requisition(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->context($o, $i)); }
     public function control(): ResponseInterface { return $this->run([], fn ($r, $o) => $r->control($o), false); }
+
+    /**
+     * GET /api/v1/invoices/{id}/file · archivo vigente (PDF, XML o imagen) de una factura registrada en SupplyFlow, verificado contra
+     * su SHA-256. El XML se entrega como texto plano y nada se interpreta en el origen de la aplicación (nosniff + CSP sandbox).
+     */
+    public function file(string $id = ''): ResponseInterface
+    {
+        try {
+            if ($denied = $this->guard()) {
+                return $denied;
+            }
+            if ($this->request->getGet() !== []) {
+                return $this->fail(422, 'INVALID_FILTER', 'Este recurso no acepta parámetros.');
+            }
+            if (! preg_match(self::UUID, $id)) {
+                return $this->fail(404, 'NOT_FOUND', 'Factura no encontrada.');
+            }
+            $f = (new InvoiceReadRepository())->file((int) $this->actor['organization_id'], strtolower($id));
+            if (! $f) {
+                return $this->fail(404, 'NOT_FOUND', 'Factura no encontrada.');
+            }
+            if (! $f['stored']) {
+                return $this->fail(409, 'FILE_NOT_STORED', 'El archivo de ' . $f['folio'] . ' proviene del sistema anterior y no está en el almacenamiento privado de SupplyFlow: solo se conservan sus datos.');
+            }
+            $ext = ['application/pdf' => 'pdf', 'application/xml' => 'xml', 'image/png' => 'png', 'image/jpeg' => 'jpg'][$f['mime']];
+            $name = $f['name'] !== '' ? $f['name'] : $f['folio'] . '.' . $ext;
+            $type = $f['mime'] === 'application/xml' ? 'text/plain; charset=utf-8' : $f['mime'];
+            $r = $this->response->setStatusCode(200)->setHeader('Content-Type', $type)->setHeader('Cache-Control', 'private, no-store')->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('X-SF-Document-Revision', (string) $f['revision'])
+                ->setHeader('Content-Disposition', 'inline; filename="' . $f['folio'] . '.' . $ext . "\"; filename*=UTF-8''" . rawurlencode($name));
+            if ($f['mime'] !== 'application/pdf') {
+                $r->setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+            }
+            return $r->setBody($f['bytes']);
+        } catch (Throwable $e) {
+            if ($e->getMessage() === 'INVOICE_FILE_UNAVAILABLE') {
+                return $this->fail(409, 'INVOICE_FILE_UNAVAILABLE', 'El archivo registrado no está disponible en este equipo o no coincide con su huella.');
+            }
+            log_message('error', 'SupplyFlow invoice file unavailable.');
+            return $this->fail(503, 'INVOICES_UNAVAILABLE', 'No se pudo consultar el archivo.');
+        }
+    }
 }

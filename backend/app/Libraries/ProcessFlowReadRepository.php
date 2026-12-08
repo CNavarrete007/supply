@@ -210,7 +210,7 @@ final class ProcessFlowReadRepository
             $currentPos,
             $this->count('SELECT COUNT(*) AS n FROM goods_receipts WHERE organization_id=?', [$org]),
             $this->count('SELECT COUNT(*) AS n FROM deliveries WHERE organization_id=?', [$org]),
-            $this->count("SELECT COUNT(*) AS n FROM invoices WHERE organization_id=? AND LOWER(COALESCE(legacy_status,status_code,'')) NOT IN ('cancelada','cancelled','cancelado')", [$org]),
+            $this->count("SELECT COUNT(*) AS n FROM invoices WHERE organization_id=? AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=invoices.id AND iae.archived_at IS NOT NULL) AND LOWER(COALESCE(legacy_status,status_code,'')) NOT IN ('cancelada','cancelled','cancelado')", [$org]),
         ];
 
         // ---- Service-to-Cash ----

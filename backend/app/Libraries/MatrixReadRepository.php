@@ -57,7 +57,7 @@ final class MatrixReadRepository
             'purchase_order' => 'EXISTS (SELECT 1 FROM purchase_order_requisitions pr WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id)',
             'receipt' => 'EXISTS (SELECT 1 FROM purchase_order_requisitions pr JOIN goods_receipts gr ON gr.organization_id=pr.organization_id AND gr.purchase_order_id=pr.purchase_order_id WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id)',
             'delivery' => 'EXISTS (SELECT 1 FROM delivery_items di WHERE di.organization_id=r.organization_id AND di.requisition_id=r.id)',
-            'invoice' => 'EXISTS (SELECT 1 FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id)',
+            'invoice' => 'EXISTS (SELECT 1 FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL))',
         ];
         if (! array_key_exists($document, $rules)) {
             throw new RuntimeException('MATRIX_FILTER_UNKNOWN');
@@ -97,7 +97,7 @@ final class MatrixReadRepository
             (SELECT COUNT(*) FROM purchase_order_requisitions pr WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id) AS purchase_order_count,
             (SELECT COUNT(DISTINCT gr.id) FROM purchase_order_requisitions pr JOIN goods_receipts gr ON gr.organization_id=pr.organization_id AND gr.purchase_order_id=pr.purchase_order_id WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id) AS receipt_count,
             (SELECT COUNT(DISTINCT di.delivery_id) FROM delivery_items di WHERE di.organization_id=r.organization_id AND di.requisition_id=r.id) AS delivery_count,
-            (SELECT COUNT(*) FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id) AS invoice_count
+            (SELECT COUNT(*) FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL)) AS invoice_count
             SQL;
     }
 
@@ -126,7 +126,7 @@ final class MatrixReadRepository
             (SELECT GROUP_CONCAT(DISTINCT gr.folio ORDER BY gr.folio SEPARATOR '\n') {$poJoin}
                 JOIN goods_receipts gr ON gr.organization_id=po.organization_id AND gr.purchase_order_id=po.id {$poWhere}) AS receipt_refs,
             (SELECT GROUP_CONCAT(DISTINCT inv.folio ORDER BY inv.folio SEPARATOR '\n') FROM invoices inv
-                WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id
+                WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL)
                 AND LOWER(COALESCE(inv.legacy_status,inv.status_code,'')) NOT IN ('cancelada','cancelled')) AS invoice_refs
             SQL;
     }
@@ -330,7 +330,7 @@ final class MatrixReadRepository
                        inv.legacy_status,inv.total_amount AS amount,inv.currency_code AS currency
                 FROM invoices inv
                 JOIN business_entities e ON e.id=inv.id AND e.organization_id=inv.organization_id
-                WHERE inv.organization_id=? AND inv.requisition_id=? ORDER BY inv.issue_date DESC,inv.id DESC LIMIT 100
+                WHERE inv.organization_id=? AND inv.requisition_id=? AND e.archived_at IS NULL ORDER BY inv.issue_date DESC,inv.id DESC LIMIT 100
                 SQL, $p),
         ];
         foreach ($documents as &$group) {

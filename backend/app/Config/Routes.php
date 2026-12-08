@@ -51,6 +51,15 @@ $routes->get('api/v1/invoices', 'InvoiceController::index');
 $routes->get('api/v1/invoices/control', 'InvoiceController::control');
 $routes->get('api/v1/invoices/requisitions', 'InvoiceController::requisitions');
 $routes->get('api/v1/invoices/requisitions/(:segment)', 'InvoiceController::requisition/$1');
+// Factura · escrituras (cuenta invoicewrite; Master Admin, CSRF, Idempotency-Key, If-Match, bitácora). Registro con su archivo
+// (FormData), edición (nueva revisión del documento si cambia el archivo), cancelación con motivo y eliminación LÓGICA; solo las
+// facturas registradas en SupplyFlow. Descarga del archivo privado verificada por SHA-256.
+$routes->get('api/v1/invoices/write-status', 'InvoiceWriteController::writeStatus');
+$routes->post('api/v1/invoices', 'InvoiceWriteController::create');
+$routes->put('api/v1/invoices/(:segment)', 'InvoiceWriteController::update/$1');
+$routes->patch('api/v1/invoices/(:segment)/cancel', 'InvoiceWriteController::cancel/$1');
+$routes->delete('api/v1/invoices/(:segment)', 'InvoiceWriteController::delete/$1');
+$routes->get('api/v1/invoices/(:segment)/file', 'InvoiceController::file/$1');
 $routes->get('api/v1/invoices/(:segment)', 'InvoiceController::show/$1');
 $routes->get('api/v1/reception/matrix', 'ReceptionController::matrix');
 $routes->get('api/v1/reception/orders', 'ReceptionController::orders');

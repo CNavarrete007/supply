@@ -553,7 +553,7 @@ final class ReceptionReadRepository
         }
         $links = $this->rows(<<<SQL
             SELECT r.id AS req_id,re.public_id AS id,r.folio,c.legal_name AS client_name,po.series_public_id AS series_id,po.folio AS po_folio,
-              EXISTS (SELECT 1 FROM invoices i WHERE i.organization_id=r.organization_id AND i.requisition_id=r.id AND LOWER(COALESCE(i.legacy_status,i.status_code,'')) NOT IN ('cancelada','cancelled')) AS invoiced
+              EXISTS (SELECT 1 FROM invoices i WHERE i.organization_id=r.organization_id AND i.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=i.id AND iae.archived_at IS NOT NULL) AND LOWER(COALESCE(i.legacy_status,i.status_code,'')) NOT IN ('cancelada','cancelled')) AS invoiced
             FROM purchase_order_requisitions pr JOIN purchase_orders po ON po.id=pr.purchase_order_id AND po.organization_id=pr.organization_id
             JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id
             JOIN business_entities re ON re.id=r.id AND re.organization_id=r.organization_id

@@ -203,7 +203,7 @@ final class ClientPortalReadRepository
         foreach ($this->rows(
             "SELECT i.requisition_id,i.folio,i.invoice_number,i.issue_date,i.due_date,COALESCE(NULLIF(TRIM(i.legacy_status),''),i.status_code) AS status
              FROM invoices i JOIN requisitions r ON r.id=i.requisition_id AND r.organization_id=i.organization_id
-             WHERE i.organization_id=? AND r.client_id=? AND LOWER(COALESCE(i.legacy_status,i.status_code,'')) NOT IN ('cancelada','cancelled','cancelado') ORDER BY i.issue_date,i.folio",
+             WHERE i.organization_id=? AND r.client_id=? AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=i.id AND iae.archived_at IS NOT NULL) AND LOWER(COALESCE(i.legacy_status,i.status_code,'')) NOT IN ('cancelada','cancelled','cancelado') ORDER BY i.issue_date,i.folio",
             [$org, $client]
         ) as $i) {
             $out['invoices'][(int) $i['requisition_id']][] = ['folio' => $i['folio'], 'invoice_number' => $i['invoice_number'], 'issue_date' => $i['issue_date'], 'due_date' => $i['due_date'], 'status' => $i['status']];

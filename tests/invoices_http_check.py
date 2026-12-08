@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Factura · contrato HTTP de /api/v1/invoices* (SOLO LECTURA; apto para la base real).
 Verifica 401/403/422/404, estados derivados, montos por moneda sin canceladas, control coherente con la matriz y con el
-semáforo de Recepción, que los archivos no expongan rutas de almacenamiento y que no exista ninguna ruta de escritura.
+semáforo de Recepción, que los archivos no expongan rutas de almacenamiento y que ninguna escritura prospere sin token CSRF (las escrituras reales se
+prueban con datos sintéticos en tests/invoice_write_http_check.py).
 Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo admin> SF_QA_PASSWORD=<clave> [SF_NONADMIN_USER=<correo>] python3 tests/invoices_http_check.py
 """
 import datetime, http.cookiejar, json, os, re, sys, urllib.error, urllib.parse, urllib.request
@@ -34,7 +35,7 @@ try:
     for bad in ['?x=1', '?page_size=51', '?state=void', '?client=abc', '?q=%01x', '/control?page=1', '/requisitions?q=x', f'/{ZERO}?a=1']:
         check(f'422 con parámetro inválido ({bad})', status(adm, R + bad) == 422)
     check('detalle con UUID inexistente: 404', status(adm, f'{R}/{ZERO}') == 404 and status(adm, f'{R}/requisitions/{ZERO}') == 404)
-    check('sin rutas de escritura (POST/PUT/DELETE ≠ 2xx)', all(status(adm, R + s, m) >= 400 for s in ['', '/control', f'/{ZERO}', f'/requisitions/{ZERO}'] for m in ['POST', 'PUT', 'DELETE']))
+    check('sin escrituras sin token CSRF (POST/PUT/DELETE ≠ 2xx)', all(status(adm, R + s, m) >= 400 for s in ['', '/control', f'/{ZERO}', f'/requisitions/{ZERO}'] for m in ['POST', 'PUT', 'DELETE']))
     items, page = [], 1
     while True:
         d = get(f'{R}?page={page}&page_size=50'); items += d['items']; page += 1

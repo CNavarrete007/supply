@@ -1,7 +1,7 @@
 // Factura · tarjeta 2 "Matriz de facturas": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientCards, clientBadge, cardMoney, cardsEmpty, clientCaption, invoiceDeleteBlock, invoiceNumberConfirmed, deleteReasonError } from '../../src/views/invoices/invoiceMatrix.mjs';
+import { clientCards, clientBadge, cardMoney, cardsEmpty, clientCaption, invoiceDeleteBlock, invoiceCancelBlock, invoiceNumberConfirmed, deleteReasonError } from '../../src/views/invoices/invoiceMatrix.mjs';
 
 // Resumen sintético con la forma de summary.client_cards del endpoint /invoices.
 const UNO = { id: 'c1', name: 'Cliente Sintético Uno', tax_id: null, invoices: 3, active: 2, pending: 0, overdue: 1, paid: 1, cancelled: 1, requisitions: 1, projects: 'PRY-QA01', money: [{ currency: 'MXN', invoiced: '5000.000000', outstanding: '0.000000' }, { currency: 'USD', invoiced: '1740.000000', outstanding: '1740.000000' }] };
@@ -58,4 +58,15 @@ test('eliminar: pagadas y con acuse se conservan; el resto exige número exacto 
   assert.match(deleteReasonError('corto'), /mínimo 10/);
   assert.equal(deleteReasonError('Motivo suficiente'), '');
   assert.match(deleteReasonError('x'.repeat(501)), /500/);
+});
+
+test('cancelar y eliminar: importadas de consulta; pagada no se cancela ni elimina; con acuses solo se cancela', () => {
+  assert.match(invoiceDeleteBlock({ state: 'pending', editable: false, acknowledgments: 0 }), /importada/);
+  assert.match(invoiceCancelBlock({ state: 'pending', editable: false }), /importada/);
+  assert.match(invoiceCancelBlock({ state: 'cancelled', editable: true }), /Ya está cancelada/);
+  assert.match(invoiceCancelBlock({ state: 'paid', editable: true }), /pagada/);
+  assert.equal(invoiceCancelBlock({ state: 'overdue', editable: true, acknowledgments: 3 }), null, 'con acuses se cancela (no se elimina)');
+  assert.match(invoiceDeleteBlock({ state: 'overdue', editable: true, acknowledgments: 3 }), /cancélala/);
+  assert.equal(invoiceCancelBlock({ state: 'pending', editable: true }), null);
+  assert.match(invoiceCancelBlock(null), /Selecciona/);
 });

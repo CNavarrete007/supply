@@ -88,7 +88,7 @@ final class AnalyticsReadRepository
             'purchase_order' => 'EXISTS (SELECT 1 FROM purchase_order_requisitions pr WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id)',
             'receipt' => 'EXISTS (SELECT 1 FROM purchase_order_requisitions pr JOIN goods_receipts gr ON gr.organization_id=pr.organization_id AND gr.purchase_order_id=pr.purchase_order_id WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id)',
             'delivery' => 'EXISTS (SELECT 1 FROM delivery_items di WHERE di.organization_id=r.organization_id AND di.requisition_id=r.id)',
-            'invoice' => 'EXISTS (SELECT 1 FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id)',
+            'invoice' => 'EXISTS (SELECT 1 FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL))',
         ];
         if (!isset($rules[$kind])) {
             throw new RuntimeException('ANALYTICS_FILTER_UNKNOWN');
@@ -212,7 +212,7 @@ final class AnalyticsReadRepository
                 . ' GROUP BY qv.currency_code ORDER BY qv.currency_code';
         } elseif ($kind === 'invoices') {
             $sql = 'SELECT inv.currency_code,COUNT(*) AS documents,COALESCE(SUM(inv.total_amount),0) AS amount'
-                . ' FROM invoices inv WHERE inv.organization_id=?'
+                . ' FROM invoices inv WHERE inv.organization_id=? AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL)'
                 . " AND LOWER(COALESCE(inv.legacy_status,inv.status_code,'')) NOT IN ('cancelada','cancelled','cancelado')"
                 . ' AND EXISTS (SELECT 1 FROM requisitions r'
                 . ' JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id'
@@ -290,7 +290,7 @@ final class AnalyticsReadRepository
                     (so.responsible_user_id IS NOT NULL OR NULLIF(TRIM(so.responsible_snapshot),'') IS NOT NULL) AS has_responsible,
                     so.cost_amount,so.price_amount,so.commercial_currency AS currency,
                     (SELECT COUNT(*) FROM entity_files ef WHERE ef.organization_id=so.organization_id AND ef.entity_id=so.id) AS evidence,
-                    EXISTS(SELECT 1 FROM invoices i WHERE i.organization_id=so.organization_id AND i.requisition_id=so.requisition_id
+                    EXISTS(SELECT 1 FROM invoices i WHERE i.organization_id=so.organization_id AND i.requisition_id=so.requisition_id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=i.id AND iae.archived_at IS NOT NULL)
                            AND LOWER(COALESCE(i.legacy_status,i.status_code,'')) NOT IN ('cancelada','cancelled','cancelado')) AS invoiced
              FROM service_orders so
              JOIN business_entities e ON e.id=so.id AND e.organization_id=so.organization_id
@@ -536,7 +536,7 @@ final class AnalyticsReadRepository
             (SELECT COUNT(DISTINCT pr.purchase_order_id) FROM purchase_order_requisitions pr WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id) AS purchase_order_count,
             (SELECT COUNT(DISTINCT gr.id) FROM purchase_order_requisitions pr JOIN goods_receipts gr ON gr.organization_id=pr.organization_id AND gr.purchase_order_id=pr.purchase_order_id WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id) AS receipt_count,
             (SELECT COUNT(DISTINCT di.delivery_id) FROM delivery_items di WHERE di.organization_id=r.organization_id AND di.requisition_id=r.id) AS delivery_count,
-            (SELECT COUNT(*) FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id) AS invoice_count
+            (SELECT COUNT(*) FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL)) AS invoice_count
             SQL;
         $data = $this->rows($sql . $from . ' WHERE ' . $where
             . ' ORDER BY COALESCE(r.request_date,DATE(e.created_at)) DESC,r.id DESC LIMIT ? OFFSET ?',

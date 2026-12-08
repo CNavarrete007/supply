@@ -102,7 +102,7 @@ final class ContractorReadRepository
                    (SELECT COUNT(*) FROM requisitions r JOIN business_entities e ON e.id=r.id AND e.organization_id=r.organization_id WHERE r.organization_id=o.id AND e.archived_at IS NULL) AS requisitions,
                    (SELECT COUNT(DISTINCT po.series_public_id) FROM purchase_orders po WHERE po.organization_id=o.id) AS purchase_orders,
                    (SELECT COUNT(*) FROM deliveries d WHERE d.organization_id=o.id) AS deliveries,
-                   (SELECT COUNT(*) FROM invoices i WHERE i.organization_id=o.id) AS invoices
+                   (SELECT COUNT(*) FROM invoices i WHERE i.organization_id=o.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=i.id AND iae.archived_at IS NOT NULL)) AS invoices
             FROM organizations o
             LEFT JOIN people p ON p.id=o.primary_contact_person_id AND p.organization_id=o.id
             WHERE o.id=? {$where}

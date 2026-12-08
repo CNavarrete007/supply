@@ -1,5 +1,5 @@
-// Factura · lógica pura (sin red). Solo lectura: registrar, editar, cancelar o eliminar facturas y descargar archivos
-// privados sigue bloqueado.
+// Factura · lógica pura (sin red): etiquetas, estados, montos y tarjetas de control. Las escrituras (registrar, editar,
+// cancelar, eliminar) y la descarga del archivo privado usan api.js con la cuenta invoicewrite.
 import { money } from '../generalMatrix/model.mjs';
 
 export { money };
@@ -32,3 +32,7 @@ export const poList = v => String(v ?? '').split(',').map(x => x.trim()).filter(
 
 /** Accepted delivery date, or a note when the acceptance only exists in an imported receipt. */
 export const acceptedText = (date, en = false) => (date ? String(date).slice(0, 10) : en ? 'Accepted (no delivery date recorded)' : 'Aceptada (sin fecha de entrega registrada)');
+
+const ACTIONS = { 'invoice.recorded': ['Registrada', 'Recorded'], 'invoice.updated': ['Editada', 'Edited'], 'invoice.cancelled': ['Cancelada', 'Cancelled'], 'invoice.deleted': ['Eliminada', 'Deleted'] };
+/** Historial de la factura (workflow_events): etiqueta del movimiento. */
+export const historyLabel = (action, en = false) => ACTIONS[action]?.[en ? 1 : 0] ?? (action ? String(action) : '—');

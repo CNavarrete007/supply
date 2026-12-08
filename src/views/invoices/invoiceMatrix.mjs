@@ -1,7 +1,7 @@
 // Factura · tarjeta 2 "Matriz de facturas" · lógica pura (sin red).
-// "Facturas por cliente": tarjetas por cliente (resumen de solo lectura del servidor, con la misma búsqueda que la
-// matriz) y la matriz de un único cliente. Eliminar facturas es una escritura comercial sin endpoint: se valida
-// (protecciones, número exacto y motivo) y se informa que no se eliminó.
+// "Facturas por cliente": tarjetas por cliente (resumen del servidor, con la misma búsqueda que la matriz) y la matriz de un
+// único cliente. Cancelar (motivo) y eliminar (lógica: número exacto y motivo) se guardan en MariaDB desde el 8 dic 2026;
+// aquí se decide cuándo se ofrecen (el servidor vuelve a aplicar las mismas reglas).
 import { money } from './model.mjs';
 
 const clean = v => String(v ?? '').trim();
@@ -54,8 +54,19 @@ export function clientCaption(c, en = false) {
 export function invoiceDeleteBlock(inv, en = false) {
   const m = (es, e) => (en ? e : es);
   if (!inv) return m('Selecciona una factura.', 'Select an invoice.');
+  if (inv.editable === false) return m('Proviene del sistema anterior (importada): es de consulta y no se elimina.', 'It comes from the previous system (imported): it is read-only and is not deleted.');
   if (inv.state === 'paid') return m('Está pagada: se conserva para la conciliación y la auditoría. No se elimina.', 'It is paid: it is kept for reconciliation and audit. It is not deleted.');
-  if (Number(inv.acknowledgments) > 0) return m(`Tiene ${inv.acknowledgments} acuse(s) de recibo del cliente: se conserva como evidencia. Para anularla regístrala como Cancelada.`, `It has ${inv.acknowledgments} client acknowledgment(s): it is kept as evidence. To void it, record it as Cancelled.`);
+  if (Number(inv.acknowledgments) > 0) return m(`Tiene ${inv.acknowledgments} acuse(s) de recibo del cliente: se conserva como evidencia. Para anularla, cancélala.`, `It has ${inv.acknowledgments} client acknowledgment(s): it is kept as evidence. To void it, cancel it.`);
+  return null;
+}
+
+/** Why an invoice cannot be cancelled, or null. */
+export function invoiceCancelBlock(inv, en = false) {
+  const m = (es, e) => (en ? e : es);
+  if (!inv) return m('Selecciona una factura.', 'Select an invoice.');
+  if (inv.editable === false) return m('Proviene del sistema anterior (importada): es de consulta y no se cancela.', 'It comes from the previous system (imported): it is read-only and is not cancelled.');
+  if (inv.state === 'cancelled') return m('Ya está cancelada.', 'It is already cancelled.');
+  if (inv.state === 'paid') return m('Está pagada: se conserva para la conciliación y no se cancela. Si el pago se marcó por error, cambia primero su estatus con EDITAR.', 'It is paid: it is kept for reconciliation and is not cancelled. If the payment was marked by mistake, first change its status with EDIT.');
   return null;
 }
 

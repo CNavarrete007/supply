@@ -1,6 +1,7 @@
-// Factura · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Solo lectura: toda petición /api que no sea
-// GET (salvo login/logout) se aborta. Valores esperados calculados desde la API (FAC-QA-0001 vencida con acuse, FAC-QA-0002
-// cancelada y FAC-QA-0003 pagada en MXN).
+// Factura · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Esta prueba NO escribe: toda petición /api que no
+// sea GET (salvo login/logout) se aborta y se registra (el guardado real lo cubre invoice_write_ui_e2e.cjs). Valores esperados
+// calculados desde la API (FAC-QA-0001 vencida con acuse, FAC-QA-0002 cancelada y FAC-QA-0003 pagada en MXN; las tres son
+// importadas: de consulta).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/invoices_ui_e2e.cjs
 const { chromium } = require('playwright');
 
@@ -19,7 +20,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
-  const writes = [];
+  const writes = []; let postTried = false;
   await context.route('**/api/**', route => {
     const r = route.request();
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
@@ -42,7 +43,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('matriz consulta MariaDB (200)', (await first).status() === 200);
     check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
     for (const t of ['Registro de factura', 'Matriz de facturas', 'Control de facturación']) check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
-    check('aviso de modo consulta visible', await page.getByText(/Modo consulta MariaDB: registrar, editar, cancelar/).isVisible());
+    check('sin aviso de modo consulta (guardado habilitado: write-status OK)', await page.getByText(/Modo consulta MariaDB/).count() === 0 && await page.getByTestId('invoice-write-notice').count() === 0);
     const f1 = inv('FAC-QA-0001');
     const mx = page.getByTestId('invoice-matrix');
     await mx.getByTestId('invoice-client-card').first().waitFor();
@@ -86,7 +87,13 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const sumTxt = flat(await page.getByText(/^Facturado vigente/).innerText());
     check('facturado vigente por moneda (sin canceladas, sin mezclar)', list.summary.money.every(m => sumTxt.includes(money(m.amount, m.currency))) && !sumTxt.includes(money(3480, 'USD')), sumTxt);
     const row1 = page.getByRole('row').filter({ hasText: 'FAC-QA-0001' });
-    check('VER ARCHIVO bloqueado (archivo privado); EDITAR y ELIMINAR disponibles', await row1.getByRole('button', { name: 'VER ARCHIVO' }).isDisabled() && await row1.getByRole('button', { name: 'EDITAR' }).isEnabled() && await row1.getByRole('button', { name: 'ELIMINAR' }).isEnabled());
+    check('VER ARCHIVO, EDITAR, CANCELAR y ELIMINAR habilitados', await row1.getByRole('button', { name: 'VER ARCHIVO' }).isEnabled() && await row1.getByRole('button', { name: 'EDITAR' }).isEnabled() && await row1.getByRole('button', { name: 'CANCELAR' }).isEnabled() && await row1.getByRole('button', { name: 'ELIMINAR' }).isEnabled());
+    const fileRes = page.waitForResponse(r => r.url().endsWith(`/api/v1/invoices/${f1.id}/file`));
+    await row1.getByRole('button', { name: 'VER ARCHIVO' }).click();
+    check('VER ARCHIVO consulta el servidor: importada sin contenido en SupplyFlow → 409', (await fileRes).status() === 409);
+    await page.getByTestId('invoice-file-view').filter({ hasText: 'proviene del sistema anterior' }).waitFor();
+    check('VER ARCHIVO de importada: explica que solo se conservan sus datos (sin descarga)', await page.getByTestId('invoice-file-view').locator('a[href]').count() === 0);
+    await page.getByTestId('invoice-file-view').getByRole('button', { name: 'Cerrar' }).click();
     const byState = page.waitForResponse(r => /\/invoices\?.*state=overdue/.test(r.url()) && /client=/.test(r.url()));
     await page.getByRole('combobox', { name: 'Estatus' }).selectOption('overdue');
     check('filtro por estatus en el servidor (200)', (await byState).status() === 200);
@@ -101,31 +108,19 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await page.getByRole('row').filter({ hasText: 'FAC-QA-0001' }).waitFor();
     await shot(page, 'fac_2_matriz');
 
-    // ELIMINAR: protecciones y validación; nunca elimina
-    await row1.getByRole('button', { name: 'ELIMINAR' }).click();
-    check('ELIMINAR con acuse del cliente: no procede', (await page.getByTestId('invoice-delete').innerText()).includes('acuse(s) de recibo del cliente') && await page.getByTestId('invoice-delete').getByRole('button', { name: 'Eliminar', exact: true }).count() === 0);
-    await page.getByTestId('invoice-delete').getByRole('button', { name: 'Cancelar' }).click();
-    await page.getByRole('row').filter({ hasText: 'FAC-QA-0003' }).getByRole('button', { name: 'ELIMINAR' }).click();
-    check('ELIMINAR pagada: no procede', (await page.getByTestId('invoice-delete').innerText()).includes('Está pagada'));
-    await page.getByTestId('invoice-delete').getByRole('button', { name: 'Cancelar' }).click();
-    await page.getByRole('row').filter({ hasText: 'FAC-QA-0002' }).getByRole('button', { name: 'ELIMINAR' }).click();
-    const dl = page.getByTestId('invoice-delete');
-    await dl.getByRole('button', { name: 'Eliminar', exact: true }).click();
-    check('ELIMINAR exige el número exacto', (await page.getByTestId('invoice-delete-msg').innerText()).includes('Escribe exactamente el número de factura (A-0002)'));
-    await dl.getByLabel('Número de factura a eliminar').fill('a-0002');
-    await dl.getByLabel('Motivo de la eliminación').fill('corto');
-    await dl.getByRole('button', { name: 'Eliminar', exact: true }).click();
-    check('ELIMINAR exige motivo (mín. 10)', (await page.getByTestId('invoice-delete-msg').innerText()).includes('mínimo 10 caracteres'));
-    await dl.getByLabel('Motivo de la eliminación').fill('Prueba E2E sintética de eliminación');
-    await dl.getByRole('button', { name: 'Eliminar', exact: true }).click();
-    check('ELIMINAR validado pero NO eliminado', (await page.getByTestId('invoice-delete-msg').innerText()).includes('Datos validados, pero no se eliminó FAC-QA-0002 (A-0002)'));
-    await dl.getByRole('button', { name: 'Cancelar' }).click();
-    check('la factura sigue en la matriz', await page.getByRole('row').filter({ hasText: 'FAC-QA-0002' }).count() === 1);
+    // CANCELAR / ELIMINAR de facturas importadas: el diálogo explica por qué no procede (las de SupplyFlow las cubre la prueba de escritura)
+    for (const [f, btn, id] of [['FAC-QA-0001', 'ELIMINAR', 'invoice-delete'], ['FAC-QA-0003', 'ELIMINAR', 'invoice-delete'], ['FAC-QA-0002', 'ELIMINAR', 'invoice-delete'], ['FAC-QA-0001', 'CANCELAR', 'invoice-cancel'], ['FAC-QA-0002', 'CANCELAR', 'invoice-cancel']]) {
+      await page.getByRole('row').filter({ hasText: f }).getByRole('button', { name: btn }).click();
+      const dg = page.getByTestId(id);
+      check(`${btn} ${f} (importada): de consulta, sin botón de confirmar`, (await dg.innerText()).includes('Proviene del sistema anterior (importada)') && await dg.getByRole('button', { name: /^(Eliminar|Cancelar factura)$/ }).count() === 0);
+      await dg.getByRole('button', { name: 'Cerrar' }).last().click();
+    }
+    check('las facturas siguen en la matriz', await page.getByRole('row').filter({ hasText: 'FAC-QA-0002' }).count() === 1);
 
-    // EDITAR abre la tarjeta 1 en modo actualización
+    // EDITAR abre la tarjeta 1: una importada se muestra en solo consulta
     await row1.getByRole('button', { name: 'EDITAR' }).click();
-    await page.getByTestId('invoice-mode').filter({ hasText: 'Modo actualización: FAC-QA-0001' }).waitFor();
-    check('EDITAR abre Registro de factura en modo actualización', await page.getByTestId('invoice-form').getByLabel('Número de factura', { exact: true }).inputValue() === f1.invoice_number && await page.getByLabel('Requisición entregada y aceptada').inputValue() === f1.requisition_id);
+    await page.getByTestId('invoice-mode').filter({ hasText: 'Solo consulta: FAC-QA-0001 proviene del sistema anterior' }).waitFor();
+    check('EDITAR abre Registro de factura (importada: solo consulta)', await page.getByTestId('invoice-form').getByLabel('Número de factura', { exact: true }).inputValue() === f1.invoice_number && await page.getByLabel('Requisición entregada y aceptada').inputValue() === f1.requisition_id);
     await page.getByRole('button', { name: /Matriz de facturas/ }).first().click();
     await page.getByRole('row').filter({ hasText: 'FAC-QA-0001' }).waitFor();
     check('al volver, conserva el cliente abierto', (await page.getByTestId('invoice-client-head').innerText()).includes(c1.name));
@@ -146,7 +141,8 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await page.getByRole('row').filter({ hasText: 'FAC-QA-0001' }).getByRole('button', { name: /Ver$/ }).click();
     await page.getByTestId('invoice-detail').waitFor();
     const dt = flat(await page.getByTestId('invoice-detail').innerText());
-    check('detalle: OC principal, acuse con firmante, rol, método e integridad', ['OC-QA-0001 (principal)', 'Aceros Sintéticos del Norte', 'Receptor Sintético', 'Cuentas por pagar', 'Acuse de recibo de factura', 'verified', 'privado, sin descarga'].every(x => dt.includes(x)), dt.slice(0, 500));
+    check('detalle: OC principal, acuse con firmante, rol, método e integridad', ['OC-QA-0001 (principal)', 'Aceros Sintéticos del Norte', 'Receptor Sintético', 'Cuentas por pagar', 'Acuse de recibo de factura', 'verified', 'proviene del sistema anterior: solo se conservan sus datos'].every(x => dt.includes(x)), dt.slice(0, 500));
+    check('detalle: historial (importada sin movimientos en SupplyFlow)', (await page.getByTestId('invoice-history').innerText()).includes('Sin movimientos registrados en SupplyFlow'));
     check('sin enlaces de descarga', await page.getByTestId('invoice-detail').locator('a[href]').count() === 0);
     await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
 
@@ -180,17 +176,13 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('nueva captura: receptor = cliente; emisor y moneda de la última factura vigente', await iv('Receptor / razón social') === cx.requisition.client_name && await iv('Emisor / razón social') === (lastActive?.issuer || '') && await iv('Moneda') === (lastActive?.currency || 'MXN'));
     const chips = flat(await page.getByTestId('invoice-context').innerText());
     check('requisición con varias facturas permite elegir (FAC-QA-0001/0002/0003)', ['FAC-QA-0001', 'FAC-QA-0002', 'FAC-QA-0003'].every(x => chips.includes(x)), chips.slice(0, 300));
-    check('contexto: recibida y aceptada y entrega con aceptación traducida', chips.includes('Recibida al 100 % y aceptada por el cliente.') && chips.includes('ENT-QA-0001 (2026-10-22 · Aceptada)'), chips.slice(0, 400));
+    const rNow = (await api(`/api/v1/invoices/requisitions/${r.id}`)).readiness;
+    check('contexto: estado de recepción/aceptación del servidor y entrega con aceptación traducida', (rNow.ready ? chips.includes('Recibida al 100 % y aceptada por el cliente.') : /Recepción incompleta|Entrega no aceptada/.test(chips)) && chips.includes('ENT-QA-0001 (2026-10-22 · Aceptada)'), chips.slice(0, 400));
     await page.getByTestId('invoice-context').getByRole('button', { name: /FAC-QA-0001/ }).click();
-    await page.getByTestId('invoice-mode').filter({ hasText: 'Modo actualización: FAC-QA-0001' }).waitFor();
-    check('modo actualización con los datos registrados', await iv('Número de factura') === f1.invoice_number && await iv('UUID / Folio fiscal') === f1.fiscal_uuid && await iv('Emisor / razón social') === 'Grupo Gerez QA' && Number(await iv('Total')) === Number(f1.total_amount) && await iv('Moneda') === 'USD' && await iv('Condiciones / método de pago') === 'Transferencia · Crédito 30 días' && await iv('Estatus') === 'pending_payment');
-    check('archivo registrado privado (sin descarga)', (await page.getByTestId('invoice-file').innerText()).includes('Archivo registrado (privado)') && await form.locator('a[href]').count() === 0);
-    await form.getByRole('button', { name: /Guardar factura/ }).click();
-    check('sin cambios: "No hay cambios que guardar."', (await page.getByTestId('invoice-save-msg').innerText()).includes('No hay cambios que guardar.'));
-    await form.getByLabel('Observaciones', { exact: true }).fill('Prueba E2E sintética');
-    await form.getByRole('button', { name: /Guardar factura/ }).click();
-    const um = flat(await page.getByTestId('invoice-save-msg').innerText());
-    check('actualización validada pero NO guardada (bloqueo comercial)', um.includes('Datos validados, pero no se guardó la actualización de FAC-QA-0001 (observaciones)') && um.includes('escritura comercial bloqueada'), um);
+    await page.getByTestId('invoice-mode').filter({ hasText: 'Solo consulta: FAC-QA-0001' }).waitFor();
+    check('importada: muestra los datos registrados', await iv('Número de factura') === f1.invoice_number && await iv('UUID / Folio fiscal') === f1.fiscal_uuid && await iv('Emisor / razón social') === 'Grupo Gerez QA' && Number(await iv('Total')) === Number(f1.total_amount) && await iv('Moneda') === 'USD' && await iv('Condiciones / método de pago') === 'Transferencia · Crédito 30 días' && await iv('Estatus') === 'pending_payment');
+    check('archivo registrado privado (sin enlaces públicos)', (await page.getByTestId('invoice-file').innerText()).includes('Archivo registrado (privado)') && await form.locator('a[href]').count() === 0);
+    check('importada: campos, archivo y Guardar deshabilitados; sin «Cancelar factura»', await form.getByLabel('Observaciones', { exact: true }).isDisabled() && await form.getByLabel('Total', { exact: true }).isDisabled() && await form.getByLabel('Archivo de la factura').isDisabled() && await form.getByRole('button', { name: /Guardar factura/ }).isDisabled() && await form.getByRole('button', { name: /Cancelar factura/ }).count() === 0);
 
     await page.getByRole('button', { name: /Nueva factura/ }).first().click();
     await page.getByTestId('invoice-mode').filter({ hasText: 'Modo nueva captura activo' }).waitFor();
@@ -202,16 +194,16 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await form.getByRole('button', { name: /Calcular total/ }).click();
     check('Calcular total = subtotal + impuestos', await iv('Total') === '116.00');
     await form.getByRole('button', { name: /Guardar factura/ }).click();
-    check('número duplicado entre facturas vigentes', (await page.getByTestId('invoice-save-msg').innerText()).includes('Ya existe una factura vigente con ese número'));
+    check('número duplicado entre facturas vigentes', await form.getByRole('alert').filter({ hasText: 'Ya existe una factura vigente con ese número' }).count() === 1);
     await form.getByLabel('Número de factura', { exact: true }).fill('QA-E2E-1058');
     await form.getByLabel('Total', { exact: true }).fill('120');
     await form.getByRole('button', { name: /Guardar factura/ }).click();
-    check('total incongruente con subtotal + impuestos', (await page.getByTestId('invoice-save-msg').innerText()).includes('no coincide con subtotal + impuestos (116.00)'));
+    check('total incongruente con subtotal + impuestos', await form.getByRole('alert').filter({ hasText: 'no coincide con subtotal + impuestos (116.00)' }).count() === 1);
     await form.getByLabel('Total', { exact: true }).fill('116');
     await form.getByLabel('Archivo de la factura').setInputFiles({ name: 'falsa.pdf', mimeType: 'text/html', buffer: Buffer.from('<script>alert(1)</script>') });
     check('archivo HTML disfrazado: "Ver archivo" deshabilitado', await form.getByRole('button', { name: /Ver archivo/ }).isDisabled());
     await form.getByRole('button', { name: /Guardar factura/ }).click();
-    check('archivo HTML disfrazado: rechazado', (await page.getByTestId('invoice-save-msg').innerText()).includes('El archivo debe ser PDF, XML o imagen'));
+    check('archivo HTML disfrazado: rechazado', await form.getByRole('alert').filter({ hasText: 'El archivo debe ser PDF, XML o imagen' }).count() === 1);
     await form.getByLabel('Archivo de la factura').setInputFiles({ name: 'factura-qa.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%sintetico QA\n%%EOF\n') });
     check('archivo mostrado (nombre, tipo, tamaño)', /factura-qa\.pdf · application\/pdf · \d+ B/.test(await page.getByTestId('invoice-file').innerText()));
     // Chromium sin interfaz descarga los PDF en lugar de mostrarlos: la vista previa se comprueba con una imagen PNG.
@@ -221,13 +213,21 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const pv = await pop; await pv.waitForURL(/^blob:/, { timeout: 8000 }).catch(() => {});
     check('"Ver archivo" abre vista previa local (blob:, mismo archivo, sin red)', pv.url().startsWith('blob:') && await pv.locator('img').count() === 1, pv.url()); await pv.close();
     await form.getByLabel('Archivo de la factura').setInputFiles({ name: 'factura-qa.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%sintetico QA\n%%EOF\n') });
+    // El intento de POST requiere una requisición lista (recibida al 100 % y aceptada): la del expediente QA01 u otra sintética.
+    const ready = rNow.ready ? r : reqs.items.find(x => x.ready);
+    if (ready && ready.id !== r.id) { await page.getByLabel('Requisición entregada y aceptada').selectOption(ready.id); await page.getByTestId('invoice-context').getByText(ready.folio).first().waitFor(); }
+    if (ready) {
     await form.getByRole('button', { name: /Guardar factura/ }).click();
+    await page.getByTestId('invoice-save-msg').filter({ hasText: 'No se confirmó el guardado' }).waitFor();
     const nm = flat(await page.getByTestId('invoice-save-msg').innerText());
-    check('registro validado pero NO guardado ni archivo subido', nm.includes('Datos validados, pero no se guardó el registro de la factura QA-E2E-1058') && nm.includes('El archivo no se subió.'), nm);
+    check('Guardar envía el POST real (aquí abortado por la prueba): sin respuesta → reintentar sin duplicar', nm.includes('No se confirmó el guardado (sin respuesta del servidor)') && writes.includes('POST /api/v1/invoices'), nm);
+    check('tras el corte el formulario conserva lo capturado (no se bloquea)', await iv('Número de factura') === 'QA-E2E-1058' && await form.getByRole('button', { name: /Guardar factura/ }).isEnabled());
+    } else check('sin requisiciones listas en la base sintética: no se intenta el POST', true);
+    postTried = !!ready;
     await shot(page, 'fac_1_registro');
     await form.getByRole('button', { name: /Quitar archivo/ }).click();
     check('"Quitar archivo" limpia la selección', (await page.getByTestId('invoice-file').innerText()).includes('No se ha cargado ningún archivo de factura.') && await form.getByLabel('Archivo de la factura').inputValue() === '');
-    const r2 = reqs.items.find(x => !x.ready);
+    const r2 = reqs.items.find(x => !x.ready && x.id !== r.id) || reqs.items.find(x => !x.ready);
     if (r2) {
       await page.getByLabel('Requisición entregada y aceptada').selectOption(r2.id); await page.getByTestId('invoice-context').getByText(r2.folio).first().waitFor();
       check('requisición no lista: advierte recepción/aceptación pendiente', flat(await page.getByTestId('invoice-context').innerText()).match(/Recepción incompleta|Entrega no aceptada/));
@@ -290,7 +290,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
   } catch (e) {
     check('flujo E2E sin excepciones', false, String(e).slice(0, 400));
   }
-  check('sin escrituras /api intentadas', writes.length === 0, writes.join(', '));
+  check('la única escritura intentada fue el POST de registro (abortado; nada se guardó)', postTried ? writes.length === 1 && writes[0] === 'POST /api/v1/invoices' : writes.length === 0, writes.join(', '));
   check('sin errores JS', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 400));
   await browser.close();
   const failed = results.filter(r => !r[1]);
