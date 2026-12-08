@@ -299,7 +299,8 @@ final class InvoiceWriteRepository
         return $this->one('SELECT u.id,u.public_id,u.login_email AS email,p.display_name AS name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.organization_id=? AND u.id=?', [$org, $id]);
     }
 
-    /** Número (normalizado) y UUID únicos en la organización; $self excluye la factura que se edita. */
+    /** Número (normalizado) único en la organización y, si «UUID / Folio fiscal» es un UUID del CFDI, ese UUID también; el texto libre
+     *  no se compara (8 dic 2026). $self excluye la factura que se edita. */
     private function assertUnique(int $org, array $p, ?int $self): void
     {
         $dup = $this->one('SELECT i.id,i.folio,i.status_code,i.legacy_status FROM invoices i WHERE i.organization_id=? AND i.normalized_invoice_number=?' . ($self ? ' AND i.id<>?' : ''),
@@ -308,26 +309,34 @@ final class InvoiceWriteRepository
             $cancelled = in_array(strtolower((string) ($dup['legacy_status'] ?? $dup['status_code'])), ['cancelada', 'cancelled'], true);
             throw new InvoiceConflict('DUPLICATE_NUMBER', 'El número de factura ' . $p['invoice_number'] . ' ya está registrado en ' . $dup['folio'] . ($cancelled ? ' (cancelada)' : '') . '.', 409, 'number');
         }
-        if ($p['fiscal_uuid'] !== null) {
+        $key = InvoiceWriteInput::uuidKey($p['fiscal_uuid']);
+        if ($key !== null) {
             $u = $this->one('SELECT i.folio FROM invoices i JOIN business_entities e ON e.id=i.id AND e.organization_id=i.organization_id WHERE i.organization_id=? AND UPPER(i.fiscal_uuid)=? AND e.archived_at IS NULL' . ($self ? ' AND i.id<>?' : ''),
-                $self ? [$org, $p['fiscal_uuid'], $self] : [$org, $p['fiscal_uuid']]);
+                $self ? [$org, $key, $self] : [$org, $key]);
             if ($u) {
-                throw new InvoiceConflict('DUPLICATE_UUID', 'El UUID ' . $p['fiscal_uuid'] . ' ya está registrado en la factura ' . $u['folio'] . '.', 409, 'uuid');
+                throw new InvoiceConflict('DUPLICATE_UUID', 'El UUID ' . $key . ' ya está registrado en la factura ' . $u['folio'] . '.', 409, 'uuid');
             }
         }
     }
 
-    /** XML del CFDI: el UUID de su timbre debe coincidir con el capturado. */
+    /** «UUID / Folio fiscal» vacío y XML del CFDI con timbre → se guarda el UUID del timbre (ya no es un error UUID_FROM_XML). */
+    private static function withXmlUuid(array $p): array
+    {
+        if ($p['fiscal_uuid'] === null && ($p['file']['xml_uuid'] ?? null) !== null) {
+            $p['fiscal_uuid'] = $p['file']['xml_uuid'];
+        }
+        return $p;
+    }
+
+    /** XML del CFDI: si lo capturado es un UUID, debe ser el de su timbre; el texto libre se guarda tal cual. */
     private static function assertXmlUuid(array $p, ?array $file): void
     {
         $xml = $file['xml_uuid'] ?? null;
-        if ($xml === null) {
+        $key = InvoiceWriteInput::uuidKey($p['fiscal_uuid']);
+        if ($xml === null || $key === null) {
             return;
         }
-        if ($p['fiscal_uuid'] === null) {
-            throw new InvoiceConflict('UUID_FROM_XML', 'El XML del CFDI trae el UUID ' . $xml . ': captúralo en «UUID / Folio fiscal».', 422, 'uuid');
-        }
-        if ($p['fiscal_uuid'] !== $xml) {
+        if ($key !== $xml) {
             throw new InvoiceConflict('UUID_XML_MISMATCH', 'El UUID capturado no coincide con el del timbre del XML (' . $xml . ').', 422, 'uuid');
         }
     }
@@ -412,6 +421,7 @@ final class InvoiceWriteRepository
     {
         $actorId = (int) $actor['id'];
         return $this->atomic($org, $actorId, 'invoice.create', $key, InvoiceWriteInput::fingerprint($p), 201, function () use ($org, $actorId, $p): array {
+            $p = self::withXmlUuid($p);
             $req = $this->one("SELECT r.id,r.folio,r.client_id,c.legal_name AS client_name FROM requisitions r JOIN business_entities re ON re.id=r.id AND re.organization_id=r.organization_id
                 JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id WHERE r.organization_id=? AND re.public_id=? AND re.entity_kind='requisition' AND re.archived_at IS NULL", [$org, $p['requisition_id']]);
             if (! $req) {
@@ -511,6 +521,7 @@ final class InvoiceWriteRepository
                     'currency' => $inv['currency_code'], 'status' => $inv['status_code'], 'issuer' => $inv['issuer_snapshot'], 'receiver' => $inv['receiver_snapshot'],
                     'subtotal' => self::dec(InvoiceWriteInput::fromDecimal($inv['subtotal_amount'])), 'taxes' => self::dec(InvoiceWriteInput::fromDecimal($inv['tax_amount'])),
                     'total' => self::dec(InvoiceWriteInput::fromDecimal($inv['total_amount'])), 'payment_terms' => $inv['payment_terms'], 'notes' => $inv['notes']];
+                $p = self::withXmlUuid($p);
                 $after = self::snapshot($p);
                 $changed = array_keys(array_filter($after, static fn ($v, $k) => (string) ($v ?? '') !== (string) ($before[$k] ?? ''), ARRAY_FILTER_USE_BOTH));
                 $newFile = $p['file'] !== null && ! hash_equals(bin2hex((string) $inv['file_sha']), $p['file']['sha256']);

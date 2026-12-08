@@ -1,7 +1,7 @@
 // Factura · tarjeta 1 "Registro de factura": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, UUID_EXAMPLE, UUID_INPUT_MAX, invoiceEditState, operationPrint } from '../../src/views/invoices/invoiceForm.mjs';
+import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, uuidKey, uuidPayload, UUID_EXAMPLE, UUID_MAX, invoiceEditState, operationPrint } from '../../src/views/invoices/invoiceForm.mjs';
 
 const TODAY = '2026-11-18';
 const READY = { ready: true, received: true, accepted: true };
@@ -65,8 +65,8 @@ test('número: formato y único entre facturas vigentes (las canceladas no bloqu
   assert.equal(v(good({ number: 'A-0001' }), { editing: A1 }).errors.number, undefined);
 });
 
-test('UUID: formato CFDI y único; sin UUID solo advierte', () => {
-  assert.match(v(good({ uuid: '123' })).errors.uuid, /8-4-4-4-12/);
+test('UUID: captura libre, un UUID real no se repite; sin UUID solo advierte', () => {
+  assert.equal(v(good({ uuid: '123' })).errors.uuid, undefined, 'texto libre aceptado');
   assert.match(v(good({ uuid: A1.fiscal_uuid.toUpperCase() })).errors.uuid, /ya está registrado/);
   assert.equal(v(good({ uuid: A1.fiscal_uuid }), { editing: A1 }).errors.uuid, undefined);
   const r = v(good({ uuid: '' }));
@@ -177,29 +177,39 @@ test('huella de la operación (clave de idempotencia): mismos datos y archivo �
   assert.notEqual(operationPrint('update', 'i1', 1, {}, null), operationPrint('update', 'i1', 2, {}, null), 'otra versión → otra clave');
 });
 
-test('UUID / Folio fiscal: lo pegado del PDF se normaliza sin recortarse y el error dice qué falta', () => {
+test('UUID / Folio fiscal: captura libre; un UUID del CFDI pegado del PDF toma su formato', () => {
   const U = '6F9619FF-8B86-D011-B42D-00C04FC964FF';
-  assert.equal(UUID_EXAMPLE, U); assert.ok(UUID_INPUT_MAX > 36);
+  assert.equal(UUID_EXAMPLE, U); assert.equal(UUID_MAX, 64);
   for (const raw of [U, U.toLowerCase(), ` ${U}`, `${U} `, '6F9619FF-8B86-D011-\nB42D-00C04FC964FF', '6F9619FF-8B86-D011-\r\n B42D-00C04FC964FF',
-    '6F9619FF8B86D011B42D00C04FC964FF', '6f9619ff8b86d011b42d00c04fc964ff', '6F9619FF–8B86—D011−B42D‐00C04FC964FF', '\u200B6F9619FF-8B86-D011-B42D-00C04FC964FF\u00A0',
+    '6F9619FF8B86D011B42D00C04FC964FF', '6f9619ff8b86d011b42d00c04fc964ff', '6F9619FF–8B86—D011−B42D‐00C04FC964FF', '​6F9619FF-8B86-D011-B42D-00C04FC964FF ',
     `UUID: ${U}`, `Folio fiscal ${U}`, '6F9619FF8-B86D-011B-42D0-0C04FC964FF', '6F96 19FF 8B86 D011 B42D 00C0 4FC9 64FF']) {
-    assert.equal(normalizeUuid(raw), U, JSON.stringify(raw));
-    assert.equal(uuidProblem(raw), null, JSON.stringify(raw));
+    assert.equal(normalizeUuid(raw), U, JSON.stringify(raw)); assert.equal(uuidKey(raw), U, JSON.stringify(raw));
+    assert.equal(uuidProblem(raw), null, JSON.stringify(raw)); assert.equal(uuidPayload(raw), U, JSON.stringify(raw));
   }
-  // Captura en curso: se conserva lo escrito (sin mover el cursor) y solo se quitan espacios.
-  assert.equal(normalizeUuid('6f9619ff-8b'), '6f9619ff-8b'); assert.equal(normalizeUuid(''), ''); assert.equal(normalizeUuid(null), '');
-  // Un carácter hexadecimal pegado al UUID no se descarta en silencio.
-  assert.equal(normalizeUuid(`A${U}`), `A${U}`); assert.match(uuidProblem(`A${U}`), /33 de 32 dígitos/);
-  // Mensajes concretos.
-  assert.match(uuidProblem('6F9619FF-8B86-DO11-B42D-00C04FC964FF'), /«O».*letra O en lugar del número 0/);
-  assert.match(uuidProblem('6F9619FF-8B86-D0I1-B42D-00C04FC964FF'), /«I».*número 1/);
-  assert.match(uuidProblem('6F9619FG-8B86-D011-B42D-00C04FC964FF'), /revisa: «G»/);
-  assert.match(uuidProblem('6F9619FF-8B86-D011-B42D-00C04FC964F'), /31 de 32 dígitos.*8-4-4-4-12/);
-  assert.match(uuidProblem('6F9619FF-8B86-D011-B42D-00C04FC964F', true), /31 of 32 digits/);
-  // El formulario valida y envía el UUID normalizado (MAYÚSCULAS, como el timbre del SAT).
+  // Texto libre: se conserva tal cual se escribe (espacios, minúsculas, letras fuera de A-F, longitud), sin recortarse.
+  for (const raw of ['6f9619ff-8b', '1234', 'A-1058', 'Pendiente de timbrar', '6F9619FF-8B86-DO11-B42D-00C04FC964FF', '6F9619FF-8B86-D011-B42D-00C04FC964F',
+    `A${U}`, 'folio  con  dos  espacios ', 'X'.repeat(64), `${U} sustituye a la anterior`, `${U}.`, `Ref ${U}`]) {
+    assert.equal(normalizeUuid(raw), raw, JSON.stringify(raw)); assert.equal(uuidKey(raw), null, JSON.stringify(raw));
+    assert.equal(uuidProblem(raw), null, JSON.stringify(raw)); assert.equal(uuidPayload(raw), raw.trim(), JSON.stringify(raw));
+  }
+  assert.equal(normalizeUuid(''), ''); assert.equal(normalizeUuid(null), ''); assert.equal(uuidProblem(''), null);
+  // Se puede seguir escribiendo después de un UUID completo: el espacio y la nota no se pierden.
+  let typed = ''; for (const ch of `${U.toLowerCase()} nota`) typed = normalizeUuid(typed + ch, false);
+  assert.equal(typed, `${U.toLowerCase()} nota`); assert.equal(normalizeUuid(`${U.toLowerCase()} `, false), `${U.toLowerCase()} `, 'al teclear no se le da formato');
+  assert.equal(normalizeUuid(`${U.toLowerCase()} `), U, 'al pegar o salir del campo, sí'); assert.equal(normalizeUuid('trámite\u00A0–', false), 'tramite -');
+  // Capturar el mismo UUID en minúsculas no cuenta como cambio en la edición.
+  assert.deepEqual(changedInvoiceFields({ ...fromInvoice(A1), uuid: ` ${A1.fiscal_uuid.toLowerCase()} ` }, fromInvoice(A1)), []);
+  // Solo se adapta lo que la columna ASCII no guarda: espacios Unicode, invisibles, guiones tipográficos y acentos.
+  assert.equal(normalizeUuid('Recepción pendiente​ – año'), 'Recepcion pendiente - ano');
+  // Los dos únicos motivos para no aceptar el texto: más de 64 caracteres o símbolos fuera de ASCII.
+  assert.match(uuidProblem('X'.repeat(65)), /Máximo 64 caracteres.*tiene 65/); assert.match(uuidProblem('X'.repeat(65), true), /At most 64 characters/);
+  assert.match(uuidProblem('Folio 100 €'), /ASCII.*«€»/); assert.equal(uuidProblem('  ' + 'X'.repeat(64) + '  '), null, 'los espacios de los extremos no cuentan');
+  // El formulario acepta texto libre, envía el UUID con formato o el texto sin espacios en los extremos y solo avisa duplicados de un UUID real.
   const v = f => validateInvoice(f, { readiness: READY, invoices: INVS, today: TODAY });
-  assert.equal(v(good({ uuid: ` ${U.toLowerCase()}\n` })).errors.uuid, undefined);
+  for (const raw of [` ${U.toLowerCase()}\n`, '1234', 'DO11 con letra O', '6F9619FF-8B86-D011-B42D-00C04FC964F']) assert.equal(v(good({ uuid: raw })).errors.uuid, undefined, raw);
   assert.equal(invoicePayload(good({ uuid: '6f9619ff8b86d011b42d00c04fc964ff' })).fiscal_uuid, U);
-  assert.match(v(good({ uuid: '6F9619FF-8B86-DO11-B42D-00C04FC964FF' })).errors.uuid, /letra O/);
+  assert.equal(invoicePayload(good({ uuid: '  folio libre 01 ' })).fiscal_uuid, 'folio libre 01');
+  assert.match(v(good({ uuid: 'X'.repeat(70) })).errors.uuid, /Máximo 64/);
   assert.match(v(good({ uuid: ` ${A1.fiscal_uuid.toUpperCase()} ` })).errors.uuid, /ya está registrado/);
+  assert.match(v(good({ uuid: A1.fiscal_uuid.replace(/-/g, '').toLowerCase() })).errors.uuid, /ya está registrado/);
 });

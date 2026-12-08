@@ -35,33 +35,72 @@ final class InvoiceWriteInput
         throw new InvoiceInputError($field, $message);
     }
 
+    /** Único límite de «UUID / Folio fiscal»: la columna invoices.fiscal_uuid es VARCHAR(64) en ASCII (cambiarlo requiere migración). */
+    public const UUID_MAX = 64;
+
+    private const UNI_SPACES = '/[\x{00A0}\x{1680}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]/u';
+    private const INVISIBLE = '/[\x{180E}\x{200B}-\x{200D}\x{2060}\x{FEFF}]/u';
+    private const DASHES = '/[\x{2010}-\x{2015}\x{2212}\x{2E3A}\x{2E3B}\x{FE58}\x{FE63}\x{FF0D}]/u';
+
     /**
-     * UUID / Folio fiscal del CFDI, con el mismo criterio que la pantalla (invoiceForm.mjs normalizeUuid): sin espacios, saltos de
-     * línea ni invisibles (lo que agrega copiar del PDF), guiones tipográficos como «-», 32 dígitos hexadecimales con formato
-     * 8-4-4-4-12 y en MAYÚSCULAS. Vacío → null. El mensaje dice qué falta o qué carácter sobra.
+     * «UUID / Folio fiscal» de captura LIBRE (8 dic 2026, a petición del usuario), con el mismo criterio que la pantalla
+     * (invoiceForm.mjs normalizeUuid/uuidPayload): se guarda lo escrito, sin espacios en los extremos. Solo se adapta lo que la columna
+     * ASCII no guarda (saltos de línea y espacios Unicode → espacio, invisibles → nada, guiones tipográficos → «-», acentos fuera) y, si
+     * el texto es un UUID del CFDI (también pegado del PDF con espacios o en minúsculas), queda 8-4-4-4-12 en MAYÚSCULAS. Únicos rechazos:
+     * más de 64 caracteres o símbolos fuera de ASCII. Vacío → null.
      */
     public static function uuid(mixed $v): ?string
     {
         if ($v === null || $v === '') {
             return null;
         }
-        if (! is_string($v) || preg_match('//u', $v) !== 1 || strlen($v) > 200) {
-            self::bad('uuid', 'UUID inválido (formato 8-4-4-4-12 del CFDI).');
+        if (! is_string($v) || preg_match('//u', $v) !== 1) {
+            self::bad('uuid', 'El UUID / Folio fiscal debe ser texto.');
         }
-        $s = preg_replace(['/[\s\x{00A0}\x{180E}\x{200B}-\x{200D}\x{2060}\x{FEFF}]+/u', '/[\x{2010}-\x{2015}\x{2212}\x{2E3A}\x{2E3B}\x{FE58}\x{FE63}\x{FF0D}]/u'], ['', '-'], $v);
-        if ($s === '' || $s === null) {
+        if (strlen($v) > 1024) {
+            self::bad('uuid', 'Máximo ' . self::UUID_MAX . ' caracteres (límite de la base de datos).');
+        }
+        $s = (string) preg_replace([self::UNI_SPACES, self::INVISIBLE, self::DASHES, '/[\x00-\x1F\x7F]+/'], [' ', '', '-', ' '], $v);
+        if (class_exists(\Normalizer::class)) {
+            $d = \Normalizer::normalize($s, \Normalizer::FORM_D);
+            if (is_string($d)) {
+                $s = (string) preg_replace('/[\x{0300}-\x{036F}]+/u', '', $d);
+            }
+        }
+        $s = trim($s);
+        if ($s === '') {
             return null;
         }
-        $hex = str_replace('-', '', $s);
-        if (preg_match('/^[0-9A-Fa-f]{32}$/D', $hex) === 1) {
-            return strtoupper(substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20));
+        $key = self::uuidKey($s);
+        if ($key !== null) {
+            return $key;
         }
-        if (preg_match_all('/[^0-9A-Fa-f-]/u', $s, $m) > 0) {
+        if (preg_match_all('/[^\x20-\x7E]/u', $s, $m) > 0) {
             $bad = array_slice(array_values(array_unique($m[0])), 0, 6);
-            $hint = array_intersect($bad, ['O', 'o']) ? ' ¿Se escribió la letra O en lugar del número 0?' : (array_intersect($bad, ['I', 'i', 'L', 'l']) ? ' ¿Se escribió la letra I o L en lugar del número 1?' : '');
-            self::bad('uuid', 'El UUID solo admite números 0-9, letras A-F y guiones; revisa: «' . implode('», «', $bad) . '».' . $hint);
+            self::bad('uuid', 'Este campo se guarda solo con letras sin acento, números y signos comunes (la base de datos lo guarda en ASCII); revisa: «'
+                . implode('», «', $bad) . '».');
         }
-        self::bad('uuid', 'El UUID tiene ' . strlen($hex) . ' de 32 dígitos: debe quedar como 8-4-4-4-12 (36 caracteres con guiones).');
+        if (strlen($s) > self::UUID_MAX) {
+            self::bad('uuid', 'Máximo ' . self::UUID_MAX . ' caracteres (límite de la base de datos); tiene ' . strlen($s) . '.');
+        }
+        return $s;
+    }
+
+    /**
+     * UUID del CFDI (8-4-4-4-12, MAYÚSCULAS) si TODO el texto lo es, aunque traiga espacios, saltos de línea, minúsculas, guiones de más
+     * o de menos, o «UUID:» / «Folio fiscal» delante (como se copia del PDF); null si es texto libre. Es la llave para comparar
+     * duplicados y el timbre del XML. Mismo criterio que la pantalla (invoiceForm.mjs uuidKey).
+     */
+    public static function uuidKey(?string $v): ?string
+    {
+        if ($v === null || $v === '') {
+            return null;
+        }
+        $s = (string) preg_replace([self::INVISIBLE, self::DASHES, '/[\s\x{00A0}\x{1680}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]+/u', '/^(?:uuid|folio-?fiscal)[:.#-]?/i'], ['', '-', '', ''], $v);
+        $hex = preg_match('/^[0-9A-Fa-f-]+$/D', $s) === 1 ? str_replace('-', '', $s) : '';
+        return strlen($hex) === 32
+            ? strtoupper(substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20))
+            : null;
     }
 
     private static function object(mixed $j, array $keys): array
@@ -194,7 +233,7 @@ final class InvoiceWriteInput
             }
             $subtotal = $total - $taxes;
         }
-        return ['invoice_number' => $number, 'normalized' => self::normalizedNumber($number), 'fiscal_uuid' => $uuid === null ? null : strtoupper($uuid),
+        return ['invoice_number' => $number, 'normalized' => self::normalizedNumber($number), 'fiscal_uuid' => $uuid,
             'issue_date' => $issue, 'due_date' => $due, 'currency' => $currency, 'status' => $status,
             'issuer' => self::text($j['issuer'] ?? null, 'issuer', 255), 'receiver' => self::text($j['receiver'] ?? null, 'receiver', 255),
             'subtotal' => $subtotal, 'taxes' => $taxes, 'total' => $total, 'subtotal_given' => $given,

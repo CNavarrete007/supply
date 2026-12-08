@@ -166,7 +166,8 @@ bad = [
     ('sin requisición', payload(requisition_id=''), ('f.pdf', 'application/pdf', pdf()), 'requisition'),
     ('número vacío', payload(invoice_number=''), ('f.pdf', 'application/pdf', pdf()), 'number'),
     ('número con caracteres no permitidos', payload(invoice_number='A#1'), ('f.pdf', 'application/pdf', pdf()), 'number'),
-    ('UUID con formato inválido', payload(fiscal_uuid='1234'), ('f.pdf', 'application/pdf', pdf()), 'uuid'),
+    ('UUID / Folio fiscal de más de 64 caracteres (límite de la columna)', payload(fiscal_uuid='X' * 65), ('f.pdf', 'application/pdf', pdf()), 'uuid'),
+    ('UUID / Folio fiscal con «€» (la columna es ASCII)', payload(fiscal_uuid='Folio 100 €'), ('f.pdf', 'application/pdf', pdf()), 'uuid'),
     ('vencimiento anterior a la emisión', payload(due_date=(date.today() - timedelta(days=3)).isoformat()), ('f.pdf', 'application/pdf', pdf()), 'due'),
     ('fecha de emisión futura', payload(issue_date=(date.today() + timedelta(days=3)).isoformat(), due_date=''), ('f.pdf', 'application/pdf', pdf()), 'issue'),
     ('moneda no permitida', payload(currency='GBP'), ('f.pdf', 'application/pdf', pdf()), 'currency'),
@@ -182,16 +183,15 @@ bad = [
     ('ejecutable renombrado a .pdf', payload(), ('f.pdf', 'application/pdf', b'MZ\x90\x00' + os.urandom(64)), 'file'),
     ('XML con DOCTYPE (entidades externas)', payload(), ('f.xml', 'application/xml', b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x>&e;</x>'), 'file'),
     ('XML mal formado', payload(), ('f.xml', 'application/xml', b'<cfdi:Comprobante><a></cfdi:Comprobante>'), 'file'),
-    ('XML del CFDI sin capturar su UUID', payload(), ('f.xml', 'application/xml', cfdi(U())), 'uuid'),
     ('UUID distinto al del timbre del XML', payload(fiscal_uuid=U()), ('f.xml', 'application/xml', cfdi(U())), 'uuid'),
 ]
 for name, p, f, field in bad:
     s, o = adm.create(p, f)
     check(f'422 {name} (campo {field})', s == 422 and fld(o) == field, (s, o))
-s, o = adm.create(payload(fiscal_uuid='6F9619FF-8B86-DO11-B42D-00C04FC964FF'), ('f.pdf', 'application/pdf', pdf()))
-check('422 UUID con la letra O: el mensaje señala «O» y sugiere el número 0', s == 422 and fld(o) == 'uuid' and '«O»' in o['error']['message'] and 'número 0' in o['error']['message'], (s, o))
-s, o = adm.create(payload(fiscal_uuid='6F9619FF-8B86-D011-B42D-00C04FC964F'), ('f.pdf', 'application/pdf', pdf()))
-check('422 UUID incompleto: el mensaje dice cuántos dígitos tiene (31 de 32)', s == 422 and fld(o) == 'uuid' and '31 de 32' in o['error']['message'], (s, o))
+s, o = adm.create(payload(fiscal_uuid='Folio 100 €'), ('f.pdf', 'application/pdf', pdf()))
+check('422 «€» en UUID / Folio fiscal: el mensaje señala el carácter y explica que la base lo guarda en ASCII', s == 422 and fld(o) == 'uuid' and '«€»' in o['error']['message'] and 'ASCII' in o['error']['message'], (s, o))
+s, o = adm.create(payload(fiscal_uuid='X' * 65), ('f.pdf', 'application/pdf', pdf()))
+check('422 UUID / Folio fiscal de 65 caracteres: el mensaje da el máximo (64) y cuántos tiene', s == 422 and fld(o) == 'uuid' and 'Máximo 64' in o['error']['message'] and 'tiene 65' in o['error']['message'], (s, o))
 s, o = adm.create(payload(), ('f.pdf', 'application/pdf', pdf()), extra={'requisition_id': req['id']})
 check('422 campo de formulario extra (solo payload y file)', s == 422 and fld(o) == 'payload', (s, o))
 s, o = adm.create(payload(requisition_id=str(uuid.uuid4())), ('f.pdf', 'application/pdf', pdf()))
@@ -325,3 +325,34 @@ check('eliminar otra vez → 404', s == 404, (s, o))
 check('la matriz ya no la cuenta', adm.get('/api/v1/invoices?page=1&page_size=1')['total'] == before_total + 1)
 s, c = adm.create(payload(invoice_number=NUM + '-2', subtotal='', taxes='80.00', total='580.00'), ('Factura QA 2.pdf', 'application/pdf', P2))
 check('el número y el archivo de la eliminada quedan libres: se registran de nuevo (201, folio nuevo)', s == 201 and c.get('folio') not in (a['folio'], b['folio']), (s, c))
+
+# ---------- «UUID / Folio fiscal» de captura libre (8 dic 2026) ----------
+FT = ' Folio en trámite DO11-1234 ab\u00a0'
+s, f1 = adm.create(payload(invoice_number=NUM + '-4', fiscal_uuid=FT), ('Factura QA 4.pdf', 'application/pdf', pdf()))
+it = adm.get(f"/api/v1/invoices/{f1.get('id')}")['item'] if s == 201 else {}
+check('201 texto libre (letra O, guiones, minúsculas, acento): se guarda como se escribió, sin acento ni espacios en los extremos', s == 201 and it.get('fiscal_uuid') == 'Folio en tramite DO11-1234 ab', (s, f1, it.get('fiscal_uuid')))
+s, f2 = adm.create(payload(invoice_number=NUM + '-5', fiscal_uuid='Folio en tramite DO11-1234 ab'), ('Factura QA 5.pdf', 'application/pdf', pdf()))
+check('201 el mismo texto libre en otra factura (solo un UUID real del CFDI se considera duplicado)', s == 201, (s, f2))
+s, f3 = adm.create(payload(invoice_number=NUM + '-6', fiscal_uuid='1234'), ('Factura QA 6.pdf', 'application/pdf', pdf()))
+check('201 «1234» (antes 422 por formato) y «X» × 64 caben', s == 201 and adm.get(f"/api/v1/invoices/{f3.get('id')}")['item']['fiscal_uuid'] == '1234', (s, f3))
+s, f4 = adm.create(payload(invoice_number=NUM + '-7', fiscal_uuid='X' * 64), ('Factura QA 7.pdf', 'application/pdf', pdf()))
+check('201 texto libre de exactamente 64 caracteres', s == 201 and adm.get(f"/api/v1/invoices/{f4.get('id')}")['item']['fiscal_uuid'] == 'X' * 64, (s, f4))
+U3 = U(); X3 = cfdi(U3)
+s, f5 = adm.create(payload(invoice_number=NUM + '-8'), ('CFDI QA 8.xml', 'application/xml', X3))
+check('201 campo vacío con XML del CFDI: se guarda el UUID del timbre (antes 422 UUID_FROM_XML)', s == 201 and adm.get(f"/api/v1/invoices/{f5.get('id')}")['item']['fiscal_uuid'] == U3, (s, f5))
+s, f6 = adm.create(payload(invoice_number=NUM + '-9', fiscal_uuid='Pendiente de timbrar'), ('CFDI QA 9.xml', 'application/xml', cfdi(U())))
+check('201 texto libre con XML del CFDI: se respeta lo capturado', s == 201 and adm.get(f"/api/v1/invoices/{f6.get('id')}")['item']['fiscal_uuid'] == 'Pendiente de timbrar', (s, f6))
+s, f7 = adm.create(payload(invoice_number=NUM + '-10', fiscal_uuid=U3 + ' sustituye a la anterior'), ('Factura QA 10.pdf', 'application/pdf', pdf()))
+check('201 un UUID seguido de una nota se guarda completo, como texto libre (no se recorta a 36)', s == 201 and adm.get(f"/api/v1/invoices/{f7.get('id')}")['item']['fiscal_uuid'] == U3 + ' sustituye a la anterior', (s, f7))
+U5 = U()
+s, f8 = adm.create(payload(invoice_number=NUM + '-11', fiscal_uuid='Folio fiscal:\n' + U5.lower()), ('Factura QA 11.pdf', 'application/pdf', pdf()))
+check('201 «Folio fiscal:» + UUID en minúsculas (copiado del PDF) → solo el UUID, 8-4-4-4-12 en mayúsculas', s == 201 and adm.get(f"/api/v1/invoices/{f8.get('id')}")['item']['fiscal_uuid'] == U5, (s, f8))
+fe = lambda **kw: {k: v for k, v in payload(invoice_number=NUM + '-4', **kw).items() if k != 'requisition_id'}
+s, o = adm.call('PUT', f"{F}/{f1.get('id')}", fe(fiscal_uuid='otro folio libre'), match=1)
+check('200 edición a otro texto libre → versión 2, solo cambia fiscal_uuid', s == 200 and o.get('version') == 2 and o.get('changed') == ['fiscal_uuid']
+      and adm.get(f"/api/v1/invoices/{f1.get('id')}")['item']['fiscal_uuid'] == 'otro folio libre', (s, o))
+U4 = U()
+s, o = adm.call('PUT', f"{F}/{f1.get('id')}", fe(fiscal_uuid=U4.replace('-', '').lower()), match=2)
+check('200 edición a un UUID sin guiones y en minúsculas → se guarda 8-4-4-4-12 en mayúsculas', s == 200 and adm.get(f"/api/v1/invoices/{f1.get('id')}")['item']['fiscal_uuid'] == U4, (s, o))
+s, o = adm.call('PUT', f"{F}/{f3.get('id')}", {k: v for k, v in payload(invoice_number=NUM + '-6', fiscal_uuid=' ' + U3.lower()).items() if k != 'requisition_id'}, match=1)
+check('409 editar a un UUID real ya registrado (DUPLICATE_UUID) aunque se escriba en minúsculas', s == 409 and err(o) == 'DUPLICATE_UUID' and fld(o) == 'uuid', (s, o))

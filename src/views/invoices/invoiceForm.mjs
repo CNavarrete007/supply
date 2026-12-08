@@ -9,14 +9,15 @@ export const STATUSES = [['registered', 'Registrada', 'Recorded'], ['pending_pay
 export const FORM_STATUSES = STATUSES.filter(s => s[0] !== 'cancelled');
 export const FILE_TYPES = ['application/pdf', 'application/xml', 'text/xml', 'image/png', 'image/jpeg'];
 export const FILE_MAX = 8 * 1024 * 1024; // igual que el servidor (8 MiB)
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUMBER = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,39}$/;
 /** Ejemplo del formato del UUID del CFDI (también lo usa el placeholder del campo). */
 export const UUID_EXAMPLE = '6F9619FF-8B86-D011-B42D-00C04FC964FF';
-/** Caracteres que se aceptan al pegar en «UUID / Folio fiscal» antes de normalizar (prefijo, espacios o saltos del PDF). */
-export const UUID_INPUT_MAX = 80;
-// Espacios, saltos de línea y caracteres invisibles que agregan el PDF o el portapapeles; guiones tipográficos → «-».
-const UUID_BLANKS = /[\s\u00A0\u180E\u200B-\u200D\u2060\uFEFF]/g;
+/** «UUID / Folio fiscal» es de captura LIBRE; el único límite es la columna invoices.fiscal_uuid: VARCHAR(64) en ASCII. */
+export const UUID_MAX = 64;
+// Lo que agregan el PDF o el portapapeles y la columna ASCII no guarda: espacios Unicode → espacio, invisibles → nada,
+// guiones tipográficos → «-». Los acentos se quitan (á → a, ñ → n) a la vista de quien captura.
+const UNI_SPACES = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
+const INVISIBLE = /[\u180E\u200B-\u200D\u2060\uFEFF]/g;
 const UUID_DASHES = /[\u2010-\u2015\u2212\u2E3A\u2E3B\uFE58\uFE63\uFF0D]/g;
 const DEC = /^\d{1,15}(\.\d{1,2})?$/;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -49,37 +50,42 @@ export function contextDefaults(ctx) {
 }
 
 /** "Calcular total": subtotal + impuestos (2 decimales); null cuando falta o es inválido alguno. */
-/**
- * Normaliza lo que se escribe o pega en «UUID / Folio fiscal»: quita espacios, saltos de línea e invisibles, cambia los guiones
- * tipográficos (–, —, −) por «-», toma el UUID aunque venga con texto alrededor («UUID: …», «Folio fiscal …») y da formato
- * 8-4-4-4-12 a 32 dígitos hexadecimales sin guiones o con los guiones fuera de lugar. Un UUID completo queda en MAYÚSCULAS (como
- * en el timbre del SAT); una captura incompleta conserva lo escrito para no mover el cursor. Mismo criterio que el servidor.
- */
-export function normalizeUuid(raw) {
-  const s = String(raw ?? '').replace(UUID_BLANKS, '').replace(UUID_DASHES, '-');
-  const found = /[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/.exec(s);
-  if (found && (found[0].length === s.length || !/[0-9A-Fa-f]/.test(s.slice(0, found.index).slice(-1) + s.slice(found.index + 36, found.index + 37)))) return found[0].toUpperCase();
-  const hex = s.replace(/-/g, '');
-  if (/^[0-9A-Fa-f]{32}$/.test(hex)) return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`.toUpperCase();
-  return s.slice(0, UUID_INPUT_MAX);
+/** UUID del CFDI (8-4-4-4-12, MAYÚSCULAS) si TODO el texto lo es, aunque traiga espacios, saltos de línea, minúsculas, guiones de más o de
+ * menos, o «UUID:» / «Folio fiscal» delante (como se copia del PDF); null si es texto libre (p. ej. un UUID seguido de una nota).
+ * Sirve para dar formato y para comparar (duplicados, timbre del XML). Mismo criterio que InvoiceWriteInput::uuidKey. */
+export function uuidKey(raw) {
+  const s = String(raw ?? '').replace(INVISIBLE, '').replace(UUID_DASHES, '-').replace(/[\s   -   　]+/g, '')
+    .replace(/^(?:uuid|folio-?fiscal)[:.#-]?/i, '');
+  const hex = /^[0-9A-Fa-f-]+$/.test(s) ? s.replace(/-/g, '') : '';
+  return hex.length === 32 ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`.toUpperCase() : null;
 }
 
-/** Motivo concreto por el que un UUID no es válido (null si es válido o está vacío). */
+/**
+ * Captura LIBRE de «UUID / Folio fiscal» (8 dic 2026, a petición del usuario): se conserva lo que se escribe, con espacios y en
+ * cualquier formato. Solo se adapta lo que la columna ASCII no puede guardar (espacios Unicode, invisibles, guiones tipográficos y
+ * acentos). Con format (al pegar, al salir del campo y al guardar), si todo el texto es un UUID del CFDI (también pegado del PDF con
+ * espacios o en minúsculas) queda como 8-4-4-4-12 en MAYÚSCULAS. Mientras se teclea (format = false) no se le da formato, para no
+ * perder un espacio o una nota escrita después de un UUID completo.
+ */
+export function normalizeUuid(raw, format = true) {
+  const s = String(raw ?? '').replace(UNI_SPACES, ' ').replace(INVISIBLE, '').replace(UUID_DASHES, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return (format && uuidKey(s)) || s;
+}
+
+/** Único motivo para no aceptar el texto: lo que la columna no guarda (más de 64 caracteres o símbolos fuera de ASCII). null si se acepta. */
 export function uuidProblem(value, en = false) {
   const m = (es, e) => (en ? e : es);
-  const u = normalizeUuid(value);
-  if (!u || UUID.test(u)) return null;
-  const bad = [...new Set(u.replace(/[0-9A-Fa-f-]/g, ''))];
-  if (bad.length) {
-    const hint = bad.some(c => c === 'O' || c === 'o') ? m(' ¿Escribiste la letra O en lugar del número 0?', ' Did you type the letter O instead of the digit 0?')
-      : bad.some(c => /[IiLl]/.test(c)) ? m(' ¿Escribiste la letra I o L en lugar del número 1?', ' Did you type the letter I or L instead of the digit 1?') : '';
-    return m(`El UUID solo admite números 0-9, letras A-F y guiones; revisa: ${bad.slice(0, 6).map(c => `«${c}»`).join(', ')}.${hint}`,
-      `The UUID only allows digits 0-9, letters A-F and dashes; check: ${bad.slice(0, 6).map(c => `"${c}"`).join(', ')}.${hint}`);
-  }
-  const digits = u.replace(/-/g, '').length;
-  return m(`El UUID tiene ${digits} de 32 dígitos: debe quedar como 8-4-4-4-12 (36 caracteres con guiones), p. ej. ${UUID_EXAMPLE}.`,
-    `The UUID has ${digits} of 32 digits: it must look like 8-4-4-4-12 (36 characters with dashes), e.g. ${UUID_EXAMPLE}.`);
+  const u = clean(normalizeUuid(value)).replace(/[\u0000-\u001f\u007f]+/g, ' ');
+  if (!u) return null;
+  const bad = [...new Set(u.replace(/[\u0020-\u007e]/g, ''))];
+  if (bad.length) return m(`Este campo se guarda solo con letras sin acento, números y signos comunes (la base de datos lo guarda en ASCII); revisa: ${bad.slice(0, 6).map(c => `«${c}»`).join(', ')}.`,
+    `This field only stores letters without accents, digits and common symbols (ASCII); check: ${bad.slice(0, 6).map(c => `"${c}"`).join(', ')}.`);
+  if (u.length > UUID_MAX) return m(`Máximo ${UUID_MAX} caracteres (límite de la base de datos); tiene ${u.length}.`, `At most ${UUID_MAX} characters (database limit); it has ${u.length}.`);
+  return null;
 }
+
+/** Texto que se envía al servidor: el UUID con formato si lo es; si no, lo escrito, sin espacios al inicio o al final. */
+export const uuidPayload = raw => clean(normalizeUuid(raw)).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
 
 export function computeTotal(f) {
   const s = num(f.subtotal); const t = clean(f.taxes) === '' ? 0 : num(f.taxes);
@@ -100,9 +106,10 @@ export function validateInvoice(f, { readiness = null, invoices = [], editing = 
   if (!number) errors.number = m('Indica el número de factura.', 'Enter the invoice number.');
   else if (!NUMBER.test(number)) errors.number = m('Número inválido (letras, números, espacio, punto, guion o diagonal; máximo 40).', 'Invalid number (letters, numbers, space, dot, dash or slash; max 40).');
   else if (invoices.some(v => clean(v.invoice_number).toLowerCase() === number.toLowerCase() && v.id !== editing?.id && v.state !== 'cancelled')) errors.number = m('Ya existe una factura vigente con ese número en esta requisición.', 'A current invoice with that number already exists for this requisition.');
-  const uuid = clean(f.uuid) === clean(original?.uuid) ? clean(f.uuid) : normalizeUuid(f.uuid);
-  if (uuid && !UUID.test(uuid) && uuid !== clean(original?.uuid)) errors.uuid = uuidProblem(uuid, en);
-  else if (uuid && invoices.some(v => clean(v.fiscal_uuid).toLowerCase() === uuid.toLowerCase() && v.id !== editing?.id)) errors.uuid = m('Ese UUID ya está registrado en otra factura.', 'That UUID is already recorded on another invoice.');
+  // «UUID / Folio fiscal» es de captura libre: solo se revisa lo que la base no guarda y que un UUID real del CFDI no se repita.
+  const uuid = uuidPayload(f.uuid); const key = uuidKey(uuid);
+  if (uuid && uuid !== clean(original?.uuid) && uuidProblem(uuid, en)) errors.uuid = uuidProblem(uuid, en);
+  else if (key && invoices.some(v => uuidKey(v.fiscal_uuid) === key && v.id !== editing?.id)) errors.uuid = m('Ese UUID ya está registrado en otra factura.', 'That UUID is already recorded on another invoice.');
   if (!f.issue) errors.issue = m('Indica la fecha de emisión.', 'Enter the issue date.');
   else if (!validDate(f.issue)) errors.issue = m('Fecha inválida.', 'Invalid date.');
   else if (today && f.issue > today) errors.issue = m('La fecha de emisión no puede ser futura.', 'The issue date cannot be in the future.');
@@ -139,7 +146,7 @@ export function changedInvoiceFields(f, original, en = false) {
   if (!original) return [];
   const m = (es, e) => (en ? e : es);
   const L = { number: m('número', 'number'), uuid: 'UUID', issue: m('emisión', 'issue date'), due: m('vencimiento', 'due date'), currency: m('moneda', 'currency'), status: m('estatus', 'status'), issuer: m('emisor', 'issuer'), receiver: m('receptor', 'receiver'), subtotal: 'subtotal', taxes: m('impuestos', 'taxes'), total: 'total', terms: m('condiciones', 'terms'), notes: m('observaciones', 'notes') };
-  const out = Object.keys(L).filter(k => clean(f[k]) !== clean(original[k])).map(k => L[k]);
+  const out = Object.keys(L).filter(k => (k === 'uuid' ? uuidPayload(f[k]) !== uuidPayload(original[k]) : clean(f[k]) !== clean(original[k]))).map(k => L[k]);
   if (f.file) out.push(m('archivo', 'file'));
   return out;
 }
@@ -164,7 +171,7 @@ export const fileSize = n => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).
 const amountText = v => clean(v).replace(/,/g, '');
 /** Formulario → cuerpo de POST (con requisition_id) o de PUT (sin él). Importes sin separador de miles; el servidor vuelve a validar. */
 export function invoicePayload(f, create = true) {
-  const p = { invoice_number: clean(f.number), fiscal_uuid: normalizeUuid(f.uuid), issue_date: clean(f.issue), due_date: clean(f.due), currency: f.currency, status: f.status,
+  const p = { invoice_number: clean(f.number), fiscal_uuid: uuidPayload(f.uuid), issue_date: clean(f.issue), due_date: clean(f.due), currency: f.currency, status: f.status,
     issuer: clean(f.issuer), receiver: clean(f.receiver), subtotal: amountText(f.subtotal), taxes: amountText(f.taxes), total: amountText(f.total),
     payment_terms: clean(f.terms), notes: clean(f.notes) };
   return create ? { requisition_id: f.requisition, ...p } : p;

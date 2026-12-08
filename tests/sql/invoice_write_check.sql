@@ -21,8 +21,8 @@ UNION ALL SELECT '05 sin evento invoice.recorded', COUNT(*) FROM invoices i
   WHERE i.calculation_version = 'sf-inv-v1' AND NOT EXISTS (SELECT 1 FROM workflow_events w WHERE w.entity_id = i.id AND w.workflow_code = 'invoice' AND w.action_code = 'invoice.recorded')
 UNION ALL SELECT '06 sin bitácora invoice.create', COUNT(*) FROM invoices i
   WHERE i.calculation_version = 'sf-inv-v1' AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.subject_entity_id = i.id AND a.module_code = 'invoices' AND a.action_code = 'invoice.create')
-UNION ALL SELECT '07 UUID repetido entre facturas no eliminadas', COUNT(*) FROM (SELECT i.organization_id, i.fiscal_uuid FROM invoices i JOIN business_entities e ON e.id = i.id
-  WHERE i.fiscal_uuid IS NOT NULL AND e.archived_at IS NULL GROUP BY i.organization_id, i.fiscal_uuid HAVING COUNT(*) > 1 AND SUM(i.calculation_version = 'sf-inv-v1') > 0) d
+UNION ALL SELECT '07 UUID del CFDI repetido entre facturas no eliminadas (el texto libre puede repetirse)', COUNT(*) FROM (SELECT i.organization_id, UPPER(i.fiscal_uuid) AS u FROM invoices i JOIN business_entities e ON e.id = i.id
+  WHERE i.fiscal_uuid REGEXP '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$' AND e.archived_at IS NULL GROUP BY i.organization_id, UPPER(i.fiscal_uuid) HAVING COUNT(*) > 1 AND SUM(i.calculation_version = 'sf-inv-v1') > 0) d
 UNION ALL SELECT '08 total distinto de subtotal + impuestos', COUNT(*) FROM invoices i
   WHERE i.calculation_version = 'sf-inv-v1' AND ABS(i.total_amount - (COALESCE(i.subtotal_amount, 0) + COALESCE(i.tax_amount, 0))) > 0.01
 UNION ALL SELECT '09 eliminada sin liberar su número', COUNT(*) FROM invoices i JOIN business_entities e ON e.id = i.id
