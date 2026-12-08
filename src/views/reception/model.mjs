@@ -23,6 +23,7 @@ export const tone = code => {
 const REASONS = { partial: ['Recepción parcial', 'Partial receipt'], rejected: ['Piezas rechazadas', 'Rejected units'], quality: ['Calidad con observaciones', 'Quality findings'], documentation: ['Documentación incompleta', 'Incomplete documents'], progress_unknown: ['Avance sin registrar', 'Progress not recorded'] };
 export const reasonLabel = (code, en = false) => REASONS[code]?.[en ? 1 : 0] ?? String(code);
 export const pct = v => (v === null || v === undefined ? '—' : `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2 })}%`);
+export const money = (v, cur) => (v === null || v === undefined || v === '' ? '—' : `$${Number(v).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${cur && cur !== 'MXN' ? ` ${cur}` : ''}`);
 export const qty = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-MX', { maximumFractionDigits: 4 }));
 export const shortHash = h => (h ? `SHA-256 ${String(h).slice(0, 12)}…` : null);
 export const bytes = n => (n === null || n === undefined ? '—' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);

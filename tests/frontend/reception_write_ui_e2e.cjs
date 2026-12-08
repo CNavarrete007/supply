@@ -72,13 +72,10 @@ const png = (w, h, seed) => {
     const recIn = k => rfm.getByLabel(`Recibido ahora #${k}`, { exact: true }); const rejIn = k => rfm.getByLabel(`Rechazado ahora #${k}`, { exact: true });
     const save = () => rfm.getByRole('button', { name: /Guardar recepción|Guardando/ });
     const msg = async () => { const m = page.getByTestId('reception-save-msg'); await m.waitFor(); return [await m.getAttribute('data-kind'), flat(await m.innerText())]; };
-    const pick = async folio => {
-      const w = page.waitForResponse(r => r.url().includes('/reception/orders?') && r.url().includes(`q=${folio}`));
-      await rfm.getByLabel('Buscar orden de compra').fill(folio); await w;
-      await fld('Orden de compra').locator(`option[value="${po.id}"]`).waitFor({ state: 'attached' });
-      await fld('Orden de compra').selectOption(po.id); await page.getByTestId('reception-line').first().waitFor();
-    };
-    await pick(po.folio);
+    // Selector sin buscador (como el diseño): lista todas las OC.
+    await fld('Orden de compra').locator(`option[value="${po.id}"]`).waitFor({ state: 'attached' });
+    await fld('Orden de compra').selectOption(po.id); await page.getByTestId('reception-line').first().waitFor();
+    check('contexto de la OC: Requisición · Total · Compromiso', flat(await page.getByTestId('order-context').innerText()).includes(`Requisición: ${reqFolio} · Total: $`));
 
     // 1 · Recepción parcial por partida con rechazo, nota y 2 fotografías.
     await fld('Tipo de recepción').selectOption('partial');
@@ -92,7 +89,7 @@ const png = (w, h, seed) => {
     await rfm.getByLabel('Fotografías de recepción').setInputFiles([{ name: 'descarga.png', mimeType: 'image/png', buffer: png(64, 48, Number(n)) }, { name: 'etiqueta.png', mimeType: 'image/png', buffer: png(48, 64, Number(n) + 50) }]);
     await page.getByTestId('reception-photo-count').filter({ hasText: '2 fotografías' }).waitFor();
     const pctAfter = Math.round((rec1 - 1) / ordered * 10000) / 100;
-    check('recepción: % tras guardar calculado con lo aceptado', await fld('Cantidad / % recibido').inputValue() === `${pctAfter.toLocaleString('es-MX', { maximumFractionDigits: 2 })} % tras esta recepción`, await fld('Cantidad / % recibido').inputValue());
+    check('recepción: % tras guardar calculado con lo aceptado', await fld('Cantidad / % recibido').inputValue() === pctAfter.toLocaleString('es-MX', { maximumFractionDigits: 2 }), await fld('Cantidad / % recibido').inputValue());
     cutNext = true;
     await save().click();
     let [kind, text] = await msg();
@@ -118,12 +115,13 @@ const png = (w, h, seed) => {
     check('fotografía guardada: visor con la imagen JPG', (await viewer.locator('img').getAttribute('src')).startsWith('data:image/jpeg'));
     await shot(page, 'recw_1_recepcion');
     await viewer.getByRole('button', { name: /Cerrar/ }).click();
-    check('OC tras la 1.ª recepción: avance de la serie en la cabecera', flat(await page.getByTestId('order-reception').innerText()).includes(`Recibido: ${pctAfter.toLocaleString('es-MX', { maximumFractionDigits: 2 })}%`), flat(await page.getByTestId('order-reception').innerText()).slice(0, 300));
+    await page.waitForFunction(([id, t]) => (document.querySelector(`select[aria-label="Orden de compra"] option[value="${id}"]`)?.textContent || '').includes(t), [po.id, `${pctAfter} % recibido`], { timeout: 10000 }).catch(() => {});
+    check('OC tras la 1.ª recepción: avance de la serie en el selector', (await fld('Orden de compra').locator(`option[value="${po.id}"]`).innerText()).includes(`${pctAfter} % recibido`), await fld('Orden de compra').locator(`option[value="${po.id}"]`).innerText());
 
     // 2 · Carrera: «Limpiar» (conserva la OC) → Total carga lo pendiente; otra sesión recibe 1 pieza de la partida 2 → 409 + recarga.
     await rfm.getByRole('button', { name: /^.{0,3}Limpiar$/ }).click();
     const out1 = q1 - (rec1 - 1);
-    check('Limpiar desbloquea y Total carga lo pendiente por partida', await recIn(l1.line_number).inputValue() === String(out1) && await recIn(l2.line_number).inputValue() === String(q2) && await fld('Cantidad / % recibido').inputValue() === '100 % tras esta recepción');
+    check('Limpiar desbloquea y Total carga lo pendiente por partida', await recIn(l1.line_number).inputValue() === String(out1) && await recIn(l2.line_number).inputValue() === String(q2) && await fld('Cantidad / % recibido').inputValue() === '100');
     const csrf = (await api('/api/v1/auth/csrf')).csrf_token;
     const other = await page.request.post(UI + '/api/v1/reception/receipts', { headers: { 'Content-Type': 'application/json', 'X-SF-CSRF': csrf, Origin: UI, 'Idempotency-Key': crypto.randomUUID() },
       data: { purchase_order_id: po.id, receipt_date: today, type: 'partial', quality: 'conforme', documentation: 'completa', evidence: null, notes: null, lines: [{ line_number: l2.line_number, received: '1', rejected: '0' }], photos: [] } });
@@ -145,7 +143,7 @@ const png = (w, h, seed) => {
     [kind, text] = await msg();
     const k = posts.filter(p => p.path.endsWith('/receipts')).map(p => p.key);
     check('recepción Total guardada: OC al 100 % (completa) con llave nueva', res2.status() === 201 && body2.complete === true && body2.received_percent === 100 && kind === 'success' && text.includes('100 % (completa)') && k[2] !== k[3] && k[3] !== k[0], `${JSON.stringify(body2).slice(0, 200)} ${text}`);
-    await rfm.getByRole('button', { name: /Nueva recepción/ }).click();
+    await rfm.getByRole('button', { name: /^.{0,3}Limpiar$/ }).click();
     await page.waitForFunction(id => document.querySelector(`select[aria-label="Orden de compra"] option[value="${id}"]`)?.disabled === true, po.id);
     check('OC completa: deshabilitada en el selector («— completa»)', (await fld('Orden de compra').locator(`option[value="${po.id}"]`).innerText()).includes('— completa'));
 

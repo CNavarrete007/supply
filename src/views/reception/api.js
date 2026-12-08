@@ -17,6 +17,15 @@ const qs = o => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== un
 const one = (path, id, signal) => (UUID.test(String(id)) ? getJson(`${path}/${encodeURIComponent(id)}`, signal) : Promise.reject(new Error('Identificador inválido.')));
 export const receptionMatrix = (o = {}, s) => getJson(`/api/v1/reception/matrix?${qs({ page: 1, page_size: 25, ...o })}`, s);
 export const receptionOrders = (o = {}, s) => getJson(`/api/v1/reception/orders?${qs({ page: 1, page_size: 50, ...o })}`, s);
+/** Todas las OC para el selector de la tarjeta 1 (sin buscador, como el diseño): páginas de 50, hasta 2000 órdenes. */
+export async function receptionOrdersAll(o = {}, s) {
+  const first = await receptionOrders({ ...o, page: 1, page_size: 50 }, s);
+  const pages = Math.min(40, Math.ceil((Number(first.total) || 0) / 50));
+  const rest = [];
+  for (let p = 2; p <= pages; p += 1) rest.push(await receptionOrders({ ...o, page: p, page_size: 50 }, s));
+  const items = [first, ...rest].flatMap(r => r.items || []);
+  return { ...first, items, page: 1, page_size: items.length };
+}
 export const receptionOrder = (id, s) => one('/api/v1/reception/orders', id, s);
 export const receiptDetail = (id, s) => one('/api/v1/reception/receipts', id, s);
 export const deliveryDetail = (id, s) => one('/api/v1/reception/deliveries', id, s);

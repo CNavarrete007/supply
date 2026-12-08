@@ -260,7 +260,7 @@ final class ReceptionReadRepository
         $series = '(SELECT s2.id FROM purchase_orders s2 WHERE s2.organization_id=po.organization_id AND s2.series_public_id=po.series_public_id)';
         $state = PurchaseOrderReadRepository::STATE;
         $rows = $this->rows(<<<SQL
-            SELECT e.public_id AS id,po.id AS db_id,po.folio,po.version_number,po.commitment_date,po.series_public_id AS series_id,s.legal_name AS supplier_name,
+            SELECT e.public_id AS id,po.id AS db_id,po.folio,po.version_number,po.commitment_date,po.series_public_id AS series_id,s.legal_name AS supplier_name,po.currency_code AS currency,po.total_amount,
                    (SELECT GROUP_CONCAT(DISTINCT r.folio ORDER BY r.folio SEPARATOR ', ') FROM purchase_order_requisitions pr JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id WHERE pr.organization_id=po.organization_id AND pr.purchase_order_id=po.id) AS requisitions,
                    (SELECT GROUP_CONCAT(DISTINCT c.legal_name ORDER BY c.legal_name SEPARATOR ', ') FROM purchase_order_requisitions pr JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id WHERE pr.organization_id=po.organization_id AND pr.purchase_order_id=po.id) AS client_name,
                    (SELECT COUNT(*) FROM goods_receipts gr WHERE gr.organization_id=po.organization_id AND gr.purchase_order_id IN {$series}) AS receipt_count,
@@ -285,7 +285,7 @@ final class ReceptionReadRepository
             unset($r['legacy_percent'], $r['line_received']);
         }
         unset($r);
-        self::num($rows, ['version_number', 'receipt_count'], ['ordered_qty']);
+        self::num($rows, ['version_number', 'receipt_count'], ['ordered_qty', 'total_amount']);
         return $rows;
     }
 

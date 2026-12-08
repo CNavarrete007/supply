@@ -16,6 +16,8 @@ const flat = s => String(s).replace(/\s+/g, ' ');
 // Waits (up to 5 s) until the rendered text starts with the expected value: avoids reading before React paints the response.
 const settled = async (page, loc, prefix) => { let t = ''; for (let i = 0; i < 25; i++) { t = flat(await loc.innerText()); if (t.startsWith(prefix)) break; await page.waitForTimeout(200); } return t; };
 const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2 })}%`;
+const money = (v, cur) => `$${Number(v).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${cur && cur !== 'MXN' ? ` ${cur}` : ''}`;
+const ctxLine = o => `Requisición: ${o.requisitions || '—'} · Total: ${money(o.total_amount, o.currency)} · Compromiso: ${o.commitment_date ? String(o.commitment_date).slice(0, 10) : '—'}`;
 
 (async () => {
   const browser = await chromium.launch();
@@ -162,8 +164,9 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     await page.getByTestId('receipt-detail').waitFor();
     const o3 = (await api('/api/v1/reception/orders?q=OC-QA-0003&page=1&page_size=50')).items.find(o => o.folio === 'OC-QA-0003');
     check('abre la OC vigente de la serie (Rev. 1), aunque no esté en la primera página del selector', (await page.getByRole('combobox', { name: 'Orden de compra' }).inputValue()) === o3.id);
-    const od = flat(await page.getByTestId('order-reception').innerText());
-    check('ordenado vs recibido de la serie', od.includes(`Recibido: ${pct(o3.received_percent)} (Parcial)`) && od.includes('Instrumento sintético'), od.slice(0, 400));
+    const oc3 = flat(await page.getByTestId('order-context').innerText());
+    check('contexto de la OC como el diseño: OC · proveedor / Requisición · Total · Compromiso', oc3.startsWith(`${o3.folio} Rev. 1 · ${o3.supplier_name}`) && oc3.includes(ctxLine(o3)), oc3);
+    check('partidas de la serie bajo el contexto de la OC', flat(await page.getByTestId('reception-lines').innerText()).includes('Instrumento sintético'));
     const rd = flat(await page.getByTestId('receipt-detail').innerText());
     check('detalle de recepción histórica: 50 % y aceptación pendiente desde la entrega', rd.includes('REC-QA-0003') && rd.includes('50%') && rd.includes('Pendiente (entrega)') && rd.includes('Histórico (encabezado)'), rd.slice(0, 400));
     const rfm = page.getByTestId('reception-form'); await rfm.waitFor();
@@ -175,31 +178,30 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('OC con recepciones históricas por %: no admite recepción por partida (sin POST)', flat(await page.getByTestId('reception-save-msg').innerText()).includes('OC-QA-0003 tiene recepciones históricas por porcentaje'));
 
     // 1 · Registro de recepción por partida: validado contra la OC y fotografías comprimidas. Esta prueba NO guarda (sin POST).
-    await rfm.getByRole('button', { name: /Nueva recepción/ }).click();
-    const rft = flat(await rfm.innerText());
-    check('registro: título, explicación, Paso 6 y modo nueva captura', ['Registro de recepción', 'Documenta la recepción física del suministro, cantidad, calidad, documentos y evidencia fotográfica.', 'Paso 6 · Recepción', 'Modo nueva captura activo.'].every(x => rft.includes(x)), rft.slice(0, 300));
     const fld = l => rfm.getByLabel(l, { exact: true });
+    await fld('Orden de compra').selectOption(''); await rfm.getByRole('button', { name: /^.{0,3}Limpiar$/ }).click();
+    const rft = flat(await rfm.innerText());
+    check('registro: título, explicación y Paso 6 (sin banner verde de captura)', ['Registro de recepción', 'Documenta la recepción física del suministro, cantidad, calidad, documentos y evidencia fotográfica.', 'Paso 6 · Recepción'].every(x => rft.includes(x)) && !rft.includes('Modo nueva captura activo'), rft.slice(0, 300));
+    check('registro: botones del diseño sin «+ Nueva recepción»', JSON.stringify((await rfm.locator('button').allInnerTexts()).map(t => t.replace(/^[^\p{L}]+/u, '').trim()).filter(t => ['Nueva recepción', 'Guardar recepción', 'Limpiar', 'Ir a entrega', 'Ver matriz'].includes(t))) === JSON.stringify(['Guardar recepción', 'Limpiar', 'Ir a entrega', 'Ver matriz']));
     const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
-    check('registro: valores iniciales (Total, % calculado, Conforme, Completa, hoy, folio automático)', await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === 'Selecciona la OC' && await fld('Cantidad / % recibido').getAttribute('readonly') !== null
+    check('registro: valores iniciales (Total, % calculado, Conforme, Completa, hoy, folio automático)', await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === '100' && await fld('Cantidad / % recibido').getAttribute('readonly') !== null
       && await fld('Inspección de calidad').inputValue() === 'conforme' && await fld('Documentación recibida').inputValue() === 'completa' && await fld('Fecha de recepción').inputValue() === today && await fld('Folio de recepción').inputValue() === 'Automático');
     check('registro: opciones del diseño', JSON.stringify(await fld('Tipo de recepción').locator('option').allInnerTexts()) === '["Total","Parcial"]' && JSON.stringify(await fld('Inspección de calidad').locator('option').allInnerTexts()) === '["Conforme","Con observaciones","No conforme"]' && JSON.stringify(await fld('Documentación recibida').locator('option').allInnerTexts()) === '["Completa","Incompleta","No recibida"]');
+    check('registro: orden del diseño (campos → fotografías → contexto de la OC)', await rfm.evaluate(el => { const ph = el.querySelector('[data-testid="reception-photos"]'); const tx = [...el.querySelectorAll('div')].find(d => d.textContent === 'Selecciona una orden para visualizar su contexto.'); const obs = el.querySelector('textarea'); return !!(ph && tx && obs && (obs.compareDocumentPosition(ph) & 4) && (ph.compareDocumentPosition(tx) & 4)); }));
     check('registro: sin OC muestra "Selecciona una orden para visualizar su contexto."', await rfm.getByText('Selecciona una orden para visualizar su contexto.').isVisible() && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías' && await rfm.getByText('No se han agregado fotografías.').isVisible());
     check('registro: aviso de guardado habilitado (Master Admin) en lugar del bloqueo', await page.getByTestId('reception-write-info').isVisible() && await page.getByTestId('reception-write-notice').count() === 0 && await page.getByText(/Modo consulta MariaDB/).count() === 0);
+    await page.waitForFunction(n => document.querySelectorAll('select[aria-label="Orden de compra"] option').length - 1 >= n, orders.total);
     const opts = await fld('Orden de compra').locator('option').evaluateAll(os => os.map(o => [o.value, o.disabled, o.textContent]));
     const blocked = o => o.reception === 'complete' || o.authorized === false || Number(o.header_receipts) > 0;
     check('registro: OC completas, sin autorizar o con recepción histórica por % deshabilitadas', orders.items.every(o => opts.some(([v, dis]) => v === o.id && dis === blocked(o))), JSON.stringify(opts.slice(0, 6)));
-    check('registro: aviso cuando hay más OC que las mostradas', (await page.getByTestId('reception-orders-more').count() === 1) === (orders.total > orders.items.length));
+    check('registro: selector sin buscador con todas las OC (sin paginar)', await rfm.getByLabel('Buscar orden de compra').count() === 0 && await page.getByTestId('reception-orders-more').count() === 0 && opts.length - 1 === orders.total, `${opts.length - 1} / ${orders.total}`);
     await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
     check('registro: guardar sin OC pide seleccionarla', (await page.getByTestId('reception-save-msg').innerText()).includes('Selecciona la orden de compra.'));
-    const srch = async q => { const w = page.waitForResponse(r => r.url().includes('/reception/orders?') && r.url().includes(`q=${encodeURIComponent(q)}`)); await rfm.getByLabel('Buscar orden de compra').fill(q); return w; };
-    check('registro: búsqueda de OC en el servidor (200)', (await (await srch('OC-QA-S00')).status()) === 200);
-    await page.waitForFunction(() => [...document.querySelectorAll('select[aria-label="Orden de compra"] option')].slice(1).every(o => o.textContent.startsWith('OC-QA-S00')));
-    const sopt = await fld('Orden de compra').locator('option').evaluateAll(os => os.slice(1).map(o => [o.textContent, o.disabled]));
+    const sopt = opts.filter(([, , t]) => t.startsWith('OC-QA-S00')).map(([, d, t]) => [t, d]);
     check('registro: OC sin autorizar visibles pero deshabilitadas', sopt.length > 0 && sopt.every(([t, d]) => d && t.includes('— sin autorizar')), JSON.stringify(sopt));
     const cands = (await api('/api/v1/reception/orders?q=OC-QA-R&status=pending&page=1&page_size=50')).items.filter(o => !blocked(o));
     const tgt = cands.find(o => /^OC-QA-R\d{3}B$/.test(o.folio)) || cands[0];
     const tgtD = await api(`/api/v1/reception/orders/${tgt.id}`);
-    await srch(tgt.folio);
     await fld('Orden de compra').locator(`option[value="${tgt.id}"]`).waitFor({ state: 'attached' });
     await fld('Orden de compra').selectOption(tgt.id);
     await page.getByTestId('reception-line').first().waitFor();
@@ -208,7 +210,9 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('registro: una fila por partida con ordenado, aceptado y pendiente', await page.getByTestId('reception-line').count() === tgtD.items.length && flat(await page.getByTestId('reception-line').first().innerText()).includes(l1.description), `${tgt.folio} ${await page.getByTestId('reception-line').count()}`);
     const recIn = n => rfm.getByLabel(`Recibido ahora #${n}`, { exact: true }); const rejIn = n => rfm.getByLabel(`Rechazado ahora #${n}`, { exact: true });
     check('registro: Total carga lo pendiente de cada partida (solo lectura) y el % queda en 100', await recIn(l1.line_number).inputValue() === String(Number(l1.quantity)) && await recIn(l1.line_number).getAttribute('readonly') !== null && await rejIn(l1.line_number).isDisabled()
-      && await fld('Cantidad / % recibido').inputValue() === '100 % tras esta recepción', await fld('Cantidad / % recibido').inputValue());
+      && await fld('Cantidad / % recibido').inputValue() === '100', await fld('Cantidad / % recibido').inputValue());
+    const ocT = flat(await page.getByTestId('order-context').innerText());
+    check('registro: contexto de la OC (OC · proveedor / Requisición · Total · Compromiso)', ocT.startsWith(`${tgt.folio} · ${tgt.supplier_name}`) && ocT.includes(ctxLine(tgt)), ocT);
     await fld('Tipo de recepción').selectOption('partial');
     await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
     check('registro: Parcial exige capturar al menos una partida', (await page.getByTestId('reception-save-msg').innerText()).includes('Captura lo recibido de al menos una partida.') && await recIn(l1.line_number).inputValue() === '');
@@ -228,7 +232,7 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
     check('registro: calidad con observaciones exige describirlas', (await page.getByTestId('reception-save-msg').innerText()).includes('Describe las observaciones o la no conformidad'));
     const accepted = Number(l1.quantity) + 1, ordered = lines.reduce((n, l) => n + Number(l.quantity), 0);
-    const exp = `${(Math.round(accepted / ordered * 10000) / 100).toLocaleString('es-MX', { maximumFractionDigits: 2 })} % tras esta recepción`;
+    const exp = (Math.round(accepted / ordered * 10000) / 100).toLocaleString('es-MX', { maximumFractionDigits: 2 });
     check('registro: % acumulado calculado con lo aceptado (recibido − rechazado)', await fld('Cantidad / % recibido').inputValue() === exp, `${await fld('Cantidad / % recibido').inputValue()} ≠ ${exp}`);
     await fld('Observaciones / no conformidad').fill('Una válvula con empaque dañado (prueba E2E)');
     await fld('Evidencia / remisión / factura').fill('REM-E2E-01');
@@ -241,10 +245,11 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('registro: quitar fotografía', (await page.getByTestId('reception-photo-count').innerText()).trim() === '1 fotografía');
     await shot(page, 'rec_1_registro');
     await rfm.getByRole('button', { name: /^.{0,3}Limpiar$/ }).click();
-    check('registro: Limpiar conserva la OC y reinicia la captura', await fld('Orden de compra').inputValue() === tgt.id && await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === '100 % tras esta recepción'
+    check('registro: Limpiar conserva la OC y reinicia la captura', await fld('Orden de compra').inputValue() === tgt.id && await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === '100'
       && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías' && await page.getByTestId('reception-save-msg').count() === 0);
-    await rfm.getByRole('button', { name: /Nueva recepción/ }).click();
-    check('registro: Nueva recepción limpia también la OC', await fld('Orden de compra').inputValue() === '');
+    await fld('Tipo de recepción').selectOption('partial');
+    check('registro: Parcial sin captura muestra el % actual de la OC', await fld('Cantidad / % recibido').inputValue() === (Number(tgt.received_percent) || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 }), await fld('Cantidad / % recibido').inputValue());
+    await fld('Tipo de recepción').selectOption('total');
     await page.setViewportSize({ width: 390, height: 900 });
     check('registro: sin desbordamiento horizontal en móvil', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.setViewportSize({ width: 1440, height: 1000 });
