@@ -34,7 +34,9 @@ try:
     for bad in ['/matrix?x=1', '/matrix?page_size=51', '/matrix?kind=x', '/matrix?client=abc', '/orders?status=done', '/orders?q=%01x', '/closure?page=1', f'/receipts/{ZERO}?a=1', '/deliverable?client=abc', '/deliverable?x=1']:
         check(f'422 con parámetro inválido ({bad})', status(adm, R + bad) == 422)
     check('detalle con UUID inexistente: 404', all(status(adm, f'{R}{p}/{ZERO}') == 404 for p in ['/orders', '/receipts', '/deliveries']))
-    check('sin rutas de escritura (POST/PUT/DELETE ≠ 2xx)', all(status(adm, R + s, m) >= 400 for s in ['/matrix', '/orders', '/closure', '/deliverable', f'/receipts/{ZERO}', f'/deliveries/{ZERO}'] for m in ['POST', 'PUT', 'DELETE']))
+    check('consultas y registros guardados sin escritura (POST/PUT/DELETE ≠ 2xx; solo POST /receipts y /deliveries registran)',
+          all(status(adm, R + s, m) >= 400 for s in ['/matrix', '/orders', '/closure', '/deliverable', f'/receipts/{ZERO}', f'/deliveries/{ZERO}'] for m in ['POST', 'PUT', 'DELETE'])
+          and all(status(adm, R + s, m) >= 400 for s in ['/receipts', '/deliveries'] for m in ['PUT', 'DELETE']))
 
     items, page = [], 1
     while True:

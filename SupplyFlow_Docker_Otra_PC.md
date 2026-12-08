@@ -39,6 +39,8 @@ if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\quotewrite-
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\servicewrite-db-password.txt"){ $files+='compose.supply-servicewrite.yml' }
 # Órdenes de Compra · solicitud de modificación y firmas «Compró», «Preparó» y «Autorizó» (cuenta powrite, 19 permisos): solo si existe su secreto.
 if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\powrite-db-password.txt"){ $files+='compose.supply-powrite.yml' }
+# Recepción y Entrega · recepción por partida con fotografías y formato de entrega firmado (cuenta receptionwrite, 30 permisos): solo si existe su secreto.
+if(Test-Path -LiteralPath "$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR\secrets\receptionwrite-db-password.txt"){ $files+='compose.supply-receptionwrite.yml' }
 $compose=@('compose','-p','supply','--project-directory',$root)
 foreach($f in $files) {
   $p=Join-Path $root $f

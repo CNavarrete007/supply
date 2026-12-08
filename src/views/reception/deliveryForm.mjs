@@ -1,7 +1,8 @@
 // Recepción y Entrega · tarjeta 2 "Formato de entrega al cliente" · lógica pura (sin red).
-// Datos: GET /reception/deliverable (clientes con material recibido; por requisición y partida: solicitado, recibido,
-// entregado y saldo). Registrar la entrega, sus firmas y fotografías es una escritura operativa sin endpoint: el formato se
-// valida por completo, se calcula la huella SHA-256 de su contenido y "Guardar y firmar formato" informa que no se guardó.
+// Datos: GET /reception/deliverable (clientes con material recibido; por requisición y partida: solicitado, recibido aceptado,
+// entregado y saldo). Desde el 8 dic 2026 "Guardar y firmar formato" lo registra en MariaDB (POST /api/v1/reception/deliveries,
+// cuenta receptionwrite): las dos firmas (PNG), las fotografías (JPG) y la huella SHA-256 del contenido que calcula el servidor;
+// el formato queda firmado y bloqueado. El servidor repite estas reglas y vuelve a calcular los saldos.
 
 export const DELIVERY_TYPES = [['partial', 'Parcial', 'Partial'], ['complete', 'Completa', 'Complete']];
 export const ACCEPTANCE = [['partial_open', 'Recibido parcial sin cierre', 'Partially received, not closed'], ['accepted', 'Aceptado de conformidad', 'Accepted in conformity'],
@@ -85,6 +86,7 @@ export function validateDelivery(f, { reqs = [], today = '', safeSig = v => !!v 
   else if (!f.consentDeliverer) errors.sigDeliverer = m('Quien entrega debe confirmar su firma electrónica.', 'The deliverer must confirm the electronic signature.');
   if (!safeSig(f.sigReceiver)) errors.sigReceiver = m('Falta la firma de quien recibe.', 'The receiver signature is missing.');
   else if (!f.consentReceiver) errors.sigReceiver = m('Quien recibe debe confirmar su firma electrónica.', 'The receiver must confirm the electronic signature.');
+  else if (f.sigDeliverer && f.sigDeliverer === f.sigReceiver) errors.sigReceiver = m('Las firmas de quien entrega y de quien recibe son idénticas: cada persona firma por separado.', 'Both signatures are identical: each person signs separately.');
   if (!(f.photos || []).length) warnings.push(m('Sin fotografías de entrega (opcional).', 'No delivery photos (optional).'));
   if (!clean(f.evidence)) warnings.push(m('Sin folio de remisión, packing list o acuse.', 'No delivery note, packing list or acknowledgment number.'));
   if (f.type === 'partial' && inc.some(l => Number(f.qty[l.key]) < l.available - 1e-9)) warnings.push(m('Entrega parcial: quedará saldo pendiente por entregar en una o varias partidas.', 'Partial delivery: a pending balance will remain on one or more lines.'));
@@ -101,15 +103,29 @@ export function deliveryCanonical(f, reqs = [], clientName = '') {
     delivered_by: { name: clean(f.deliverer), position: clean(f.delivererPosition) }, received_by: { name: clean(f.receiver), position: clean(f.receiverPosition), company: clean(f.receiverCompany), email: clean(f.receiverEmail) } });
 }
 
-/** Message after a valid "Guardar y firmar formato": nothing is written, uploaded or signed. */
-export function deliveryLockedText(f, reqs, clientName, hash, en = false) {
+const qtyText = v => { const m = /^(\d{1,12})(?:\.(\d{1,6}))?$/.exec(clean(v)); if (!m) return clean(v); const d = (m[2] || '').replace(/0+$/, ''); return `${String(Number(m[1]))}${d ? `.${d}` : ''}`; };
+
+/** Cuerpo del POST /api/v1/reception/deliveries: partidas incluidas, responsables, las dos firmas PNG con su confirmación y fotografías JPG. */
+export function deliveryPayload(f, reqs = []) {
   const lines = includedLines(deliverableLines(reqs, f.requisitions || []), f.qty || {});
-  const nReq = new Set(lines.map(l => l.requisition)).size;
-  const what = en ? `${lines.length} line(s) of ${nReq} requisition(s) for ${clientName}, ${label(DELIVERY_TYPES, f.type, en).toLowerCase()} delivery, ${label(ACCEPTANCE, f.acceptance, en).toLowerCase()}`
-    : `${lines.length} partida(s) de ${nReq} requisición(es) de ${clientName}, entrega ${label(DELIVERY_TYPES, f.type, en).toLowerCase()}, ${label(ACCEPTANCE, f.acceptance, en).toLowerCase()}`;
+  const opt = v => clean(v) || null;
+  return { client_id: f.client, type: f.type, delivery_date: f.date, place: clean(f.place), acceptance: f.acceptance,
+    lines: lines.map(l => ({ requisition_id: l.requisition_id, item_id: l.id, quantity: qtyText(f.qty[l.key]) })),
+    evidence: opt(f.evidence), notes: opt(f.notes),
+    delivered_by: { name: clean(f.deliverer), position: clean(f.delivererPosition) },
+    received_by: { name: clean(f.receiver), position: clean(f.receiverPosition), company: opt(f.receiverCompany), email: opt(f.receiverEmail) },
+    signatures: { deliverer: { image: f.sigDeliverer, consent: f.consentDeliverer === true }, receiver: { image: f.sigReceiver, consent: f.consentReceiver === true } },
+    photos: (f.photos || []).map(p => ({ name: p.name, image: p.data })) };
+}
+
+/** Mensaje tras guardar el formato (respuesta 201/200 del servidor). */
+export function deliverySavedText(r, en = false) {
+  const n = (r?.lines || []).length; const reqs = (r?.requisitions || []).join(', ');
+  const what = en ? `${label(DELIVERY_TYPES, r.type, en).toLowerCase()} delivery, ${label(ACCEPTANCE, r.acceptance, en).toLowerCase()}`
+    : `entrega ${label(DELIVERY_TYPES, r.type, en).toLowerCase()}, ${label(ACCEPTANCE, r.acceptance, en).toLowerCase()}`;
   return en
-    ? `Data validated, but the delivery format was neither saved nor signed (${what}): recording deliveries, signatures and photos is an operational write blocked until authorized. SHA-256 of the content that would be signed: ${hash}.`
-    : `Datos validados, pero no se guardó ni se firmó el formato de entrega (${what}): registrar entregas, firmas y fotografías es una escritura operativa bloqueada hasta su autorización. Huella SHA-256 del contenido que se firmaría: ${hash}.`;
+    ? `Delivery format ${r.folio} ${r.replayed ? 'was already saved' : 'saved'}, signed and locked in MariaDB: ${n} line(s) of ${reqs} for ${r.client?.name || r.client || ""}, ${what}, 2 signatures and ${(r.photos || []).length} photo(s).`
+    : `Formato de entrega ${r.folio} ${r.replayed ? 'ya estaba guardado' : 'guardado'}, firmado y bloqueado en MariaDB: ${n} partida(s) de ${reqs} para ${r.client?.name || r.client || ""}, ${what}, 2 firmas y ${(r.photos || []).length} fotografía(s).`;
 }
 
 // SHA-256 (FIPS 180-4) en JS puro: funciona también fuera de contextos seguros (http por IP de red local), donde

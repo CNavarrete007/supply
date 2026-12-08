@@ -1,12 +1,14 @@
-// Recepción y Entrega · lógica pura (sin red). Solo lectura: registrar recepciones, entregas, firmas o fotografías sigue
-// bloqueado hasta su validación integral.
+// Recepción y Entrega · lógica pura (sin red): etiquetas, colores y formatos compartidos por las tarjetas. Registrar recepciones
+// (tarjeta 1) y formatos de entrega firmados (tarjeta 2) se guarda con la cuenta receptionwrite; editar o eliminar registros no.
 
 const LABELS = {
   received: ['Recibida', 'Received'], pending: ['Pendiente', 'Pending'], accepted: ['Aceptada', 'Accepted'], rejected: ['Rechazada', 'Rejected'],
   partial: ['Parcial', 'Partial'], complete: ['Completa', 'Complete'], signed: ['Firmada', 'Signed'], draft: ['Borrador', 'Draft'],
   cancelled: ['Cancelada', 'Cancelled'], verified: ['Verificada', 'Verified'], unverified: ['Sin verificar', 'Unverified'],
   line_items: ['Por partida', 'Per line item'], legacy_header_only: ['Histórico (encabezado)', 'Historical (header)'],
-  client_receiver: ['Recibe (cliente)', 'Receiver (client)'], deliveryPhoto: ['Fotografía de entrega', 'Delivery photo'],
+  client_receiver: ['Recibe (cliente)', 'Receiver (client)'], deliveryPhoto: ['Fotografía de entrega', 'Delivery photo'], receiptPhoto: ['Fotografía de recepción', 'Receipt photo'],
+  deliverer: ['Entrega (contratista)', 'Deliverer (contractor)'], receiver: ['Recibe (cliente)', 'Receiver (client)'],
+  partial_open: ['Recibido parcial sin cierre', 'Partially received, not closed'], accepted_obs: ['Aceptado con observaciones', 'Accepted with observations'],
 };
 export const label = (code, en = false) => (code === null || code === undefined || code === '' ? '—' : LABELS[code]?.[en ? 1 : 0] ?? String(code));
 const fold = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();

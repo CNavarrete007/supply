@@ -59,6 +59,13 @@ $routes->get('api/v1/reception/receipts/(:segment)', 'ReceptionController::recei
 $routes->get('api/v1/reception/deliveries/(:segment)', 'ReceptionController::delivery/$1');
 $routes->get('api/v1/reception/closure', 'ReceptionController::closure');
 $routes->get('api/v1/reception/deliverable', 'ReceptionController::deliverable');
+// Recepción y Entrega · imagen privada (fotografía o firma) de una recepción/entrega registrada en SupplyFlow (solo lectura).
+$routes->get('api/v1/reception/(receipts|deliveries)/(:segment)/files/(:segment)', 'ReceptionController::file/$1/$2/$3');
+// Recepción y Entrega · escrituras (cuenta receptionwrite; Master Admin, CSRF, Idempotency-Key, bitácora). La OC no cambia;
+// no se editan, cancelan ni eliminan recepciones o entregas.
+$routes->get('api/v1/reception/write-status', 'ReceptionWriteController::writeStatus');
+$routes->post('api/v1/reception/receipts', 'ReceptionWriteController::createReceipt');
+$routes->post('api/v1/reception/deliveries', 'ReceptionWriteController::createDelivery');
 $routes->get('api/v1/contractors', 'ContractorController::index');
 $routes->get('api/v1/contractors/(:segment)/personnel', 'ContractorController::personnel/$1');
 // Contratista: edición de los datos de la empresa de la sesión (cuenta catalogwrite; CSRF, If-Match, Idempotency-Key, bitácora).

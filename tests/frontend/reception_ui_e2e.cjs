@@ -1,5 +1,6 @@
 // Recepción y Entrega · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Solo lectura: toda petición /api
-// que no sea GET (salvo login/logout) se aborta. Valores esperados calculados desde la API (REC-QA-0001/0003/0004,
+// que no sea GET (salvo login/logout) se aborta y la prueba nunca presiona «Guardar» con datos válidos (el guardado real se
+// prueba en reception_write_ui_e2e.cjs). Valores esperados calculados desde la API (REC-QA-0001/0003/0004,
 // ENT-QA-0001 aceptada, firmada y bloqueada; ENT-QA-0002 con aceptación pendiente).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/reception_ui_e2e.cjs
 const { chromium } = require('playwright');
@@ -38,7 +39,10 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     const all = await api('/api/v1/reception/matrix?page=1&page_size=50');
     const closure = await api('/api/v1/reception/closure');
     const orders = await api('/api/v1/reception/orders?page=1&page_size=50');
-    const rec = f => all.items.find(x => x.folio === f);
+    // Registros base fijos (REC-QA-*/ENT-QA-*): se ubican con la búsqueda «QA-0» porque las pruebas de escritura agregan registros
+    // más recientes que los desplazan de la primera página.
+    const baseQ = await api('/api/v1/reception/matrix?page=1&page_size=50&q=QA-0');
+    const rec = f => baseQ.items.find(x => x.folio === f);
 
     // 3 · Matriz (tarjeta por defecto)
     const first = page.waitForResponse(r => /\/api\/v1\/reception\/matrix\?page=1/.test(r.url()));
@@ -47,7 +51,7 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
     for (const t of ['Registro de recepción', 'Entrega al cliente', 'Matriz de recepción y entrega', 'Semáforo de cierre'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
-    check('aviso de modo consulta visible', await page.getByText(/Modo consulta MariaDB: registrar recepciones/).isVisible());
+    check('aviso: recepciones y entregas se guardan en MariaDB (sin bloqueo de modo consulta)', (await page.getByTestId('reception-write-info').innerText()).includes('se guardan en MariaDB') && await page.getByText(/Modo consulta MariaDB/).count() === 0);
     const low = s => flat(s).toLowerCase();
     const mx = page.getByTestId('reception-matrix');
     const mh = low(await mx.innerText());
@@ -59,9 +63,13 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('tarjeta por cliente: "Registros del cliente" y "Cliente"', low(await page.getByTestId('matrix-client-card').nth(1).innerText()).includes('registros del cliente'));
     check('matriz cerrada hasta elegir cliente', await page.getByRole('row').count() === 0);
     check('"+ Nueva recepción" y "+ Nueva entrega" habilitadas (navegan a sus tarjetas)', await mx.getByRole('button', { name: /Nueva recepción/i }).isEnabled() && await mx.getByRole('button', { name: /Nueva entrega/i }).first().isEnabled());
+    const base = async () => { await mx.getByLabel('Buscar', { exact: true }).fill('QA-0'); await page.getByText(`${baseQ.total} registros ·`).waitFor(); await page.getByRole('row').filter({ hasText: 'ENT-QA-0001' }).waitFor(); };
     await page.getByRole('button', { name: /Todos los clientes/i }).click();
-    await page.getByRole('row').filter({ hasText: 'ENT-QA-0001' }).waitFor();
+    await page.getByText(`${all.total} registros ·`).waitFor();
+    check(`${all.total} registros (recepciones + entregas)`, await page.getByText(`${all.total} registros ·`).isVisible());
     check('cliente elegido: "Todos los clientes · N registro(s) visibles"', low(await page.getByTestId('matrix-selected').innerText()).includes(`todos los clientes ${all.total} registro(s) visibles`));
+    await base();
+    check('búsqueda en el servidor: solo los registros base «QA-0»', await page.getByRole('row').count() === baseQ.total + 1, String(await page.getByRole('row').count()));
     const rowT = async f => low(await page.getByRole('row').filter({ hasText: f }).innerText());
     const e1 = await rowT('ENT-QA-0001');
     check('fila ENTREGA: folio, OC, requisición, cantidad, partidas, firmada, evidencia, lugar, fotos, aceptación y hash', ['entrega', 'completa · 2026-10-22', 'oc-qa-0001', 'qa01-req-2026-sf4ea4', '3.00 entregado', '1 partida(s) · completa', 'firmada y bloqueada', 'acuse sintético firmado', 'almacén sintético qa', '1 foto(s)', 'aceptado', 'sha-256 7f09511f0159'].every(x => e1.includes(x)), e1);
@@ -73,7 +81,8 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('recepción con entrega parcial vinculada → "Entrega parcial"', r3.includes('entrega parcial') && r3.includes('1 formato(s) de entrega'), r3);
     const r1 = await rowT('REC-QA-0001');
     check('recepción con entrega completa firmada → "Aceptado" y "Firmas vinculadas"', r1.includes('100% recibido') && r1.includes('aceptado') && r1.includes('firmas vinculadas'), r1);
-    check(`${all.total} registros (recepciones + entregas)`, await page.getByText(`${all.total} registros ·`).isVisible());
+    await mx.getByLabel('Buscar', { exact: true }).fill('');
+    await page.getByText(`${all.total} registros ·`).waitFor();
     const c2 = all.summary.clients.find(c => c.name === 'Cliente Sintético Dos');
     const byClient = page.waitForResponse(r => new RegExp(`client=${c2.id}`).test(r.url()));
     await page.getByRole('button', { name: /Cliente Sintético Dos/i }).click();
@@ -86,7 +95,7 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     await page.getByText(`${c2.deliveries} registros ·`).waitFor();
     await page.getByRole('combobox', { name: 'Tipo' }).selectOption('all');
     await page.getByRole('button', { name: /Todos los clientes/i }).click();
-    await page.getByRole('row').filter({ hasText: 'ENT-QA-0001' }).waitFor();
+    await base();
     await shot(page, 'rec_3_matriz');
 
     // Formato de entrega Grupo Gerez: vista previa y PDF
@@ -137,7 +146,7 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     check('Nueva entrega (REC-QA-0003): cliente y requisición con saldo preseleccionados', pm.startsWith('Desde REC-QA-0003: se preseleccionó QA02-REQ-2026-SCF210') && await page.getByTestId('delivery-line').count() === 1
       && await page.getByTestId('delivery-form').getByLabel('Cliente', { exact: true }).inputValue() === c2.id, pm);
     await page.getByRole('button', { name: /^📋.*Matriz de recepción y entrega/ }).click();
-    await page.getByRole('row').filter({ hasText: 'REC-QA-0010' }).waitFor();
+    await base();
     await page.getByRole('row').filter({ hasText: 'REC-QA-0010' }).getByRole('button', { name: /^nueva entrega$/i }).click();
     await page.getByTestId('delivery-preset-msg').waitFor();
     check('Nueva entrega (REC-QA-0010): avisa que la requisición no tiene saldo', flat(await page.getByTestId('delivery-preset-msg').innerText()).includes('no tiene saldo disponible por entregar') && await page.getByTestId('delivery-line').count() === 0);
@@ -146,64 +155,94 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     await page.getByTestId('delivery-form').waitFor();
     check('"+ Nueva entrega" abre el formato vacío', await page.getByTestId('delivery-form').getByLabel('Cliente', { exact: true }).inputValue() === '' && await page.getByTestId('delivery-preset-msg').count() === 0);
     await page.getByRole('button', { name: /^📋.*Matriz de recepción y entrega/ }).click();
-    await page.getByRole('row').filter({ hasText: 'REC-QA-0003' }).waitFor();
+    await base();
 
     // Matriz → Registro de recepción (desde una versión anterior de la OC)
     await page.getByRole('row').filter({ hasText: 'REC-QA-0003' }).getByRole('button', { name: /^recepción$/i }).click();
     await page.getByTestId('receipt-detail').waitFor();
-    const o3 = orders.items.find(o => o.folio === 'OC-QA-0003');
-    check('abre la OC vigente de la serie (Rev. 1)', (await page.getByRole('combobox', { name: 'Orden de compra' }).inputValue()) === o3.id);
+    const o3 = (await api('/api/v1/reception/orders?q=OC-QA-0003&page=1&page_size=50')).items.find(o => o.folio === 'OC-QA-0003');
+    check('abre la OC vigente de la serie (Rev. 1), aunque no esté en la primera página del selector', (await page.getByRole('combobox', { name: 'Orden de compra' }).inputValue()) === o3.id);
     const od = flat(await page.getByTestId('order-reception').innerText());
     check('ordenado vs recibido de la serie', od.includes(`Recibido: ${pct(o3.received_percent)} (Parcial)`) && od.includes('Instrumento sintético'), od.slice(0, 400));
     const rd = flat(await page.getByTestId('receipt-detail').innerText());
     check('detalle de recepción histórica: 50 % y aceptación pendiente desde la entrega', rd.includes('REC-QA-0003') && rd.includes('50%') && rd.includes('Pendiente (entrega)') && rd.includes('Histórico (encabezado)'), rd.slice(0, 400));
-
-    // 1 · Registro de recepción (diseño): formulario validado contra la OC, fotografías comprimidas; guardar NO escribe
-    await page.getByRole('button', { name: /Registro de recepción/ }).click();
     const rfm = page.getByTestId('reception-form'); await rfm.waitFor();
+    await page.getByTestId('order-receipts').getByRole('button', { name: /REC-QA-0004/ }).click();
+    await page.getByTestId('receipt-detail').getByText('REC-QA-0004').waitFor();
+    const r4d = flat(await page.getByTestId('receipt-detail').innerText());
+    check('recepción por partida: rechazos, motivos y nota de calidad', ['Recepción parcial', 'Piezas rechazadas', 'Calidad con observaciones', 'Documentación incompleta', 'Golpe en carcasa', 'Sin entrega registrada'].every(x => r4d.includes(x)), r4d.slice(0, 500));
+    await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
+    check('OC con recepciones históricas por %: no admite recepción por partida (sin POST)', flat(await page.getByTestId('reception-save-msg').innerText()).includes('OC-QA-0003 tiene recepciones históricas por porcentaje'));
+
+    // 1 · Registro de recepción por partida: validado contra la OC y fotografías comprimidas. Esta prueba NO guarda (sin POST).
+    await rfm.getByRole('button', { name: /Nueva recepción/ }).click();
     const rft = flat(await rfm.innerText());
     check('registro: título, explicación, Paso 6 y modo nueva captura', ['Registro de recepción', 'Documenta la recepción física del suministro, cantidad, calidad, documentos y evidencia fotográfica.', 'Paso 6 · Recepción', 'Modo nueva captura activo.'].every(x => rft.includes(x)), rft.slice(0, 300));
     const fld = l => rfm.getByLabel(l, { exact: true });
     const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
-    check('registro: valores iniciales del diseño (Total, 100, Conforme, Completa, hoy, folio automático)', await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === '100' && await fld('Inspección de calidad').inputValue() === 'conforme'
-      && await fld('Documentación recibida').inputValue() === 'completa' && await fld('Fecha de recepción').inputValue() === today && await fld('Folio de recepción').inputValue() === 'Automático');
+    check('registro: valores iniciales (Total, % calculado, Conforme, Completa, hoy, folio automático)', await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === 'Selecciona la OC' && await fld('Cantidad / % recibido').getAttribute('readonly') !== null
+      && await fld('Inspección de calidad').inputValue() === 'conforme' && await fld('Documentación recibida').inputValue() === 'completa' && await fld('Fecha de recepción').inputValue() === today && await fld('Folio de recepción').inputValue() === 'Automático');
     check('registro: opciones del diseño', JSON.stringify(await fld('Tipo de recepción').locator('option').allInnerTexts()) === '["Total","Parcial"]' && JSON.stringify(await fld('Inspección de calidad').locator('option').allInnerTexts()) === '["Conforme","Con observaciones","No conforme"]' && JSON.stringify(await fld('Documentación recibida').locator('option').allInnerTexts()) === '["Completa","Incompleta","No recibida"]');
-    await rfm.getByRole('button', { name: /Nueva recepción/ }).click();
     check('registro: sin OC muestra "Selecciona una orden para visualizar su contexto."', await rfm.getByText('Selecciona una orden para visualizar su contexto.').isVisible() && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías' && await rfm.getByText('No se han agregado fotografías.').isVisible());
-    const opts = await fld('Orden de compra').locator('option').evaluateAll(os => os.map(o => [o.value, o.disabled]));
-    check('registro: OC recibidas al 100 % deshabilitadas', orders.items.every(o => opts.some(([v, dis]) => v === o.id && dis === (o.reception === 'complete'))), JSON.stringify(opts));
+    check('registro: aviso de guardado habilitado (Master Admin) en lugar del bloqueo', await page.getByTestId('reception-write-info').isVisible() && await page.getByTestId('reception-write-notice').count() === 0 && await page.getByText(/Modo consulta MariaDB/).count() === 0);
+    const opts = await fld('Orden de compra').locator('option').evaluateAll(os => os.map(o => [o.value, o.disabled, o.textContent]));
+    const blocked = o => o.reception === 'complete' || o.authorized === false || Number(o.header_receipts) > 0;
+    check('registro: OC completas, sin autorizar o con recepción histórica por % deshabilitadas', orders.items.every(o => opts.some(([v, dis]) => v === o.id && dis === blocked(o))), JSON.stringify(opts.slice(0, 6)));
+    check('registro: aviso cuando hay más OC que las mostradas', (await page.getByTestId('reception-orders-more').count() === 1) === (orders.total > orders.items.length));
     await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
     check('registro: guardar sin OC pide seleccionarla', (await page.getByTestId('reception-save-msg').innerText()).includes('Selecciona la orden de compra.'));
-    await fld('Orden de compra').selectOption(o3.id);
-    await page.getByTestId('order-reception').waitFor();
-    check('registro: contexto de la OC (recibido, partidas y pendiente)', flat(await page.getByTestId('order-reception').innerText()).includes(`Recibido: ${pct(o3.received_percent)}`));
+    const srch = async q => { const w = page.waitForResponse(r => r.url().includes('/reception/orders?') && r.url().includes(`q=${encodeURIComponent(q)}`)); await rfm.getByLabel('Buscar orden de compra').fill(q); return w; };
+    check('registro: búsqueda de OC en el servidor (200)', (await (await srch('OC-QA-S00')).status()) === 200);
+    await page.waitForFunction(() => [...document.querySelectorAll('select[aria-label="Orden de compra"] option')].slice(1).every(o => o.textContent.startsWith('OC-QA-S00')));
+    const sopt = await fld('Orden de compra').locator('option').evaluateAll(os => os.slice(1).map(o => [o.textContent, o.disabled]));
+    check('registro: OC sin autorizar visibles pero deshabilitadas', sopt.length > 0 && sopt.every(([t, d]) => d && t.includes('— sin autorizar')), JSON.stringify(sopt));
+    const cands = (await api('/api/v1/reception/orders?q=OC-QA-R&status=pending&page=1&page_size=50')).items.filter(o => !blocked(o));
+    const tgt = cands.find(o => /^OC-QA-R\d{3}B$/.test(o.folio)) || cands[0];
+    const tgtD = await api(`/api/v1/reception/orders/${tgt.id}`);
+    await srch(tgt.folio);
+    await fld('Orden de compra').locator(`option[value="${tgt.id}"]`).waitFor({ state: 'attached' });
+    await fld('Orden de compra').selectOption(tgt.id);
+    await page.getByTestId('reception-line').first().waitFor();
+    const lines = tgtD.items.filter(i => i.line_status !== 'cancelled');
+    const [l1, l2] = lines;
+    check('registro: una fila por partida con ordenado, aceptado y pendiente', await page.getByTestId('reception-line').count() === tgtD.items.length && flat(await page.getByTestId('reception-line').first().innerText()).includes(l1.description), `${tgt.folio} ${await page.getByTestId('reception-line').count()}`);
+    const recIn = n => rfm.getByLabel(`Recibido ahora #${n}`, { exact: true }); const rejIn = n => rfm.getByLabel(`Rechazado ahora #${n}`, { exact: true });
+    check('registro: Total carga lo pendiente de cada partida (solo lectura) y el % queda en 100', await recIn(l1.line_number).inputValue() === String(Number(l1.quantity)) && await recIn(l1.line_number).getAttribute('readonly') !== null && await rejIn(l1.line_number).isDisabled()
+      && await fld('Cantidad / % recibido').inputValue() === '100 % tras esta recepción', await fld('Cantidad / % recibido').inputValue());
     await fld('Tipo de recepción').selectOption('partial');
-    check('registro: Parcial pide capturar el %', await fld('Cantidad / % recibido').inputValue() === '');
-    await fld('Cantidad / % recibido').fill('60');
     await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
-    check('registro: % acumulado mayor a lo ya recibido', (await page.getByTestId('reception-save-msg').innerText()).includes(`mayor al ya registrado (${Number(o3.received_percent)} %)`));
-    await fld('Cantidad / % recibido').fill('90');
+    check('registro: Parcial exige capturar al menos una partida', (await page.getByTestId('reception-save-msg').innerText()).includes('Captura lo recibido de al menos una partida.') && await recIn(l1.line_number).inputValue() === '');
+    await recIn(l1.line_number).fill(String(Number(l1.quantity) + 1));
+    await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
+    check('registro: cantidad mayor a lo pendiente marcada en la partida', flat(await page.getByTestId('reception-line').first().innerText()).includes(`Excede lo pendiente por recibir (${Number(l1.quantity)} ${l1.unit_label})`));
+    await recIn(l1.line_number).fill(String(Number(l1.quantity))); await recIn(l2.line_number).fill(String(Number(l2.quantity)));
+    await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
+    check('registro: Parcial que completa la OC pide usar Total', (await page.getByTestId('reception-save-msg').innerText()).includes('Con esta recepción la OC queda recibida al 100 %: usa Total.'));
+    await recIn(l2.line_number).fill('2'); await rejIn(l2.line_number).fill('3');
+    await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
+    check('registro: lo rechazado no puede exceder lo recibido', flat(await page.getByTestId('reception-line').nth(1).innerText()).includes('Lo rechazado no puede exceder lo recibido.'));
+    await rejIn(l2.line_number).fill('1'); await rfm.getByLabel(`Nota de calidad #${l2.line_number}`, { exact: true }).fill('Una pieza golpeada (prueba E2E)');
+    await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
+    check('registro: con piezas rechazadas la inspección no puede ser «Conforme»', (await page.getByTestId('reception-save-msg').innerText()).includes('Hay piezas rechazadas: la inspección no puede ser «Conforme».'));
     await fld('Inspección de calidad').selectOption('observaciones');
     await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
     check('registro: calidad con observaciones exige describirlas', (await page.getByTestId('reception-save-msg').innerText()).includes('Describe las observaciones o la no conformidad'));
-    await fld('Observaciones / no conformidad').fill('Dos piezas con empaque dañado (prueba E2E)');
+    const accepted = Number(l1.quantity) + 1, ordered = lines.reduce((n, l) => n + Number(l.quantity), 0);
+    const exp = `${(Math.round(accepted / ordered * 10000) / 100).toLocaleString('es-MX', { maximumFractionDigits: 2 })} % tras esta recepción`;
+    check('registro: % acumulado calculado con lo aceptado (recibido − rechazado)', await fld('Cantidad / % recibido').inputValue() === exp, `${await fld('Cantidad / % recibido').inputValue()} ≠ ${exp}`);
+    await fld('Observaciones / no conformidad').fill('Una válvula con empaque dañado (prueba E2E)');
     await fld('Evidencia / remisión / factura').fill('REM-E2E-01');
-    const px = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+    const px = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAFDklEQVR42hXVEbsEIRiG4cEwDMNwMAzDMBwMB8MHwzAMwzBcXFxcXFxcHDxz+gHdXV9vb9u2ITbkhtrQG2Zj37AbbsNvhI24cWykjXMjb7BRNupG2+gbY2NurI3HxnPjtfHe+Gx8N34b18a2CYRACpRAC4xgF1iBE3hBEETBIUiCU5AFCIqgCpqgC4ZgCpbgIXgKXoK34CP4Cn6CS9yAREikREm0xEh2iZU4iZcESZQckiQ5JVmCpEiqpEm6ZEimZEkekqfkJXlLPpKv5Ce55A0ohEIqlEIrjGJXWIVTeEVQRMWhSIpTkRUoiqIqmqIrhmIqluKheCpeirfio/gqfopL3YBGaKRGabTGaHaN1TiN1wRN1ByapDk1WYOmaKqmabpmaKZmaR6ap+aleWs+mq/mp7n0DRiEQRqUQRuMYTdYgzN4QzBEw2FIhtOQDRiKoRqaoRuGYRqW4WF4Gl6Gt+Fj+Bp+hsvcwI7YkTtqR++YnX3H7rgdvxN24s6xk3bOnbzDTtmpO22n74ydubN2HjvPndfOe+ez89357Vz7DViERVqURVuMZbdYi7N4S7BEy2FJltOSLViKpVqapVuGZVqW5WF5Wl6Wt+Vj+Vp+lsvegEM4pEM5tMM4dod1OId3BEd0HI7kOB3ZgaM4qqM5umM4pmM5Ho6n4+V4Oz6Or+PnuNwNeIRHepRHe4xn91iP83hP8ETP4Ume05M9eIqnepqne4Znepbn4Xl6Xp635+P5en6ey99AQARkQAV0wAT2gA24gA+EQAwcgRQ4AzlAoARqoAV6YARmYAUegWfgFXgHPoFv4Be4wg1ERERGVERHTGSP2IiL+EiIxMgRSZEzkiNESqRGWqRHRmRGVuQReUZekXfkE/lGfpEr3sCBOJAH6kAfmIP9wB64A38QDuLBcZAOzoN8wEE5qAftoB+Mg3mwDh4Hz4PXwfvgc/A9+B1cxw0kREImVEInTGJP2IRL+ERIxMSRSIkzkRMkSqImWqInRmImVuKReCZeiXfik/gmfokr3cCJOJEn6kSfmJP9xJ64E38STuLJcZJOzpN8wkk5qSftpJ+Mk3myTh4nz5PXyfvkc/I9+Z1c5w1kREZmVEZnTGbP2IzL+EzIxMyRSZkzkzNkSqZmWqZnRmZmVuaReWZemXfmk/lmfpkr38B/Ad8VeZfYXTN3EdxP9X5Md9zvQN6RuS/1Hvs9mPvo9+b/q0CFBh0GTFjwgCe84A0f+MIPrvv72AqiIAuqoAumsBdswRV8IRRi4SikwlnI5X/7UqiFVuiFUZiFVXgUnoVX4V34FL6FX+EqN1ARFVlRFV0xlb1iK67iK6ESK0clVc5Krv+HL5VaaZVeGZVZWZVH5Vl5Vd6VT+Vb+VWuegMN0ZAN1dAN09gbtuEavhEasXE0UuNs5PY/mtKojdbojdGYjdV4NJ6NV+Pd+DS+jV/jajfQER3ZUR3dMZ29Yzuu4zuhEztHJ3XOTu7/gy+d2mmd3hmd2VmdR+fZeXXenU/n2/l1rn4DAzGQAzXQAzPYB3bgBn4QBnFwDNLgHOTxf61lUAdt0AdjMAdr8Bg8B6/Be/AZfAe/wTVuYCImcqImemIm+8RO3MRPwiROjkmanJM8/0NTJnXSJn0yJnOyJo/Jc/KavCefyXfym1zzBhZiIRdqoRdmsS/swi38Iizi4likxbnI6z+SZVEXbdEXYzEXa/FYPBevxXvxWXwXv8W1+AOdHwg9q+lE8AAAAABJRU5ErkJggg==', 'base64');
     await rfm.getByLabel('Fotografías de recepción').setInputFiles([{ name: 'descarga.png', mimeType: 'image/png', buffer: px }, { name: 'etiqueta.png', mimeType: 'image/png', buffer: px }, { name: 'animada.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') }]);
     await page.getByTestId('reception-photo-count').filter({ hasText: '2 fotografías' }).waitFor();
-    check('registro: fotografías comprimidas (JPG/PNG/WebP) y GIF rechazado', await page.getByTestId('reception-photo').count() === 2 && (await page.getByTestId('reception-photo-msg').innerText()).includes('animada.gif: solo se aceptan imágenes JPG, PNG o WebP'));
+    check('registro: fotografías comprimidas a JPG y GIF rechazado', await page.getByTestId('reception-photo').count() === 2 && (await page.getByTestId('reception-photo-msg').innerText()).includes('animada.gif: solo se aceptan imágenes JPG, PNG o WebP')
+      && (await page.getByTestId('reception-photo').first().locator('img').getAttribute('src')).startsWith('data:image/jpeg'));
     await page.getByTestId('reception-photo').first().getByRole('button', { name: 'Quitar' }).click();
     check('registro: quitar fotografía', (await page.getByTestId('reception-photo-count').innerText()).trim() === '1 fotografía');
-    await rfm.getByRole('button', { name: /Guardar recepción/ }).click();
-    const rsm = flat(await page.getByTestId('reception-save-msg').innerText());
-    check('registro: validado pero NO guardado ni fotografías subidas', rsm.includes('Datos validados, pero no se guardó la recepción de OC-QA-0003 (90 %, parcial, con observaciones, documentación completa, 1 fotografía(s))') && rsm.includes('Las fotografías no se subieron.'), rsm);
     await shot(page, 'rec_1_registro');
-    await rfm.getByRole('button', { name: /REC-QA-0004/ }).click();
-    await page.getByTestId('receipt-detail').getByText('REC-QA-0004').waitFor();
-    const r4d = flat(await page.getByTestId('receipt-detail').innerText());
-    check('recepción por partida: rechazos, motivos y nota de calidad', ['Recepción parcial', 'Piezas rechazadas', 'Calidad con observaciones', 'Documentación incompleta', 'Golpe en carcasa', 'Sin entrega registrada'].every(x => r4d.includes(x)), r4d.slice(0, 500));
     await rfm.getByRole('button', { name: /^.{0,3}Limpiar$/ }).click();
-    check('registro: Limpiar conserva la OC y reinicia la captura', await fld('Orden de compra').inputValue() === o3.id && await fld('Cantidad / % recibido').inputValue() === '100' && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías' && await page.getByTestId('reception-save-msg').count() === 0);
+    check('registro: Limpiar conserva la OC y reinicia la captura', await fld('Orden de compra').inputValue() === tgt.id && await fld('Tipo de recepción').inputValue() === 'total' && await fld('Cantidad / % recibido').inputValue() === '100 % tras esta recepción'
+      && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías' && await page.getByTestId('reception-save-msg').count() === 0);
     await rfm.getByRole('button', { name: /Nueva recepción/ }).click();
     check('registro: Nueva recepción limpia también la OC', await fld('Orden de compra').inputValue() === '');
     await page.setViewportSize({ width: 390, height: 900 });
@@ -213,7 +252,7 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     await page.getByTestId('delivery-form').waitFor();
     check('registro: "Ir a entrega" abre Entrega al cliente', true);
 
-    // 2 · Entrega al cliente · Formato de entrega (lectura GET /reception/deliverable; guardar y firmar NO escribe)
+    // 2 · Entrega al cliente · Formato de entrega (lectura GET /reception/deliverable; validaciones sin POST)
     const dlv = await api('/api/v1/reception/deliverable?client=all');
     const dos = dlv.clients.find(c => c.name === 'Cliente Sintético Dos');
     const dlv2 = await api(`/api/v1/reception/deliverable?client=${dos.id}`);
@@ -282,16 +321,9 @@ const pct = v => `${Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2
     await dfm.getByLabel('Confirmación: Firma de quien entrega').check(); await dfm.getByLabel('Confirmación: Firma de quien recibe').check();
     await dfm.getByLabel('Fotografías de entrega').setInputFiles([{ name: 'entrega.png', mimeType: 'image/png', buffer: px }]);
     await page.getByTestId('delivery-photo-count').filter({ hasText: '1 foto(s)' }).waitFor();
-    await dfm.getByRole('button', { name: /Guardar y firmar formato/ }).click();
-    const dsm = flat(await page.getByTestId('delivery-save-msg').innerText());
-    const h = flat(await page.getByTestId('delivery-hashes').innerText());
-    const hx = [...h.matchAll(/SHA-256: ([0-9a-f]{64})/g)].map(m => m[1]);
-    check('entrega: validado pero NO guardado ni firmado (resumen y huella)', dsm.startsWith(`Datos validados, pero no se guardó ni se firmó el formato de entrega (1 partida(s) de 1 requisición(es) de ${dos.name}, entrega completa, aceptado con observaciones)`) && dsm.includes(`Huella SHA-256 del contenido que se firmaría: ${hx[0]}`), dsm);
-    const { deliveryCanonical, sha256Hex } = await import(require('path').resolve(__dirname, '../../src/views/reception/deliveryForm.mjs'));
-    const expect = { client: dos.id, type: 'complete', date: todayB, place: 'Almacén del cliente (prueba E2E)', acceptance: 'accepted_obs', requisitions: [withBal.id], qty: { [`${withBal.id}:${line.id}`]: String(line.available) }, evidence: 'REM-E2E-ENT-01', notes: 'Empaque exterior con raspaduras (prueba E2E)', photos: [{}],
-      deliverer: 'Ana Pérez QA', delivererPosition: 'Almacenista', receiver: 'Luis Gómez QA', receiverPosition: 'Residente de obra', receiverCompany: '', receiverEmail: 'residente@cliente.invalid' };
-    const want = sha256Hex(deliveryCanonical(expect, dlv2.requisitions, dos.name));
-    check('entrega: huella del contenido = SHA-256 del formato canónico; firmas con huella propia', hx.length === 3 && hx[0] === want && hx[1] !== hx[2] && h.includes('no se registraron ni constituyen constancia NOM-151'), `${want} | ${h}`);
+    const alerts = await dfm.getByRole('alert').allInnerTexts();
+    check('entrega: captura completa sin errores pendientes (esta prueba no guarda: sin POST)', alerts.length === 0 && (await page.getByTestId('po-sign-status-deliverer').innerText()).startsWith('Firma capturada') && (await page.getByTestId('po-sign-status-receiver').innerText()).startsWith('Firma capturada')
+      && await dfm.getByRole('button', { name: /Guardar y firmar formato/ }).isEnabled() && await page.getByTestId('delivery-hashes').count() === 0, JSON.stringify([alerts, await page.getByTestId('po-sign-status-deliverer').innerText(), await page.getByTestId('po-sign-status-receiver').innerText(), await page.getByTestId('delivery-hashes').count()]));
     await shot(page, 'rec_2_entrega');
     await page.setViewportSize({ width: 390, height: 900 });
     check('entrega: sin desbordamiento horizontal en móvil', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));

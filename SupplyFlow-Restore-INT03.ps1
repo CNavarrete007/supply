@@ -55,6 +55,9 @@ if ($ServiceWrite) { $Files += 'compose.supply-servicewrite.yml' }
 # Ordenes de Compra (solo registrar la solicitud de modificacion de OC, pendiente; no modifica la OC): cuenta powrite (docs/ordenes-compra/SOLICITUD_MODIFICACION.md).
 $PoWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\powrite-db-password.txt') -PathType Leaf
 if ($PoWrite) { $Files += 'compose.supply-powrite.yml' }
+# Recepcion y Entrega (recepcion por partida con fotografias y formato de entrega firmado; la OC no cambia): cuenta receptionwrite (docs/recepcion/GUARDADO_RECEPCION_ENTREGA.md).
+$ReceptionWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\receptionwrite-db-password.txt') -PathType Leaf
+if ($ReceptionWrite) { $Files += 'compose.supply-receptionwrite.yml' }
 $script:Problems = New-Object System.Collections.Generic.List[string]
 
 function Say([string]$Status, [string]$Text) { Write-Host ('[{0,-7}] {1}' -f $Status, $Text) }
@@ -234,6 +237,8 @@ switch ($Phase) {
     else { Say 'INFO' 'Guardado de Servicios Operativos NO habilitado: falta secrets\servicewrite-db-password.txt (ver docs/servicios/GUARDADO_SERVICIOS.md).' }
     if ($PoWrite) { Say 'OK' 'Ordenes de Compra: overlay compose.supply-powrite.yml incluido (la solicitud de modificacion y las firmas del formato avisan si falta aprovisionar la cuenta o sus 19 permisos).' }
     else { Say 'INFO' 'Registro de solicitudes de modificacion de OC NO habilitado: falta secrets\powrite-db-password.txt (ver docs/ordenes-compra/SOLICITUD_MODIFICACION.md).' }
+    if ($ReceptionWrite) { Say 'OK' 'Recepcion y Entrega: overlay compose.supply-receptionwrite.yml incluido (las tarjetas 1 y 2 avisan si falta aprovisionar la cuenta o sus 30 permisos).' }
+    else { Say 'INFO' 'Guardado de Recepcion y Entrega NO habilitado: falta secrets\receptionwrite-db-password.txt (ver docs/recepcion/GUARDADO_RECEPCION_ENTREGA.md).' }
     if ($ok) { Say 'PASS' 'SupplyFlow en http://localhost:8080 (inicia sesion con tu usuario de la PC anterior).'; exit 0 }
     exit 1
   }

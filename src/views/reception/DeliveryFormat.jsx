@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Loader2, AlertCircle } from 'lucide-react';
-import { receptionDeliverable } from './api';
+import { Lock, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { receptionDeliverable, createDelivery } from './api';
 import { label, tone, qty, bytes } from './model.mjs';
 import { PHOTO_MAX } from './receptionForm.mjs';
-import { DELIVERY_TYPES, ACCEPTANCE, emptyDelivery, requisitionSummary, deliverableLines, quantitiesFor, includedLines, validateDelivery, deliveryHashes, deliveryLockedText } from './deliveryForm.mjs';
+import { DELIVERY_TYPES, ACCEPTANCE, emptyDelivery, requisitionSummary, deliverableLines, quantitiesFor, includedLines, validateDelivery, deliveryPayload, deliverySavedText } from './deliveryForm.mjs';
+import { receptionSaveError, newKey } from './writeStatus.mjs';
 import { compressPhotos, openPhoto } from './photos.js';
 import { useLoad } from './useLoad.js';
 import { SignaturePad } from '../purchaseOrders/SignaturePad.jsx';
@@ -11,8 +12,9 @@ import { safeSignature, signatureStatus } from '../purchaseOrders/poFormat.mjs';
 
 // Recepción y Entrega · tarjeta 2 "Formato de entrega al cliente" (diseño Grupo Gerez).
 // Datos reales: GET /api/v1/reception/deliverable (clientes con material recibido; por requisición y partida: solicitado,
-// recibido, entregado y saldo; entregas ya registradas). Registrar la entrega, firmas y fotografías es una escritura
-// operativa sin endpoint autorizado: el formato se valida completo, se calculan sus huellas SHA-256 y no se guarda nada.
+// recibido aceptado, entregado y saldo; entregas ya registradas). "Guardar y firmar formato" lo registra en MariaDB
+// (POST /api/v1/reception/deliveries, cuenta receptionwrite; CSRF + Idempotency-Key): las dos firmas, las fotografías y la
+// huella SHA-256 del contenido que calcula el servidor. El formato queda firmado y bloqueado (no se edita ni se elimina).
 const r6 = n => Math.round(n * 1e6) / 1e6;
 
 export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () => {}, onMatrix, onViewFormat, preset = null }) {
@@ -21,14 +23,16 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
   const [presetMsg, setPresetMsg] = useState(null); const applied = useRef(false);
   const [tried, setTried] = useState(false); const [msg, setMsg] = useState(null); const [photoMsg, setPhotoMsg] = useState(''); const [sigMsg, setSigMsg] = useState('');
   const [hashes, setHashes] = useState(null);
+  const [busy, setBusy] = useState(false); const [done, setDone] = useState(null); const [srv, setSrv] = useState(null); const [lrev, setLrev] = useState(0);
+  const key = useRef(null); // Idempotency-Key de la operación en curso: se conserva para reintentar sin duplicar.
   const photoRef = useRef(null);
-  const clients = useLoad(s => receptionDeliverable('all', s), [rev]);
-  const data = useLoad(s => receptionDeliverable(f.client, s), [f.client, rev], !!f.client);
+  const clients = useLoad(s => receptionDeliverable('all', s), [rev, lrev]);
+  const data = useLoad(s => receptionDeliverable(f.client, s), [f.client, rev, lrev], !!f.client);
   const reqs = (data.status === 'ready' && data.data?.client === f.client ? data.data.requisitions : null) || [];
   const clientName = (clients.data?.clients || []).find(c => c.id === f.client)?.name || '';
   const lines = useMemo(() => deliverableLines(reqs, f.requisitions), [reqs, f.requisitions]);
   const v = useMemo(() => validateDelivery(f, { reqs, today, safeSig: safeSignature }, en), [f, reqs, today, en]);
-  const err = k => (tried ? v.errors[k] : '');
+  const err = k => (tried && v.errors[k]) || (srv?.field === k ? srv.text : '');
 
   // "Nueva entrega" desde una recepción de la matriz: cliente y requisiciones con saldo preseleccionados.
   useEffect(() => {
@@ -47,7 +51,7 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
       : { tone: 'amber', text: tx(`Desde ${preset.from}: ${preset.folios.join(', ') || 'la requisición'} no tiene saldo disponible por entregar.`, `From ${preset.from}: ${preset.folios.join(', ') || 'the requisition'} has no available balance to deliver.`) });
   }, [preset, clients, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const touch = () => { setMsg(null); setHashes(null); };
+  const touch = () => { setMsg(null); setHashes(null); setSrv(null); key.current = null; };
   const set = (k, val) => { setF(x => ({ ...x, [k]: val })); touch(); };
   // Completa: every available balance of the selected requisitions; Parcial keeps captured quantities still valid.
   const withLines = (next, list = reqs) => ({ ...next, qty: quantitiesFor(next.type, deliverableLines(list, next.requisitions), next.qty) });
@@ -55,18 +59,37 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
   const setClient = id => { setF(x => ({ ...x, client: id, requisitions: [], qty: {} })); touch(); };
   const toggleReq = id => { setF(x => withLines({ ...x, requisitions: x.requisitions.includes(id) ? x.requisitions.filter(r => r !== id) : [...x.requisitions, id] })); touch(); };
   const setQty = (key, val) => { setF(x => ({ ...x, qty: { ...x.qty, [key]: val } })); touch(); };
-  const reset = () => { setPresetMsg(null); setF(emptyDelivery(today)); setTried(false); setMsg(null); setPhotoMsg(''); setSigMsg(''); setHashes(null); if (photoRef.current) photoRef.current.value = ''; };
+  const reset = () => { setPresetMsg(null); setF(emptyDelivery(today)); setTried(false); setMsg(null); setPhotoMsg(''); setSigMsg(''); setHashes(null); setSrv(null); setDone(null); key.current = null; if (photoRef.current) photoRef.current.value = ''; };
+  // Tras guardar: «Nueva entrega» desbloquea el formato y conserva el cliente (las requisiciones ya muestran el saldo actualizado).
+  const unlock = () => { setPresetMsg(null); setF(x => ({ ...emptyDelivery(today), client: x.client })); setTried(false); setMsg(null); setPhotoMsg(''); setSigMsg(''); setHashes(null); setSrv(null); setDone(null); key.current = null; if (photoRef.current) photoRef.current.value = ''; };
   const addPhotos = async files => {
     const { photos, errors } = await compressPhotos(files, f.photos.length, en);
     setF(x => ({ ...x, photos: [...x.photos, ...photos].slice(0, PHOTO_MAX) })); touch(); setPhotoMsg(errors.join(' '));
     if (photoRef.current) photoRef.current.value = '';
   };
-  const save = () => {
-    setTried(true);
+  const save = async () => {
+    if (busy || done) return;
+    setTried(true); setSrv(null);
     if (!v.ok) { setMsg({ kind: 'error', text: v.first }); setHashes(null); return; }
-    const h = deliveryHashes(f, reqs, clientName); setHashes(h);
-    const text = deliveryLockedText(f, reqs, clientName, h.content, en);
-    setMsg({ kind: 'locked', text }); notify(tx('Formato de entrega no registrado', 'Delivery format not recorded'), text, 'warning');
+    if (!key.current) key.current = newKey();
+    setBusy(true); setMsg(null);
+    let res;
+    try { res = await createDelivery({ data: deliveryPayload(f, reqs), key: key.current }); } catch { res = { ok: false, status: 0, data: {} }; }
+    setBusy(false);
+    if (res.ok) {
+      key.current = null;
+      const r = res.data; const text = deliverySavedText(r, en);
+      setDone(r); setHashes({ content: r.document_sha256, deliverer: r.signatures?.deliverer, receiver: r.signatures?.receiver });
+      setF({ ...emptyDelivery(today), client: f.client }); setTried(false); setPhotoMsg(''); setSigMsg(''); if (photoRef.current) photoRef.current.value = '';
+      setMsg({ kind: 'success', text }); setLrev(n => n + 1);
+      notify(tx('Formato de entrega guardado', 'Delivery format saved'), text, 'success');
+      return;
+    }
+    const e = receptionSaveError(res.status, res.data, en, 'delivery');
+    if (!e.retry) key.current = null;
+    setMsg({ kind: e.kind, text: e.text }); if (e.field) setSrv({ field: e.field, text: e.text });
+    if (e.refresh) setLrev(n => n + 1);
+    notify(tx('Formato de entrega no guardado', 'Delivery format not saved'), e.text, e.kind === 'warn' ? 'warning' : 'error');
   };
 
   const Wait = ({ s }) => (s?.status === 'loading' ? <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p> : null);
@@ -86,6 +109,8 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
     </div>
     <div data-testid="delivery-nom151" className="p-4 rounded-2xl border border-amber-200 bg-amber-50/70 text-[11.5px] text-amber-900 leading-relaxed"><strong>{tx('Firma electrónica y NOM-151:', 'Electronic signature and NOM-151:')}</strong> {tx('SupplyFlow vincula el contenido del formato con las firmas de quien entrega y quien recibe mediante huellas SHA-256 y bloquea el registro firmado. Para una constancia de conservación NOM-151-SCFI-2016, debe registrarse la constancia emitida por un Prestador de Servicios de Certificación acreditado.', 'SupplyFlow binds the format content to the signatures of whoever delivers and whoever receives with SHA-256 fingerprints and locks the signed record. For a NOM-151-SCFI-2016 preservation certificate, the certificate issued by an accredited Certification Service Provider must be recorded.')}</div>
 
+    {done && <div data-testid="delivery-locked" className="flex flex-wrap items-center gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-black text-slate-700"><Lock className="w-5 h-5 shrink-0 text-slate-500" /><span className="flex-1 min-w-[220px]">{tx(`Formato ${done.folio} guardado, firmado y bloqueado. El formulario quedó limpio y bloqueado: presiona «Nueva entrega» para capturar otra.`, `Format ${done.folio} saved, signed and locked. The form was cleared and locked: press "New delivery" to capture another one.`)}</span>{onViewFormat && <button type="button" onClick={() => onViewFormat(done.id)} className="px-3 py-1.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white rounded-lg shadow-sm">{tx('Ver formato', 'View format')}</button>}</div>}
+    <fieldset disabled={busy || !!done} className={`space-y-5 min-w-0 ${done ? 'opacity-70' : ''}`}>
     {presetMsg && <p data-testid="delivery-preset-msg" role="status" className={`p-3 rounded-xl border text-xs ${presetMsg.tone === 'blue' ? 'bg-blue-50 border-blue-200 text-blue-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>{presetMsg.text}</p>}
     <Wait s={clients} /><Err s={clients} />
     <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
@@ -135,8 +160,9 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
     <div data-testid="delivery-photos" className="p-4 sm:p-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/40 space-y-3">
       <div className="flex flex-col sm:flex-row items-start justify-between gap-2 pb-3 border-b border-slate-200/70"><div><h4 className="text-sm font-black text-slate-900">{tx('Fotografías de entrega', 'Delivery photos')}</h4><p className="text-[11px] text-slate-500 mt-0.5">{tx('Opcional: material entregado, sitio, acuse firmado, etiquetas o condiciones de entrega.', 'Optional: delivered material, site, signed acknowledgment, labels or delivery conditions.')}</p></div><span data-testid="delivery-photo-count" className="text-[10.5px] font-black text-blue-900 bg-blue-100/80 border border-blue-200 rounded-full px-3 py-1 shrink-0">{f.photos.length} {tx('foto(s)', 'photo(s)')}</span></div>
       <input ref={photoRef} type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label={tx('Fotografías de entrega', 'Delivery photos')} onChange={e => addPhotos(e.target.files)} className="block w-full text-sm text-slate-700 bg-white border border-slate-200 rounded-xl px-2 py-2 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-slate-50 file:text-slate-700 file:font-semibold" />
-      <p className="text-[10px] text-slate-500">{tx(`Máximo ${PHOTO_MAX} fotografías. Se comprimen automáticamente (lado mayor ≤ 1600 px, JPG) y no se suben mientras el registro esté bloqueado.`, `Maximum ${PHOTO_MAX} photos. They are compressed automatically (longest edge ≤ 1600 px, JPG) and are not uploaded while recording is blocked.`)}</p>
+      <p className="text-[10px] text-slate-500">{tx(`Máximo ${PHOTO_MAX} fotografías. Se comprimen automáticamente (lado mayor ≤ 1600 px, JPG) y se guardan con el formato en el almacenamiento privado de SupplyFlow.`, `Maximum ${PHOTO_MAX} photos. They are compressed automatically (longest edge ≤ 1600 px, JPG) and saved with the format in SupplyFlow private storage.`)}</p>
       {photoMsg && <p role="alert" data-testid="delivery-photo-msg" className="text-[11px] text-rose-700 font-semibold">{photoMsg}</p>}
+      {err('photos') && <p role="alert" className="text-[11px] text-rose-700 font-semibold">{err('photos')}</p>}
       {f.photos.length ? <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">{f.photos.map(p => <figure key={p.id} data-testid="delivery-photo" className="bg-white rounded-xl border border-slate-200 p-1.5 space-y-1">
           <button type="button" onClick={() => openPhoto(p)} aria-label={`${tx('Ver fotografía', 'View photo')} ${p.name}`} className="block w-full"><img src={p.data} alt={p.name} className="w-full h-20 object-cover rounded-lg" /></button>
           <figcaption className="text-[9.5px] text-slate-600 truncate" title={p.name}>{p.name}</figcaption><div className="text-[9px] text-slate-400">{p.w}×{p.h} · {bytes(p.size)}</div>
@@ -145,7 +171,7 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
         : <div className="p-6 border border-dashed border-slate-300 rounded-2xl bg-white/60 text-center text-sm text-slate-500">{tx('Sin fotografías de entrega.', 'No delivery photos.')}</div>}
     </div>
 
-    <div data-testid="delivery-signers" className="space-y-4">
+    <div data-testid="delivery-signers" className={`space-y-4 ${busy || done ? 'pointer-events-none' : ''}`}>
       {section(3, tx('Firmantes del formato', 'Format signers'), tx('Quien entrega y quien recibe deben ser personas distintas; cada uno firma y confirma su firma electrónica.', 'Whoever delivers and whoever receives must be different people; each signs and confirms the electronic signature.'))}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {lbl(tx('Entregó por el contratista', 'Delivered by the contractor'), true, 'deliverer', <input type="text" aria-label={tx('Entregó por el contratista', 'Delivered by the contractor')} value={f.deliverer} maxLength={128} placeholder={tx('Nombre completo', 'Full name')} onChange={e => set('deliverer', e.target.value)} className={ctl('deliverer')} />)}
@@ -166,11 +192,14 @@ export function DeliveryFormat({ en = false, today = '', rev = 0, notify = () =>
       </div>)}</div>
     </div>
 
+    </fieldset>
+
     {tried && v.ok && v.warnings.map(w => <p key={w} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">⚠ {w}</p>)}
-    {msg && <p role={msg.kind === 'error' ? 'alert' : 'status'} data-testid="delivery-save-msg" className={`flex items-start gap-2 p-3 rounded-xl border text-xs break-words ${msg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>{msg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span className="min-w-0">{msg.text}</span></p>}
-    {hashes && <div data-testid="delivery-hashes" className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 text-[10.5px] text-slate-700 space-y-1 break-all">{[[tx('Contenido del formato', 'Format content'), hashes.content], [tx('Firma de quien entrega', 'Signature of who delivers'), hashes.deliverer], [tx('Firma de quien recibe', 'Signature of who receives'), hashes.receiver]].map(([k, h]) => <div key={k}><span className="font-bold">{k} · SHA-256:</span> <code>{h}</code></div>)}<div className="text-slate-500">{tx('Huellas calculadas en este navegador; no se registraron ni constituyen constancia NOM-151.', 'Fingerprints computed in this browser; they were not recorded and are not a NOM-151 certificate.')}</div></div>}
+    {msg && <p role={msg.kind === 'error' ? 'alert' : 'status'} data-testid="delivery-save-msg" data-kind={msg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs break-words ${msg.kind === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : msg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>{msg.kind === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}<span className="min-w-0">{msg.text}</span></p>}
+    {hashes && <div data-testid="delivery-hashes" className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 text-[10.5px] text-slate-700 space-y-1 break-all">{[[tx('Contenido del formato', 'Format content'), hashes.content], [tx('Firma de quien entrega', 'Signature of who delivers'), hashes.deliverer], [tx('Firma de quien recibe', 'Signature of who receives'), hashes.receiver]].map(([k, h]) => <div key={k}><span className="font-bold">{k} · SHA-256:</span> <code>{h}</code></div>)}<div className="text-slate-500">{tx('Huellas registradas por el servidor con el formato firmado; no constituyen por sí mismas una constancia NOM-151.', 'Fingerprints recorded by the server with the signed format; by themselves they are not a NOM-151 certificate.')}</div></div>}
     <div className="flex flex-wrap gap-3 pt-1 text-sm font-black">
-      <button type="button" onClick={save} className="px-5 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white rounded-xl shadow-md flex items-center gap-2"><span aria-hidden="true">🚚</span>{tx('Guardar y firmar formato', 'Save and sign format')}</button>
+      <button type="button" onClick={save} disabled={busy || !!done} aria-busy={busy} className="px-5 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl shadow-md flex items-center gap-2">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span aria-hidden="true">🚚</span>}{busy ? tx('Guardando…', 'Saving…') : tx('Guardar y firmar formato', 'Save and sign format')}</button>
+      {done && <button type="button" onClick={unlock} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md flex items-center gap-2">+ {tx('Nueva entrega', 'New delivery')}</button>}
       <button type="button" onClick={reset} className="px-5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl shadow-sm flex items-center gap-2"><span aria-hidden="true">🧹</span>{tx('Limpiar', 'Clear')}</button>
       <button type="button" onClick={() => onMatrix?.()} className="px-5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 rounded-xl flex items-center gap-2"><span aria-hidden="true">📋</span>{tx('Matriz recepción', 'Reception matrix')}</button>
     </div>

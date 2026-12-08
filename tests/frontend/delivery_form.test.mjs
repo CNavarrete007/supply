@@ -2,10 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { DELIVERY_TYPES, ACCEPTANCE, emptyDelivery, requisitionSummary, deliverableLines, quantitiesFor, includedLines, validateDelivery, deliveryCanonical, deliveryLockedText, sha256Hex, deliveryHashes } from '../../src/views/reception/deliveryForm.mjs';
+import { DELIVERY_TYPES, ACCEPTANCE, emptyDelivery, requisitionSummary, deliverableLines, quantitiesFor, includedLines, validateDelivery, deliveryCanonical, deliveryPayload, deliverySavedText, sha256Hex, deliveryHashes } from '../../src/views/reception/deliveryForm.mjs';
 
 const TODAY = '2026-11-19';
 const SIG = 'data:image/png;base64,iVBORw0KGgo=';
+const SIG2 = 'data:image/png;base64,iVBORw0KGgoB';
 const safeSig = v => /^data:image\/(png|jpeg);base64,/.test(String(v || ''));
 // Requisiciones sintéticas con la forma de GET /api/v1/reception/deliverable?client=<uuid>.
 const REQS = [
@@ -17,7 +18,7 @@ const REQS = [
     { id: 'i4', line_number: 1, description: 'Cable', unit_label: 'm', requested: 3, received: 3, delivered: 3, available: 0, purchase_orders: 'OC-2' }] },
 ];
 const good = (o = {}) => ({ ...emptyDelivery(TODAY), client: 'c1', place: 'Almacén central', requisitions: ['r1'], qty: { 'r1:i1': '2' }, evidence: 'REM-1',
-  deliverer: 'Ana Pérez', delivererPosition: 'Almacenista', receiver: 'Luis Gómez', receiverPosition: 'Residente', sigDeliverer: SIG, sigReceiver: SIG, consentDeliverer: true, consentReceiver: true,
+  deliverer: 'Ana Pérez', delivererPosition: 'Almacenista', receiver: 'Luis Gómez', receiverPosition: 'Residente', sigDeliverer: SIG, sigReceiver: SIG2, consentDeliverer: true, consentReceiver: true,
   photos: [{ id: 'p' }], ...o });
 const v = f => validateDelivery(f, { reqs: REQS, today: TODAY, safeSig });
 
@@ -124,11 +125,21 @@ test('contenido canónico y huellas SHA-256 (contenido y firmas)', () => {
   assert.notEqual(deliveryHashes(good({ qty: { 'r1:i1': '3' } }), REQS, 'Cliente Uno').content, h.content, 'otra cantidad cambia la huella');
 });
 
-test('Guardar y firmar formato no escribe: mensaje de bloqueo con resumen y huella', () => {
-  const f = good({ qty: { 'r1:i1': '2', 'r1:i3': '1' } });
-  const t = deliveryLockedText(f, REQS, 'Cliente Uno', 'abc123');
-  assert.match(t, /^Datos validados, pero no se guardó ni se firmó el formato de entrega/);
-  assert.match(t, /2 partida\(s\) de 1 requisición\(es\) de Cliente Uno, entrega parcial, recibido parcial sin cierre/);
-  assert.match(t, /SHA-256 del contenido que se firmaría: abc123/);
-  assert.match(deliveryLockedText(f, REQS, 'Client One', 'abc', true), /^Data validated, but the delivery format was neither saved nor signed/);
+test('firmas idénticas: cada persona firma por separado', () => {
+  assert.match(v(good({ sigReceiver: SIG })).errors.sigReceiver, /idénticas/);
+});
+
+test('cuerpo del POST: partidas incluidas, responsables, firmas con confirmación y fotografías', () => {
+  const f = good({ qty: { 'r1:i1': '2.50', 'r1:i3': '1' }, receiverCompany: ' ', receiverEmail: 'luis@cliente.invalid', notes: '', photos: [{ id: 'p', name: 'a.jpg', data: 'data:image/jpeg;base64,AA' }] });
+  assert.deepEqual(deliveryPayload(f, REQS), { client_id: 'c1', type: 'partial', delivery_date: TODAY, place: 'Almacén central', acceptance: 'partial_open',
+    lines: [{ requisition_id: 'r1', item_id: 'i1', quantity: '2.5' }, { requisition_id: 'r1', item_id: 'i3', quantity: '1' }], evidence: 'REM-1', notes: null,
+    delivered_by: { name: 'Ana Pérez', position: 'Almacenista' }, received_by: { name: 'Luis Gómez', position: 'Residente', company: null, email: 'luis@cliente.invalid' },
+    signatures: { deliverer: { image: SIG, consent: true }, receiver: { image: SIG2, consent: true } }, photos: [{ name: 'a.jpg', image: 'data:image/jpeg;base64,AA' }] });
+});
+
+test('mensaje tras guardar: folio, firmado y bloqueado', () => {
+  const r = { folio: 'ENT-2026-0001', client: { id: 'c1', name: 'Cliente Uno' }, type: 'partial', acceptance: 'partial_open', requisitions: ['QA-REQ-1'], lines: [{}, {}], photos: [{}], replayed: false };
+  assert.equal(deliverySavedText(r), 'Formato de entrega ENT-2026-0001 guardado, firmado y bloqueado en MariaDB: 2 partida(s) de QA-REQ-1 para Cliente Uno, entrega parcial, recibido parcial sin cierre, 2 firmas y 1 fotografía(s).');
+  assert.match(deliverySavedText({ ...r, replayed: true }), /ya estaba guardado/);
+  assert.match(deliverySavedText(r, true), /^Delivery format ENT-2026-0001 saved, signed and locked in MariaDB: 2 line\(s\) of QA-REQ-1 for Cliente Uno/);
 });

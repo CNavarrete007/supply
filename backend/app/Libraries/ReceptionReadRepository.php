@@ -9,12 +9,15 @@ use Config\Database;
 use RuntimeException;
 
 /**
- * Recepción y Entrega · read-only queries (API account, schema SELECT). Registering receipts, deliveries, signatures or
- * photos is NOT exposed. Evidence files are listed by metadata only (no storage key, no download).
+ * Recepción y Entrega · read-only queries (API account, schema SELECT). Registering receipts and deliveries is done by
+ * ReceptionWriteRepository (account receptionwrite). Evidence files are listed by metadata (no storage key).
  *
  * Rules (documented in docs/frontend/MAPA_MODULOS_CONECTADOS.md):
  * - Receipt progress: legacy header receipts keep their recorded percent; line-item receipts = received / ordered quantity.
- *   A PO series' progress is the max of its legacy percents and the cumulative line-item percent against the current version.
+ *   A PO series' progress is the max of its legacy percents and the cumulative ACCEPTED (received − rejected) line-item percent
+ *   against the current version: rejected units stay pending until replaced (same rule as the per-line receipt write).
+ * - Images captured in SupplyFlow (receipt/delivery photos and delivery signatures) are served by file() from the private
+ *   reception storage, only for the record they belong to; imported images are listed by metadata only.
  * - Receipt acceptance: the latest delivery linked to the receipt; without one, the legacy acceptance captured in the
  *   receipt (Apps Script "clientAccept").
  * - Ready to invoice mirrors stage 6 of the Apps Script matrix: every current, non-cancelled PO of the requisition is
@@ -105,6 +108,9 @@ final class ReceptionReadRepository
                    (SELECT SUM(gi.received_quantity) FROM goods_receipt_items gi WHERE gi.organization_id=gr.organization_id AND gi.goods_receipt_id=gr.id) AS received_qty,
                    (SELECT SUM(gi.rejected_quantity) FROM goods_receipt_items gi WHERE gi.organization_id=gr.organization_id AND gi.goods_receipt_id=gr.id) AS rejected_qty,
                    (SELECT SUM(pi.quantity) FROM purchase_order_items pi WHERE pi.organization_id=gr.organization_id AND pi.purchase_order_id=gr.purchase_order_id) AS ordered_qty,
+                   (SELECT SUM(pi.quantity) FROM purchase_order_items pi WHERE pi.organization_id=gr.organization_id AND pi.purchase_order_id=gr.purchase_order_id AND pi.line_status='active') AS ordered_active,
+                   (SELECT SUM(gi.received_quantity-gi.rejected_quantity) FROM goods_receipt_items gi JOIN goods_receipts g2 ON g2.id=gi.goods_receipt_id AND g2.organization_id=gi.organization_id
+                     WHERE gi.organization_id=gr.organization_id AND g2.id<=gr.id AND g2.purchase_order_id IN (SELECT s2.id FROM purchase_orders s2 WHERE s2.organization_id=po.organization_id AND s2.series_public_id=po.series_public_id)) AS accepted_cumulative,
                    (SELECT COUNT(*) FROM entity_files ef WHERE ef.organization_id=gr.organization_id AND ef.entity_id=gr.id) AS file_count,
                    (SELECT COUNT(*) FROM signature_evidence sg WHERE sg.organization_id=gr.organization_id AND sg.entity_id=gr.id) AS signature_count,
                    (SELECT COUNT(DISTINCT ds.delivery_id) FROM delivery_sources ds WHERE ds.organization_id=gr.organization_id AND ds.goods_receipt_id=gr.id) AS delivery_count,
@@ -121,9 +127,11 @@ final class ReceptionReadRepository
             WHERE gr.organization_id=? AND e.archived_at IS NULL {$where}
             ORDER BY gr.receipt_date DESC,gr.id DESC
             SQL, array_merge([$org], $binds));
+        // Per-line receipts: cumulative accepted (received − rejected) of the PO series up to this receipt, over the active lines of
+        // its PO — the same figure the write returns as received_percent and the same meaning as the legacy "% recibido".
         foreach ($rows as &$r) {
             $r['received_percent'] = $r['legacy_received_percent'] !== null ? round((float) $r['legacy_received_percent'], 2)
-                : ($r['capture_grain'] === 'line_items' && (float) $r['ordered_qty'] > 0 ? round(100 * (float) $r['received_qty'] / (float) $r['ordered_qty'], 2) : null);
+                : ($r['capture_grain'] === 'line_items' && (float) $r['ordered_active'] > 0 ? round(min(100, 100 * max(0, (float) $r['accepted_cumulative']) / (float) $r['ordered_active']), 2) : null);
             $r['acceptance'] = $r['delivery_acceptance'] ?? $r['legacy_acceptance'];
             $r['delivery_locked'] = $r['delivery_locked'] === null ? null : (bool) $r['delivery_locked'];
             $r['acceptance_source'] = $r['delivery_acceptance'] !== null ? 'delivery' : ($r['legacy_acceptance'] !== null ? 'legacy_receipt' : null);
@@ -133,6 +141,10 @@ final class ReceptionReadRepository
                 $r['quality_result'] !== null && preg_match('/^(conforme|conformant|according)$/i', trim($r['quality_result'])) !== 1 ? 'quality' : null,
                 $r['documentation_result'] !== null && preg_match('/^(completa|complete)$/i', trim($r['documentation_result'])) !== 1 ? 'documentation' : null,
             ]));
+        }
+        unset($r);
+        foreach ($rows as &$r) {
+            unset($r['ordered_active'], $r['accepted_cumulative']);
         }
         unset($r);
         self::num($rows, ['po_version', 'item_count', 'file_count', 'signature_count', 'delivery_count', 'photo_count'], ['received_qty', 'rejected_qty', 'ordered_qty']);
@@ -246,13 +258,16 @@ final class ReceptionReadRepository
             array_push($binds, $l, $l, $l, $l);
         }
         $series = '(SELECT s2.id FROM purchase_orders s2 WHERE s2.organization_id=po.organization_id AND s2.series_public_id=po.series_public_id)';
+        $state = PurchaseOrderReadRepository::STATE;
         $rows = $this->rows(<<<SQL
             SELECT e.public_id AS id,po.id AS db_id,po.folio,po.version_number,po.commitment_date,po.series_public_id AS series_id,s.legal_name AS supplier_name,
                    (SELECT GROUP_CONCAT(DISTINCT r.folio ORDER BY r.folio SEPARATOR ', ') FROM purchase_order_requisitions pr JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id WHERE pr.organization_id=po.organization_id AND pr.purchase_order_id=po.id) AS requisitions,
                    (SELECT GROUP_CONCAT(DISTINCT c.legal_name ORDER BY c.legal_name SEPARATOR ', ') FROM purchase_order_requisitions pr JOIN requisitions r ON r.id=pr.requisition_id AND r.organization_id=pr.organization_id JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id WHERE pr.organization_id=po.organization_id AND pr.purchase_order_id=po.id) AS client_name,
                    (SELECT COUNT(*) FROM goods_receipts gr WHERE gr.organization_id=po.organization_id AND gr.purchase_order_id IN {$series}) AS receipt_count,
                    (SELECT MAX(gr.legacy_received_percent) FROM goods_receipts gr WHERE gr.organization_id=po.organization_id AND gr.purchase_order_id IN {$series}) AS legacy_percent,
-                   (SELECT SUM(gi.received_quantity) FROM goods_receipt_items gi JOIN goods_receipts gr ON gr.id=gi.goods_receipt_id AND gr.organization_id=gi.organization_id WHERE gi.organization_id=po.organization_id AND gr.purchase_order_id IN {$series}) AS line_received,
+                   (SELECT SUM(gi.received_quantity-gi.rejected_quantity) FROM goods_receipt_items gi JOIN goods_receipts gr ON gr.id=gi.goods_receipt_id AND gr.organization_id=gi.organization_id WHERE gi.organization_id=po.organization_id AND gr.purchase_order_id IN {$series}) AS line_received,
+                   (SELECT COUNT(*) FROM goods_receipts gr WHERE gr.organization_id=po.organization_id AND gr.purchase_order_id IN {$series} AND gr.capture_grain='legacy_header_only') AS header_receipts,
+                   (po.approval_status IN ('approved','authorized_legacy') OR po.authorized_at IS NOT NULL OR {$state} IN ('issued','sent','accepted','partially_received','received')) AS authorized,
                    (SELECT SUM(pi.quantity) FROM purchase_order_items pi WHERE pi.organization_id=po.organization_id AND pi.purchase_order_id=po.id) AS ordered_qty
             FROM purchase_orders po
             JOIN business_entities e ON e.id=po.id AND e.organization_id=po.organization_id
@@ -265,6 +280,8 @@ final class ReceptionReadRepository
             $vals = array_filter([$r['legacy_percent'] === null ? null : (float) $r['legacy_percent'], $line], static fn ($v) => $v !== null);
             $r['received_percent'] = $vals ? round(max($vals), 2) : ((int) $r['receipt_count'] > 0 ? null : 0.0);
             $r['reception'] = (int) $r['receipt_count'] === 0 ? 'pending' : ($r['received_percent'] !== null && $r['received_percent'] >= 100 ? 'complete' : 'partial');
+            $r['authorized'] = (bool) $r['authorized'];
+            $r['header_receipts'] = (int) $r['header_receipts'];
             unset($r['legacy_percent'], $r['line_received']);
         }
         unset($r);
@@ -402,7 +419,7 @@ final class ReceptionReadRepository
             return null; // cancelled / superseded series are not offered for reception
         }
         $items = $this->rows(<<<'SQL'
-            SELECT pi.line_number,pi.description,pi.unit_label,pi.quantity,
+            SELECT pi.line_number,pi.description,pi.unit_label,pi.quantity,pi.line_status,
               (SELECT SUM(gi.received_quantity) FROM goods_receipt_items gi JOIN goods_receipts gr ON gr.id=gi.goods_receipt_id AND gr.organization_id=gi.organization_id JOIN purchase_orders s2 ON s2.id=gr.purchase_order_id AND s2.organization_id=gr.organization_id WHERE gi.organization_id=pi.organization_id AND s2.series_public_id=? AND gi.line_number=pi.line_number) AS received,
               (SELECT SUM(gi.rejected_quantity) FROM goods_receipt_items gi JOIN goods_receipts gr ON gr.id=gi.goods_receipt_id AND gr.organization_id=gi.organization_id JOIN purchase_orders s2 ON s2.id=gr.purchase_order_id AND s2.organization_id=gr.organization_id WHERE gi.organization_id=pi.organization_id AND s2.series_public_id=? AND gi.line_number=pi.line_number) AS rejected
             FROM purchase_order_items pi WHERE pi.organization_id=? AND pi.purchase_order_id=? ORDER BY pi.line_number
@@ -418,21 +435,56 @@ final class ReceptionReadRepository
 
     private function evidence(int $org, int $entity): array
     {
-        $files = $this->rows('SELECT ef.file_role AS role,ef.original_filename AS name,COALESCE(ef.declared_mime,f.detected_mime) AS mime,COALESCE(ef.declared_size_bytes,f.size_bytes) AS size_bytes,f.scan_status,ef.created_at FROM entity_files ef JOIN files f ON f.id=ef.file_id AND f.organization_id=ef.organization_id WHERE ef.organization_id=? AND ef.entity_id=? ORDER BY ef.file_role,ef.id', [$org, $entity]);
+        $files = $this->rows('SELECT f.public_id AS id,ef.file_role AS role,ef.original_filename AS name,COALESCE(ef.declared_mime,f.detected_mime) AS mime,COALESCE(ef.declared_size_bytes,f.size_bytes) AS size_bytes,f.scan_status,ef.created_at,(f.storage_backend=?) AS viewable FROM entity_files ef JOIN files f ON f.id=ef.file_id AND f.organization_id=ef.organization_id WHERE ef.organization_id=? AND ef.entity_id=? ORDER BY ef.file_role,ef.id', [ReceptionWriteRepository::STORAGE, $org, $entity]);
         self::num($files, ['size_bytes']);
+        foreach ($files as &$f) {
+            $f['viewable'] = (bool) $f['viewable']; // only images saved by SupplyFlow in its private reception storage can be opened
+        }
+        unset($f);
         $name = self::snapName('sg.signer_snapshot');
         $signatures = $this->rows(<<<SQL
             SELECT sg.signature_role AS role,sg.method_label AS method,sg.signed_at,sg.integrity_verification_status AS integrity,sg.hashing_scope,
               LOWER(HEX(sg.document_sha256)) AS document_sha256,LOWER(HEX(sg.signature_sha256)) AS signature_sha256,(sg.signature_file_id IS NOT NULL) AS has_image,
+              (SELECT f.public_id FROM files f WHERE f.id=sg.signature_file_id AND f.organization_id=sg.organization_id AND f.storage_backend=?) AS file_id,
               COALESCE((SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id=sg.signer_user_id AND u.organization_id=sg.organization_id),
                        (SELECT c.legal_name FROM clients c WHERE c.id=sg.signer_client_id AND c.organization_id=sg.organization_id),{$name}) AS signer
             FROM signature_evidence sg WHERE sg.organization_id=? AND sg.entity_id=? ORDER BY sg.signed_at,sg.id
-            SQL, [$org, $entity]);
+            SQL, [ReceptionWriteRepository::STORAGE, $org, $entity]);
         foreach ($signatures as &$sg) {
-            $sg['has_image'] = (bool) $sg['has_image']; // the image itself stays in private storage (not served here)
+            $sg['has_image'] = (bool) $sg['has_image']; // legacy images stay in private storage; SupplyFlow captures are served by file()
         }
         unset($sg);
         return ['files' => $files, 'signatures' => $signatures];
+    }
+
+    /**
+     * Image (photo or delivery signature) saved by SupplyFlow for a receipt/delivery: only when the file belongs to that record
+     * (entity_files or signature_evidence) and lives in the private reception storage with the same SHA-256. → data URL or null.
+     */
+    public function file(int $org, string $kind, string $entityId, string $fileId): ?array
+    {
+        $entity = $this->rows('SELECT e.id FROM business_entities e WHERE e.organization_id=? AND e.public_id=? AND e.entity_kind=? AND e.archived_at IS NULL', [$org, $entityId, $kind])[0] ?? null;
+        if (! $entity) {
+            return null;
+        }
+        $f = $this->rows(<<<'SQL'
+            SELECT f.storage_backend,f.storage_key,f.sha256,f.size_bytes,f.detected_mime,
+              COALESCE((SELECT ef.original_filename FROM entity_files ef WHERE ef.organization_id=f.organization_id AND ef.entity_id=? AND ef.file_id=f.id LIMIT 1),
+                       (SELECT CONCAT('firma-',sg.signature_role,'.png') FROM signature_evidence sg WHERE sg.organization_id=f.organization_id AND sg.entity_id=? AND sg.signature_file_id=f.id LIMIT 1)) AS name
+            FROM files f
+            WHERE f.organization_id=? AND f.public_id=? AND f.storage_backend=?
+              AND (EXISTS (SELECT 1 FROM entity_files ef WHERE ef.organization_id=f.organization_id AND ef.entity_id=? AND ef.file_id=f.id)
+                OR EXISTS (SELECT 1 FROM signature_evidence sg WHERE sg.organization_id=f.organization_id AND sg.entity_id=? AND sg.signature_file_id=f.id))
+            SQL, [$entity['id'], $entity['id'], $org, $fileId, ReceptionWriteRepository::STORAGE, $entity['id'], $entity['id']])[0] ?? null;
+        if (! $f || ! in_array($f['detected_mime'], ['image/jpeg', 'image/png'], true) || ! preg_match('#^\d+/[0-9a-f]{64}$#D', (string) $f['storage_key'])) {
+            return null;
+        }
+        $path = ReceptionWriteRepository::storageRoot() . '/' . $f['storage_key'];
+        $bytes = is_file($path) ? file_get_contents($path) : false;
+        if (! is_string($bytes) || strlen($bytes) !== (int) $f['size_bytes'] || ! hash_equals((string) $f['sha256'], hash('sha256', $bytes, true))) {
+            throw new RuntimeException('RECEPTION_FILE_UNAVAILABLE');
+        }
+        return ['name' => $f['name'], 'mime' => $f['detected_mime'], 'size_bytes' => (int) $f['size_bytes'], 'image' => 'data:' . $f['detected_mime'] . ';base64,' . base64_encode($bytes)];
     }
 
     public function receipt(int $org, string $id): ?array

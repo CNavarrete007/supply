@@ -18,10 +18,14 @@ const uniq = list => [...new Set(list.map(clean).filter(Boolean))];
 
 /** Signature of a slot: receiver (client) or deliverer (contractor), by role. */
 const RECEIVER = /receiv|recib|client|acknowledg|acuse/i;
-const DELIVERER = /deliver|entreg|contract|supplier|proveedor|buyer|compr/i;
+const DELIVERER = /deliver|entreg|contract|supplier|proveedor|buyer|compr|operat/i;
+const PNG_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+/** Imagen de una firma registrada (solo PNG en data URL; cualquier otro valor se ignora). */
+const sigImage = (images, id) => { const v = id ? images?.[id] : null; return typeof v === 'string' && PNG_URL.test(v) ? v : ''; };
 
 /** Pure model shared by the HTML preview and the PDF. */
-export function formatModel(d, en = false) {
+/** images: { [file_id]: 'data:image/png;base64,…' } firmas registradas en SupplyFlow (GET …/files/{id}); opcional. */
+export function formatModel(d, en = false, images = {}) {
   const v = d?.item || {};
   const L = (es, e) => (en ? e : es);
   const sources = d?.sources || [];
@@ -31,7 +35,7 @@ export function formatModel(d, en = false) {
   const recv = sigFor(RECEIVER); const deliv = sigs.find(s => s !== recv && DELIVERER.test(clean(s.role))) || null;
   const slot = (title, name, position, s) => ({ title, name: dash(name).toUpperCase(), position: clean(position).toUpperCase(),
     sig: s ? { text: s.has_image ? L('Firma manuscrita registrada (imagen en resguardo privado)', 'Handwritten signature recorded (image in private storage)') : L('Firma electrónica registrada', 'Electronic signature recorded'),
-      when: stamp(s.signed_at), method: clean(s.method), hash: clean(s.signature_sha256 || s.document_sha256), signer: clean(s.signer) } : null });
+      when: stamp(s.signed_at), method: clean(s.method), hash: clean(s.signature_sha256 || s.document_sha256), signer: clean(s.signer), image: sigImage(images, s.file_id) } : null });
   const last = [...sigs].sort((a, b) => clean(b.signed_at).localeCompare(clean(a.signed_at)))[0] || null;
   return {
     folio: dash(v.folio), date: clean(v.date).slice(0, 10) || '—', type: typeText(v.delivery_type, en), locked: !!v.locked,
@@ -49,13 +53,13 @@ export function formatModel(d, en = false) {
 export const deliveryPdfName = d => `${clean(d?.item?.folio) || 'ENT'}.pdf`;
 
 /** HTML document of the format (iframe preview, sandbox=""). */
-export function deliveryFormatHtml(d, en = false, { logoUrl = '/image_923273.svg' } = {}) {
-  const f = formatModel(d, en);
+export function deliveryFormatHtml(d, en = false, { logoUrl = '/image_923273.svg', images = {} } = {}) {
+  const f = formatModel(d, en, images);
   const L = (es, e) => (en ? e : es);
   const e = escapeHtml;
   const rows = f.rows.map(r => `<tr><td>${e(r.req)}</td><td class="sm">${e(r.oc)}</td><td class="c">${e(r.item)}</td><td>${e(r.desc)}</td><td class="c">${e(r.unit)}</td><td class="n">${e(r.requested)}</td><td class="n b">${e(r.delivered)}</td><td class="n">${e(r.balance)}</td></tr>`).join('')
     || `<tr><td colspan="8" class="c muted">${L('Sin partidas registradas.', 'No lines recorded.')}</td></tr>`;
-  const signer = s => `<div class="sig"><div class="st">${e(s.title)}</div><div class="mark">${s.sig ? `<div class="ok">✔ ${e(s.sig.text)}</div><div class="muted">${e(s.sig.when)}${s.sig.method ? ` · ${e(s.sig.method)}` : ''}</div>${s.sig.hash ? `<div class="mono">SHA-256 ${e(s.sig.hash.slice(0, 16))}…</div>` : ''}` : `<div class="muted">[ ${L('Sin firma registrada', 'No signature recorded')} ]</div>`}</div><div class="line"></div><div class="sn">${e(s.name)}</div><div class="sp">${e(s.position || '—')}</div></div>`;
+  const signer = s => `<div class="sig"><div class="st">${e(s.title)}</div><div class="mark">${s.sig ? `${s.sig.image ? `<img class="sigimg" alt="${e(L('Firma', 'Signature'))}" src="${s.sig.image}">` : `<div class="ok">✔ ${e(s.sig.text)}</div>`}<div class="muted">${e(s.sig.when)}${s.sig.method ? ` · ${e(s.sig.method)}` : ''}</div>${s.sig.hash ? `<div class="mono">SHA-256 ${e(s.sig.hash.slice(0, 16))}…</div>` : ''}` : `<div class="muted">[ ${L('Sin firma registrada', 'No signature recorded')} ]</div>`}</div><div class="line"></div><div class="sn">${e(s.name)}</div><div class="sp">${e(s.position || '—')}</div></div>`;
   return `<!DOCTYPE html><html lang="${en ? 'en' : 'es'}"><head><meta charset="utf-8"><title>${e(f.folio)}</title><style>
 @page { size: letter; margin: 1.2cm; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; padding: 24px 30px; font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10px; background: #fff; }
@@ -70,7 +74,7 @@ body { margin: 0; padding: 24px 30px; font-family: Arial, Helvetica, sans-serif;
 table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 9px; } th { background: #e2e8f0; color: #0f172a; font-size: 7.5px; text-transform: uppercase; padding: 7px 5px; border: 1px solid #94a3b8; }
 td { padding: 9px 5px; border: 1px solid #94a3b8; vertical-align: top; } .c { text-align: center; } .n { text-align: right; } .b { font-weight: 800; } .sm { font-size: 8px; }
 .sigs { display: flex; gap: 18px; margin-top: 16px; } .sig { flex: 1; border: 1px solid #cbd5e1; border-radius: 3px; padding: 10px 14px 12px; text-align: center; }
-.st { font-size: 8px; font-weight: 800; color: #1e385c; } .mark { height: 70px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.st { font-size: 8px; font-weight: 800; color: #1e385c; } .mark { height: 70px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; } .sigimg { max-height: 44px; max-width: 100%; object-fit: contain; }
 .ok { color: #047857; font-weight: 700; font-size: 9px; } .line { border-top: 1px solid #1e385c; margin: 4px 26px 6px; } .sn { font-weight: 800; font-size: 9px; } .sp { font-size: 7.5px; color: #64748b; margin-top: 2px; }
 .muted { color: #64748b; } .mono { font-family: monospace; font-size: 7.5px; color: #64748b; word-break: break-all; }
 .ctl { line-height: 1.8; font-size: 8px; } .ctl .id { color: #1d4ed8; } .warn { color: #b45309; font-weight: 700; }
@@ -96,8 +100,8 @@ td { padding: 9px 5px; border: 1px solid #94a3b8; vertical-align: top; } .c { te
 const NAVY = [30, 56, 92]; const ORANGE = [234, 88, 12]; const INK = [15, 23, 42]; const GRAY = [100, 116, 139]; const LINE = [148, 163, 184]; const SOFT = [248, 250, 252]; const BLUE = [29, 78, 216];
 
 /** PDF of the format (jsPDF injected so the module stays testable in Node). `logo`: PNG data URL or null. */
-export function buildDeliveryPdf(JsPDF, d, en = false, logo = null) {
-  const f = formatModel(d, en);
+export function buildDeliveryPdf(JsPDF, d, en = false, logo = null, images = {}) {
+  const f = formatModel(d, en, images);
   const L = (es, e) => (en ? e : es);
   const doc = new JsPDF({ unit: 'pt', format: 'letter' });
   const W = doc.internal.pageSize.getWidth(); const H = doc.internal.pageSize.getHeight();
@@ -161,7 +165,11 @@ export function buildDeliveryPdf(JsPDF, d, en = false, logo = null) {
     const x = M + i * (sw + 16); const mid = x + sw / 2;
     doc.setDrawColor(...LINE); doc.rect(x, y, sw, 116, 'S');
     font(7, 'bold', NAVY); doc.text(s.title, mid, y + 13, { align: 'center' });
-    if (s.sig) {
+    let drawn = false;
+    if (s.sig?.image) { try { doc.addImage(s.sig.image, 'PNG', mid - 60, y + 18, 120, 40); drawn = true; } catch { /* sin imagen: texto */ } }
+    if (s.sig && drawn) {
+      font(6, 'normal', GRAY); doc.text(`${s.sig.when}${s.sig.hash ? ` · SHA-256 ${s.sig.hash.slice(0, 16)}…` : ''}`, mid, y + 68, { align: 'center' });
+    } else if (s.sig) {
       font(7.5, 'bold', [4, 120, 87]); doc.text(doc.splitTextToSize(s.sig.text, sw - 24), mid, y + 34, { align: 'center' });
       font(6.5, 'normal', GRAY); doc.text(doc.splitTextToSize(`${s.sig.when}${s.sig.method ? ` · ${s.sig.method}` : ''}`, sw - 24), mid, y + 52, { align: 'center' });
       if (s.sig.hash) { font(6, 'normal', GRAY); doc.text(`SHA-256 ${s.sig.hash.slice(0, 16)}…`, mid, y + 62, { align: 'center' }); }
