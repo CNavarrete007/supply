@@ -147,6 +147,8 @@ final class AuthController extends BaseController
             }
             return $this->response->setJSON(['status' => 'authenticated', 'user' => [
                 'public_id' => $current['public_id'], 'email' => $current['email'], 'name' => $current['name'], 'roles' => $current['roles'],
+                // Fotografía del personal (9 dic 2026): la barra lateral la pide a GET /users/{id}/photo?v=version.
+                'photo' => $current['photo'], 'version' => $current['version'],
             ]]);
         } catch (Throwable) {
             return $this->fail(503, 'AUTH_UNAVAILABLE', 'Autenticación temporalmente no disponible.');

@@ -1,5 +1,9 @@
-# Usuarios y roles (gestión de acceso: credencial temporal y rol Master Admin): overlay aditivo. No modifica db, sus volúmenes ni las cuentas existentes.
-# Requiere ${SUPPLYFLOW_LOCAL_PRIVATE_DIR}/secrets/useradmin-db-password.txt (64 hex) y aprovisionar una vez con:
+# Usuarios y roles (cuenta supplyflow_useradmin_local): overlay aditivo. No modifica db, sus volúmenes ni las cuentas existentes.
+#  - Gestión de acceso (25 nov 2026, 18 permisos): credencial temporal y rol Master Admin.
+#  - Alta y actualización de usuarios (9 dic 2026, +20 = 38): ficha, contraseña temporal, rol, permisos por documento, funciones
+#    declaradas y fotografía privada (volumen supplyflow_api_writable). Tras actualizar el código, vuelve a ejecutar «provision» UNA vez
+#    (es aditivo: solo concede lo que falta; «verify» exige el conjunto exacto). No requiere migraciones ni recrear la API.
+# Requiere ${SUPPLYFLOW_LOCAL_PRIVATE_DIR}/secrets/useradmin-db-password.txt (64 hex) y aprovisionar con:
 #   docker compose ... -f compose.supply-useradmin.yml --profile useradmin-tools run --rm useradmin-db-tools provision
 services:
   api:

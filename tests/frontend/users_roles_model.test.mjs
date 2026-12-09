@@ -29,7 +29,13 @@ test('permisos efectivos: rol ∪ permitir − negar', () => {
 test('estatus, acceso y funciones observadas', () => {
   assert.deepEqual(users.map(statusKind), ['active', 'active', 'active', 'blocked']);
   assert.deepEqual(users.map(accessKind), ['enabled', 'pending', 'none', 'pending']);
-  assert.deepEqual(functionsOf(fn.get('b')), { buyer: true, buyerDocs: 4, preparer: true, preparerDocs: 1, authorizer: false, authorizerDocs: 0 });
+  const { observed, declared, ...fb } = functionsOf(fn.get('b'));
+  assert.deepEqual(fb, { buyer: true, buyerDocs: 4, preparer: true, preparerDocs: 1, authorizer: false, authorizerDocs: 0 });
+  assert.deepEqual(observed, { buyer: true, preparer: true, authorizer: false });
+  assert.deepEqual(declared, { buyer: false, preparer: false, authorizer: false });
+  // Función declarada en la ficha (excepción allow function.*): cuenta junto con la observada.
+  const decl = functionsOf(undefined, { permission_overrides: [{ code: 'function.authorizer', effect: 'allow' }, { code: 'function.buyer', effect: 'deny' }] });
+  assert.equal(decl.authorizer, true); assert.equal(decl.buyer, false); assert.equal(decl.authorizerDocs, 0); assert.deepEqual(decl.declared, { buyer: false, preparer: false, authorizer: true });
   assert.equal(functionsOf(undefined).buyer, false);
   const s = accessSummary(users, fn);
   assert.deepEqual(s, { people: 4, withAccess: 1, buyers: 1, preparers: 1, authorizers: 1, inactiveBlocked: 1, noAccess: 1, activeAdmins: 1, pendingCredentials: 2 });

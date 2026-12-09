@@ -41,7 +41,8 @@ En **Usuarios y roles → Usuarios → «Actualizar un usuario registrado»** ap
   sesiones cerradas. Sin contraseñas ni hashes.
 
 **Qué NO hace:**
-- No da de alta personas nuevas, ni edita nombres, correos, puestos o estatus.
+- No da de alta personas nuevas, ni edita nombres, correos, puestos o estatus. **Desde el 9 dic 2026** eso lo hace la tarjeta
+  Usuarios con «Guardar usuario» (misma cuenta ampliada a 38 permisos): ver `docs/usuarios/ALTA_USUARIOS.md`.
 - No asigna otros roles ni permisos por sección.
 - No envía correos: la temporal se entrega en persona o por un canal seguro.
 
@@ -55,8 +56,9 @@ En **Usuarios y roles → Usuarios → «Actualizar un usuario registrado»** ap
 | `POST` | `/api/v1/auth/login` | Con contraseña temporal responde `409 PASSWORD_CHANGE_REQUIRED` (sin sesión). Si venció, `409 TEMPORARY_PASSWORD_EXPIRED` |
 
 **Cuenta SQL dedicada `supplyflow_useradmin_local`** (overlay `compose.supply-useradmin.yml`, secreto
-`useradmin-db-password.txt`, aprovisionador `docker/supply-useradmin/provision.py`). Tiene **18 permisos**: 11 de tabla y
-7 de columna.
+`useradmin-db-password.txt`, aprovisionador `docker/supply-useradmin/provision.py`). Esta función usa **18 permisos**: 11 de
+tabla y 7 de columna. **Desde el 9 dic 2026** el aprovisionador otorga además los 20 del alta y actualización de usuarios
+(**38**: 21 de tabla y 17 de columna; `docs/usuarios/ALTA_USUARIOS.md`); `/users/access-status` sigue verificando solo estos 18.
 
 | Privilegio | Tablas o columnas |
 |---|---|
@@ -67,7 +69,7 @@ En **Usuarios y roles → Usuarios → «Actualizar un usuario registrado»** ap
 | `UPDATE` (columna) | `users`: `password_hash`, `credential_state`, `access_enabled`, `updated_at`, `row_version` |
 | `UPDATE` (columna) | `auth_sessions`: `revoked_at`, `revocation_reason` |
 
-No puede cambiar nombres, correos ni estatus.
+Con estos 18 no puede cambiar nombres, correos ni estatus (lo agregan los 20 de `ALTA_USUARIOS.md`).
 
 Las cuentas del contrato 77/52 (api, auth, reqwrite, recovery) **no cambian**. La de catálogos (catalogwrite, 35) tampoco.
 
@@ -121,7 +123,8 @@ $compose += @('-f', (Join-Path $root 'compose.supply-useradmin.yml'))
 & docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools verify
 ```
 
-**Paso 4 · Crear la cuenta y sus permisos.** Ambos deben responder `"result": "PASS"`, `"grants": 11`, `"column_grants": 7`.
+**Paso 4 · Crear la cuenta y sus permisos.** Ambos deben responder `"result": "PASS"`, `"grants": 21`, `"column_grants": 17`
+(con el código anterior al 9 dic 2026 eran 11 y 7).
 
 ```powershell
 & docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools provision

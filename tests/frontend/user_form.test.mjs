@@ -79,3 +79,68 @@ test('cambios de una actualización (la contraseña solo se nombra)', () => {
   assert.ok(!JSON.stringify(changedFields({ ...o, password: 'Secreta123' }, o)).includes('Secreta123'));
   assert.deepEqual(changedFields(o, null), []);
 });
+
+// ---- Guardado habilitado (9 dic 2026): contraseña temporal, propia cuenta, carga útil y mensajes ----
+import { grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone, changedKeys } from '../../src/views/usersRoles/userForm.mjs';
+
+test('contraseña temporal: misma regla que el servidor (credential_set)', () => {
+  const pend = { ...B, credential_state: 'reset_required', credential_set: true, access_enabled: true };
+  assert.equal(passwordRequired({ access: true }, pend), false, 'con acceso y temporal pendiente se conserva');
+  assert.equal(passwordRequired({ access: true }, { ...pend, access_enabled: false }), true, 'reactivar acceso sin credencial activa exige otra');
+  assert.equal(passwordRequired({ access: true }, { ...B, credential_set: false }), true, 'sin contraseña guardada');
+  assert.equal(passwordRequired({ access: true }, { ...B, credential_set: true, access_enabled: false }), false, 'credencial activa: reactivar sin contraseña nueva');
+  assert.equal(passwordRequired({ access: true }, { ...B, credential_state: 'external', credential_set: false }), false, 'proveedor externo');
+  assert.match(validateUser({ ...fromUser({ ...B, credential_state: 'external' }, ROLES), password: 'Temporal123' }, { users: USERS, editing: { ...B, credential_state: 'external' }, roles: ROLES }).errors.password, /proveedor externo/);
+});
+
+test('Master Admin nuevo: exige confirmar persona distinta solo al otorgarlo', () => {
+  assert.equal(grantsMasterAdmin({ role: 'master_admin', access: true, status: 'active' }, null), true);
+  assert.equal(grantsMasterAdmin({ role: 'master_admin', access: false, status: 'active' }, null), false);
+  assert.equal(grantsMasterAdmin({ role: 'master_admin', access: true, status: 'active' }, B), true);
+  assert.equal(grantsMasterAdmin({ role: 'master_admin', access: true, status: 'active' }, A), false, 'ya lo era');
+  assert.equal(grantsMasterAdmin({ role: 'buyer', access: true, status: 'active' }, A), false);
+});
+
+test('propia cuenta: solo nombre, puesto, teléfono y fotografía', () => {
+  const fa = { ...fromUser({ ...A, position: 'Dirección' }, ROLES) };
+  const ctx = { users: USERS, editing: A, original: fa, me: { public_id: 'a' }, activeAdmins: 2, roles: ROLES };
+  assert.equal(validateUser({ ...fa, phone: '833 555 1212', name: 'QA Admin A Editado' }, ctx).errors.self, undefined);
+  assert.match(validateUser({ ...fa, perms: { ...fa.perms, 'purchase_order.review': true } }, ctx).errors.self, /solo puedes cambiar nombre/);
+  assert.match(validateUser({ ...fa, password: 'Nueva12345' }, ctx).errors.self, /solo puedes cambiar nombre/);
+  assert.match(validateUser({ ...fa, email: 'otro@x.invalid' }, ctx).errors.self, /solo puedes cambiar nombre/);
+  assert.deepEqual(changedKeys({ ...fa, removePhoto: true, photoStored: true }, { ...fa, photoStored: true }), ['photo']);
+  assert.match(validateUser({ ...fa, password: 'Nueva12345' }, { ...ctx, me: { public_id: 'z' }, activeAdmins: 1 }).errors.self, /al menos un Master Admin/, 'contraseña nueva al último Master Admin la vuelve temporal');
+});
+
+test('carga de foto y funciones declaradas; las observadas no se envían como declaradas', () => {
+  const u = { ...B, photo: true, permission_overrides: [{ code: 'function.preparer', effect: 'allow' }] };
+  const f = fromUser(u, ROLES, { po_buyer: 2 });
+  assert.equal(f.photoStored, true);
+  assert.deepEqual(f.functions, { buyer: true, preparer: true, authorizer: false });
+  assert.deepEqual(f.observed, { buyer: true, preparer: false, authorizer: false });
+  const p = userPayload({ ...f, password: 'NoDebeIr123', access: false, removePhoto: true }, { reason: '  Alta   de prueba  sintética ', password: 'Admin-Pass', distinct: true }, false);
+  assert.deepEqual(p.functions, { buyer: false, preparer: true, authorizer: false }, 'buyer observado: se conserva lo declarado (nada)');
+  assert.equal(p.password, '', 'sin acceso no se envía contraseña');
+  assert.equal(p.remove_photo, true); assert.equal(p.reason, 'Alta de prueba sintética'); assert.equal(p.distinct_person, false);
+  assert.equal(p.actor_password, 'Admin-Pass');
+  assert.deepEqual(Object.keys(p).sort(), ['access', 'actor_password', 'distinct_person', 'email', 'functions', 'name', 'password', 'perms', 'phone', 'position', 'reason', 'remove_photo', 'role', 'status']);
+  assert.equal(userPayload({ ...f, photo: { type: 'image/png', size: 10 }, removePhoto: true }, { reason: 'x', password: 'y' }, true).remove_photo, false, 'una foto nueva reemplaza');
+});
+
+test('confirmación: motivo, contraseña y persona distinta', () => {
+  assert.match(confirmProblem({ reason: 'corto', password: 'x' }, false), /motivo/);
+  assert.match(confirmProblem({ reason: 'Motivo suficiente', password: '' }, false), /contraseña/);
+  assert.match(confirmProblem({ reason: 'Motivo suficiente', password: 'x', distinct: false }, true), /persona distinta/);
+  assert.equal(confirmProblem({ reason: 'Motivo suficiente', password: 'x', distinct: true }, true), null);
+});
+
+test('mensajes del guardado sin contraseñas', () => {
+  assert.match(saveError(0, null, 'Failed to fetch')[1], /MISMA operación/);
+  assert.match(saveError(403, 'REAUTH_FAILED', '')[1], /no es correcta/);
+  assert.equal(saveError(412, 'STALE_VERSION', '')[0], 'warn');
+  assert.match(saveError(503, 'USERADMIN_GRANTS_INCOMPLETE', 'Faltan permisos.')[1], /ALTA_USUARIOS\.md/);
+  assert.equal(saveError(409, 'EMAIL_TAKEN', 'Ya existe un usuario con ese correo.')[1], 'Ya existe un usuario con ese correo.');
+  const done = saveDone({ action: 'create', name: 'Valeria', email: 'v@x.invalid', access_enabled: true, temporary_password_set: true, temporary_password_expires_at: '2026-12-12T20:00:00Z', sessions_revoked: 0 });
+  assert.match(done, /Usuario registrado en MariaDB/); assert.match(done, /Contraseña temporal registrada/);
+  assert.match(saveDone({ action: 'update', name: 'V', version: 3, sessions_revoked: 2, replayed: true }), /versión 3.*2 sesión.*no se duplicó/);
+});

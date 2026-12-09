@@ -66,17 +66,30 @@ export const STATUS_LABEL = { active: ['Activo', 'Active'], blocked: ['Bloqueado
 export const accessKind = u => (!u?.access_enabled ? 'none' : u.credential_state === 'local_validated' && u.status === 'active' ? 'enabled' : 'pending');
 
 /** Operational functions OBSERVED in documents (not configuration flags). */
-export function functionsOf(f) {
+/** Funciones declaradas en SupplyFlow (excepción allow `function.*` guardada desde la ficha, 9 dic 2026). */
+export const declaredFunctions = u => {
+  const allow = new Set((u?.permission_overrides || []).filter(o => o.effect === 'allow').map(o => o.code));
+  return { buyer: allow.has('function.buyer'), preparer: allow.has('function.preparer'), authorizer: allow.has('function.authorizer') };
+};
+
+/**
+ * Funciones operativas: observadas en documentos (contadores de /users/functions) o, si se da el usuario, también declaradas
+ * en su ficha. `observed`/`declared` separan el origen (lo observado no se edita: proviene de los documentos).
+ */
+export function functionsOf(f, u = null) {
   const buyerDocs = (f?.po_buyer || 0) + (f?.review_buyer || 0) + (f?.rfq_contact || 0);
+  const observed = { buyer: buyerDocs > 0, preparer: (f?.po_preparer || 0) > 0, authorizer: (f?.po_authorizer || 0) > 0 };
+  const declared = u ? declaredFunctions(u) : { buyer: false, preparer: false, authorizer: false };
   return {
-    buyer: buyerDocs > 0, buyerDocs,
-    preparer: (f?.po_preparer || 0) > 0, preparerDocs: f?.po_preparer || 0,
-    authorizer: (f?.po_authorizer || 0) > 0, authorizerDocs: f?.po_authorizer || 0,
+    buyer: observed.buyer || declared.buyer, buyerDocs,
+    preparer: observed.preparer || declared.preparer, preparerDocs: f?.po_preparer || 0,
+    authorizer: observed.authorizer || declared.authorizer, authorizerDocs: f?.po_authorizer || 0,
+    observed, declared,
   };
 }
 
 export function accessSummary(users = [], fnById = new Map()) {
-  const fns = users.map(u => functionsOf(fnById.get(u.id)));
+  const fns = users.map(u => functionsOf(fnById.get(u.id), u));
   return {
     people: users.length,
     withAccess: users.filter(u => accessKind(u) === 'enabled').length,
@@ -95,7 +108,7 @@ export function filterUsers(users = [], term = '', fnById = new Map(), en = fals
   const t = fold(term).trim();
   if (!t) return users;
   return users.filter(u => {
-    const f = functionsOf(fnById.get(u.id));
+    const f = functionsOf(fnById.get(u.id), u);
     const words = [u.name, u.email, u.position, u.phone, ...(u.roles || []), STATUS_LABEL[statusKind(u)][en ? 1 : 0],
       f.buyer && (en ? 'buyer' : 'comprador'), f.preparer && (en ? 'prepared reviewed' : 'preparo reviso'), f.authorizer && (en ? 'authorized' : 'autorizo')];
     return fold(words.filter(Boolean).join(' ')).includes(t);
@@ -125,6 +138,9 @@ const ACTION_LABELS = {
   'requisition.rf1.create': ['Alta de requisición', 'Requisition created'], 'requisition.rf1.update': ['Edición de requisición', 'Requisition updated'],
   'requisition.rf1.regularize': ['Regularización de requisición', 'Requisition regularized'],
   'requisition.draft.create': ['Alta de borrador', 'Draft created'], 'requisition.draft.update': ['Edición de borrador', 'Draft updated'],
+  'users.create': ['Alta de usuario', 'User created'], 'users.update': ['Actualización de usuario', 'User updated'],
+  'users.access.grant_master_admin': ['Habilitar Master Admin', 'Master Admin granted'], 'users.access.reset_password': ['Restablecer contraseña temporal', 'Temporary password reset'],
+  'users.access.revoke_master_admin': ['Retirar Master Admin', 'Master Admin revoked'], 'auth.password.change': ['Cambio de contraseña', 'Password change'],
 };
 export const moduleLabel = (code, en = false) => (code ? MODULE_LABELS[code]?.[en ? 1 : 0] || code : '—');
 export const actionLabel = (code, en = false) => ACTION_LABELS[code]?.[en ? 1 : 0] || code;
@@ -136,9 +152,9 @@ export const actorName = (e, en = false) => e?.actor_name || e?.actor_snapshot_n
 /** Tarjeta 4 → matriz: filtros exactos de cada indicador (mismos criterios que accessSummary). */
 export const KPI_FILTERS = {
   access: u => accessKind(u) === 'enabled',
-  buyer: (u, f) => functionsOf(f).buyer,
-  preparer: (u, f) => functionsOf(f).preparer,
-  authorizer: (u, f) => functionsOf(f).authorizer,
+  buyer: (u, f) => functionsOf(f, u).buyer,
+  preparer: (u, f) => functionsOf(f, u).preparer,
+  authorizer: (u, f) => functionsOf(f, u).authorizer,
   inactive: u => statusKind(u) !== 'active',
 };
 export const KPI_LABELS = { access: ['Con acceso', 'With access'], buyer: ['Compradores', 'Buyers'], preparer: ['Preparó / Revisó', 'Prepared / Reviewed'], authorizer: ['Autorizadores', 'Authorizers'], inactive: ['Inactivos / bloqueados', 'Inactive / blocked'] };

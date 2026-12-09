@@ -94,6 +94,15 @@ def php_classes():
                 'public': set(re.findall(r'\bpublic\s+(?:static\s+)?function\s+(\w+)\s*\(', code)),
                 'account': account, 'writes': writes, 'reads': reads,
             }
+    # Cuenta heredada por delegación: «Otra::connect()» usa la conexión (y la cuenta SQL) de la clase declarada en otro archivo.
+    declared = {}
+    for cls, info in classes.items():
+        for other in re.findall(r'\b(?:abstract\s+|final\s+)*(?:class|interface|trait)\s+(\w+)', info['code']):
+            declared[other] = cls
+    for info in classes.values():
+        if info['account'] is None:
+            for other in re.findall(r'\b(\w+)::connect\(', info['code']):
+                info['account'] = info['account'] or classes.get(declared.get(other, ''), {}).get('account')
     names = set(classes)
     for cls, info in classes.items():
         info['uses'] = sorted(o for o in names if o != cls and re.search(r'\b' + o + r'\b', info['code']))
@@ -128,11 +137,18 @@ def literal_sets(path):
     """Lee asignaciones literales (conjuntos/tuplas) de un archivo Python SIN importarlo ni ejecutarlo."""
     import ast
     out = {}
+
+    def value(n):  # literal, nombre ya leído o unión «A | B» de ambos (p. ej. SELECT_TABLES = BASE_SELECT_TABLES | WRITE_SELECT_TABLES)
+        if isinstance(n, ast.Name) and n.id in out:
+            return out[n.id]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+            return value(n.left) | value(n.right)
+        return ast.literal_eval(n)
     for node in ast.parse(read(path)).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             try:
-                out[node.targets[0].id] = ast.literal_eval(node.value)
-            except ValueError:
+                out[node.targets[0].id] = value(node.value)
+            except (ValueError, TypeError):
                 pass
     return out
 
@@ -143,6 +159,7 @@ def grants():
     def prov(rel):
         v = literal_sets(os.path.join(d, rel))
         cols = {(t, 'UPDATE') for t in (v.get('UPDATE_COLUMNS') or {})}  # UPDATE por columna (useradmin, mgmtwrite, quotewrite)
+        cols |= {(t, 'UPDATE') for k in v if k.endswith('_UPDATE_COLUMNS') for t in v[k]}  # contratos por etapas (useradmin: BASE_ + WRITE_)
         cols |= {(t, p) for t, ps in (v.get('OPTIONAL_GRANTS') or {}).items() for p in ps}  # tablas de una migración aparte (C1)
         return {(t, p) for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') for t in v.get(p + '_TABLES', ())} | cols
     acc = literal_sets(os.path.join(d, 'supply-int03', 'accounts.py'))

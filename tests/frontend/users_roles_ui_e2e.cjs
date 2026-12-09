@@ -77,7 +77,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Buscar usuarios').fill('');
     await shot(page, 'usuarios_1_matriz');
 
-    // Usuarios · alta y actualización (formulario del diseño; guardar valida y queda bloqueado: no hay endpoint de escritura)
+    // Usuarios · alta y actualización (formulario del diseño). Esta prueba es de solo lectura: «Guardar usuario» valida y abre la
+    // confirmación (tu contraseña + motivo); aquí NUNCA se confirma (el guardado real lo cubre user_write_ui_e2e.cjs).
     await row(buyer.name).getByRole('button', { name: 'Editar' }).click();
     await page.getByTestId('user-form').waitFor();
     await page.getByLabel('Nombre completo').waitFor();
@@ -98,8 +99,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Puesto de trabajo').fill(buyer.position || 'Comprador');
     await page.getByLabel('Autorizar Orden de Compra').check();
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    const sm = await page.getByTestId('user-save-msg').innerText();
-    check('actualización válida: lista los cambios y NO se guarda (sin endpoint de escritura)', sm.includes('no se guardó') && sm.includes('teléfono') && sm.includes('permisos por documento') && (buyer.position ? true : sm.includes('puesto')) && writes.length === 0, sm);
+    const sm = await page.getByTestId('user-confirm').innerText();
+    check('actualización válida: pide confirmación con los cambios y no envía nada sin confirmar', sm.includes('Confirmar la actualización') && sm.includes('teléfono') && sm.includes('permisos por documento') && (buyer.position ? true : sm.includes('puesto')) && writes.length === 0, sm);
     await page.getByLabel('Usuario / correo', { exact: true }).fill('qa.admin.a@supplyflow.invalid');
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
     check('correo duplicado rechazado', await form.getByText('Ya existe un usuario con ese correo.').count() >= 1);
@@ -108,12 +109,12 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Seleccionar usuario').selectOption(users.find(u => u.email === 'qa.admin.a@supplyflow.invalid').id);
     await page.getByLabel('Rol de acceso', { exact: true }).selectOption('buyer');
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    check('sin autobloqueo: no puedes quitarte Master Admin a ti mismo', await form.getByText(/a ti mismo/).count() >= 1);
+    check('sin autobloqueo: en tu propia cuenta no cambias el rol', await form.getByText(/propia cuenta solo puedes|a ti mismo/).count() >= 1);
     // Nueva captura
     await page.getByRole('button', { name: 'Limpiar' }).click();
     check('Limpiar: modo nueva captura con formulario vacío', /Modo nueva captura activo/.test(await page.getByTestId('user-mode').innerText()) && await val('Nombre completo') === '' && await val('Seleccionar usuario') === '');
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    const req = await Promise.all(['Indica el nombre completo.', 'Indica el usuario / correo.', 'Indica el puesto de trabajo.', 'Selecciona el rol de acceso.', 'La contraseña es obligatoria al habilitar el acceso al sistema.'].map(t => form.getByText(t, { exact: true }).count()));
+    const req = await Promise.all(['Indica el nombre completo.', 'Indica el usuario / correo.', 'Indica el puesto de trabajo.', 'Selecciona el rol de acceso.', 'La contraseña temporal es obligatoria al habilitar el acceso al sistema.'].map(t => form.getByText(t, { exact: true }).count()));
     check('obligatorios: nombre, correo, puesto, rol y contraseña', req.every(n => n >= 1), req.join(','));
     await page.getByLabel('Nombre completo').fill('Persona Sintética QA');
     await page.getByLabel('Usuario / correo', { exact: true }).fill('persona.qa@supplyflow.invalid');
@@ -127,8 +128,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Fotografía del personal').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex') });
     check('fotografía: vista previa y "Eliminar fotografía" habilitado', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 1 && await page.getByRole('button', { name: 'Eliminar fotografía' }).isEnabled());
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    const nm = await page.getByTestId('user-save-msg').innerText();
-    check('alta válida: NO se guarda y la contraseña no se envía', nm.includes('no se guardó el alta de Persona Sintética QA') && nm.includes('no se envió') && writes.length === 0, nm);
+    const nm = await page.getByTestId('user-confirm').innerText();
+    check('alta válida: pide confirmación (motivo y tu contraseña) y no envía nada sin confirmar', nm.includes('Confirmar el alta') && nm.includes('Persona Sintética QA') && nm.includes('sin acceso al sistema') && writes.length === 0, nm);
     await page.getByRole('button', { name: 'Eliminar fotografía' }).click();
     check('Eliminar fotografía vuelve a las iniciales', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 0);
     await shot(page, 'usuarios_3_alta');
@@ -179,9 +180,14 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const inactive = users.filter(u => u.status !== 'active').length;
     // Compradores = usuarios con documentos de comprador (OC, validaciones internas o contacto de RFQ). Las pruebas de escritura de
     // Gestión del Contratista registran validaciones con un responsable sintético: el conteo se toma de la API, no fijo.
+    // Desde el 9 dic 2026 también cuentan las funciones DECLARADAS en la ficha (excepción allow function.*).
     const fns = ((await (await page.request.get(UI + '/api/v1/users/functions')).json()).items || []);
-    const buyersN = fns.filter(f => (f.po_buyer || 0) + (f.review_buyer || 0) + (f.rfq_contact || 0) > 0).length;
-    check('resumen: 6 indicadores del diseño con conteos reales', JSON.stringify(kpis) === JSON.stringify([`${users.length} Personas Usuarios y perfiles operativos`, `${withAccess} Con acceso Pueden iniciar sesión`, `${buyersN} Compradores Listas de compras y RFQ`, '1 Preparó / Revisó Órdenes y cotizaciones', '1 Autorizadores Aprobación de documentos', `${inactive} Inactivos / bloqueados No aparecen en listas activas`]), kpis.join(' | '));
+    const fnOf = id => fns.find(f => f.id === id) || {};
+    const declared = (u, k) => (u.permission_overrides || []).some(o => o.code === `function.${k}` && o.effect === 'allow');
+    const buyersN = users.filter(u => { const f = fnOf(u.id); return (f.po_buyer || 0) + (f.review_buyer || 0) + (f.rfq_contact || 0) > 0 || declared(u, 'buyer'); }).length;
+    const preparersN = users.filter(u => (fnOf(u.id).po_preparer || 0) > 0 || declared(u, 'preparer')).length;
+    const authorizersN = users.filter(u => (fnOf(u.id).po_authorizer || 0) > 0 || declared(u, 'authorizer')).length;
+    check('resumen: 6 indicadores del diseño con conteos reales', JSON.stringify(kpis) === JSON.stringify([`${users.length} Personas Usuarios y perfiles operativos`, `${withAccess} Con acceso Pueden iniciar sesión`, `${buyersN} Compradores Listas de compras y RFQ`, `${preparersN} Preparó / Revisó Órdenes y cotizaciones`, `${authorizersN} Autorizadores Aprobación de documentos`, `${inactive} Inactivos / bloqueados No aparecen en listas activas`]), kpis.join(' | '));
     // Conteo real de Master Admin activos con acceso (el sandbox puede tener más de 2: p. ej. el tercer firmante del control interno).
     const adminsN = users.filter(u => (u.role_codes || []).includes('master_admin') && u.access_enabled && u.credential_state === 'local_validated' && u.status === 'active').length;
     check('recomendación de administradores con el conteo real', await page.getByText(new RegExp(`Hay ${adminsN} cuenta\\(s\\) Master Admin activa\\(s\\)`)).isVisible() && (await page.getByTestId('rec-admin').getAttribute('data-level')) === (adminsN >= 2 ? 'ok' : 'warn'), `${adminsN}`);

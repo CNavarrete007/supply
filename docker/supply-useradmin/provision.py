@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""SupplyFlow · Usuarios y roles: provision a least-privilege account for ACCESS MANAGEMENT on the local MariaDB socket.
-Creates/verifies ONLY the SQL login supplyflow_useradmin_local and its grants (25 nov 2026): assign/reset a temporary credential,
-grant/remove the Master Admin role and revoke the target's sessions, with idempotency and audit. Column-level UPDATE on `users`
-(password_hash, credential_state, access_enabled, updated_at, row_version) and `auth_sessions` (revoked_at, revocation_reason):
-it cannot change names, e-mails, status or any other table. It does not modify the schema, business records or any other account
-(api/auth/reqwrite/recovery keep their 77/52 contract; catalogwrite keeps its own).
+"""SupplyFlow · Usuarios y roles: provision a least-privilege account for USER ADMINISTRATION on the local MariaDB socket.
+Creates/verifies ONLY the SQL login supplyflow_useradmin_local and its grants. Additive: it grants what is missing and `verify`
+requires the exact set (any unexpected privilege is rejected).
+ - Base (25 nov 2026, 18): access management — temporary credential, Master Admin role, revoke the target's sessions, idempotency
+   and audit. Column-level UPDATE on `users` (password_hash, credential_state, access_enabled, updated_at, row_version) and
+   `auth_sessions` (revoked_at, revocation_reason).
+ - Write (9 dic 2026, +20 = 38): create and update users authorized by the user — people/users INSERT, column-level UPDATE of the
+   record (users: login_email, normalized_login_email, status_code; people: display_name, position_title, email, phone, active,
+   photo_file_id, updated_at), user_permissions INSERT/DELETE (per-user overrides), permissions INSERT (only the fixed codes the
+   API manages), files INSERT (staff photo). No DELETE on users/people/files, no UPDATE of roles/role_permissions/permissions.
+It does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep their 77/52 contract).
 Usage (profile useradmin-tools): provision | verify
 """
 from __future__ import annotations
@@ -22,14 +27,28 @@ SECRETS = Path('/run/supply-secrets')
 SECRET_FILE = 'useradmin-db-password.txt'
 LOCK_NAME = 'supplyflow_useradmin_provision_v1'
 TABLES_EXPECTED = (77, 78)  # 78 con la migración C1 (contractor_companies, ajena a esta cuenta)
-SELECT_TABLES = {'users', 'people', 'roles', 'user_roles', 'auth_sessions', 'idempotency_keys'}
-INSERT_TABLES = {'user_roles', 'audit_events', 'idempotency_keys'}
-UPDATE_TABLES = {'idempotency_keys'}
-DELETE_TABLES = {'user_roles'}
-UPDATE_COLUMNS = {
+# Base: gestión de acceso (25 nov 2026).
+BASE_SELECT_TABLES = {'users', 'people', 'roles', 'user_roles', 'auth_sessions', 'idempotency_keys'}
+BASE_INSERT_TABLES = {'user_roles', 'audit_events', 'idempotency_keys'}
+BASE_UPDATE_TABLES = {'idempotency_keys'}
+BASE_DELETE_TABLES = {'user_roles'}
+BASE_UPDATE_COLUMNS = {
     'users': {'password_hash', 'credential_state', 'access_enabled', 'updated_at', 'row_version'},
     'auth_sessions': {'revoked_at', 'revocation_reason'},
 }
+# Escritura: alta y actualización de usuarios (9 dic 2026).
+WRITE_SELECT_TABLES = {'files', 'permissions', 'role_permissions', 'user_permissions'}
+WRITE_INSERT_TABLES = {'files', 'people', 'permissions', 'user_permissions', 'users'}
+WRITE_DELETE_TABLES = {'user_permissions'}
+WRITE_UPDATE_COLUMNS = {
+    'users': {'login_email', 'normalized_login_email', 'status_code'},
+    'people': {'display_name', 'position_title', 'email', 'phone', 'active', 'photo_file_id', 'updated_at'},
+}
+SELECT_TABLES = BASE_SELECT_TABLES | WRITE_SELECT_TABLES
+INSERT_TABLES = BASE_INSERT_TABLES | WRITE_INSERT_TABLES
+UPDATE_TABLES = BASE_UPDATE_TABLES
+DELETE_TABLES = BASE_DELETE_TABLES | WRITE_DELETE_TABLES
+UPDATE_COLUMNS = {t: BASE_UPDATE_COLUMNS.get(t, set()) | WRITE_UPDATE_COLUMNS.get(t, set()) for t in set(BASE_UPDATE_COLUMNS) | set(WRITE_UPDATE_COLUMNS)}
 EXPECTED = {(table, privilege) for privilege, tables in
             [('SELECT', SELECT_TABLES), ('INSERT', INSERT_TABLES), ('UPDATE', UPDATE_TABLES), ('DELETE', DELETE_TABLES)] for table in tables}
 EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in UPDATE_COLUMNS.items() for column in columns}
@@ -47,7 +66,7 @@ def query(conn, sql, args=None):
         return cursor.fetchall()
 
 def main():
-    report = {'kit': 'SupplyFlow User admin v1', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
+    report = {'kit': 'SupplyFlow User admin v2', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
               'result': 'FAIL', 'time_utc': datetime.now(timezone.utc).isoformat()}
     conn = None
     try:

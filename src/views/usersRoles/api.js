@@ -1,5 +1,5 @@
-// Usuarios y roles · cliente HTTP: consulta (GET, sesión del servidor; sin datos de demostración) y gestión de acceso
-// (POST /users/{id}/access con CSRF, If-Match e Idempotency-Key; 25 nov 2026).
+// Usuarios y roles · cliente HTTP: consulta (GET, sesión del servidor; sin datos de demostración), gestión de acceso
+// (POST /users/{id}/access con CSRF, If-Match e Idempotency-Key; 25 nov 2026) y alta/actualización (POST /users y /users/{id}; 9 dic 2026).
 async function getJson(path, signal) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
   const body = await response.json().catch(() => ({}));
@@ -41,3 +41,20 @@ export async function userAccess({ id, version, key, data }) {
   const body = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data: body };
 }
+
+// Alta y actualización de usuarios (9 dic 2026): multipart «payload» (JSON) + «photo» opcional, con CSRF, Idempotency-Key y,
+// al actualizar, If-Match. La misma `key` al reintentar la MISMA operación (el servidor la repite sin duplicar).
+export const writeStatus = signal => getJson('/api/v1/users/write-status', signal);
+export async function saveUser({ id = '', version = null, key, payload, photo = null }) {
+  const t = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+  const body = new FormData();
+  body.append('payload', JSON.stringify(payload));
+  if (photo) body.append('photo', photo, photo.name || 'fotografia');
+  const headers = { Accept: 'application/json', 'X-SF-CSRF': t.csrf_token || '', 'Idempotency-Key': key };
+  if (id) headers['If-Match'] = `"${version}"`;
+  const r = await fetch(id ? `/api/v1/users/${encodeURIComponent(id)}` : '/api/v1/users', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body });
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data };
+}
+/** Fotografía privada (Master Admin o la propia persona); `version` evita mostrar una imagen anterior. */
+export const photoUrl = (id, version) => `/api/v1/users/${encodeURIComponent(id)}/photo?v=${Number(version) || 0}`;

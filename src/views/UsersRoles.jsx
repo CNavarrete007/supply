@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react';
-import { allUsers, listRoles, userFunctions, auditEvents, authMe } from './usersRoles/api';
+import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
+import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, photoUrl } from './usersRoles/api';
 import { AccessPanel } from './usersRoles/AccessPanel';
-import { FUNCTIONS, STATUSES, PHOTO_TYPES, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields } from './usersRoles/userForm.mjs';
+import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone } from './usersRoles/userForm.mjs';
 import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock } from './usersRoles/roleForm.mjs';
 import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed } from './usersRoles/userMatrix.mjs';
 import {
@@ -10,12 +10,15 @@ import {
   filterUsers, initials, localDateTime, utcBounds, moduleLabel, actionLabel, isCritical, actorName, KPI_LABELS, applyKpiFilter, staleAccounts, adminLevel,
 } from './usersRoles/model.mjs';
 
-// Usuarios y roles · diseño Grupo Gerez (5 tarjetas) conectado a MariaDB en modo consulta.
+// Usuarios y roles · diseño Grupo Gerez (5 tarjetas) conectado a MariaDB.
 // Fuentes (GET, solo Master Admin): /users (todas las páginas), /roles, /users/functions y /audit-events.
-// Alta, edición, bloqueo y eliminación de usuarios o roles NO existen en el backend: se muestran bloqueados.
-// Excepción (25 nov 2026): «Acceso y rol Master Admin» en la ficha (AccessPanel) habilita, restablece o retira el rol Master Admin
-// de OTRA persona con la cuenta dedicada useradmin (reautenticación, motivo, If-Match, Idempotency-Key y bitácora).
+// Escritura con la cuenta dedicada useradmin (reautenticación, motivo, If-Match, Idempotency-Key y bitácora):
+//  - 25 nov 2026: «Acceso y rol Master Admin» en la ficha (AccessPanel) habilita, restablece o retira el rol Master Admin de OTRA persona.
+//  - 9 dic 2026 (autorizado): tarjeta 1 guarda el alta y la actualización — ficha, contraseña TEMPORAL, rol, estatus, acceso,
+//    funciones declaradas, permisos por documento y fotografía privada (POST /users y /users/{id}).
+// Siguen bloqueados: bloquear/activar y eliminar desde la matriz, y crear o editar roles (sin endpoint autorizado).
 const DASH = '—';
+const newKeyFallback = () => ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 const inputCls = 'w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all disabled:bg-slate-50 disabled:text-slate-600';
 const filterCls = 'w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-800 font-medium';
 const AUDIT_EMPTY = { from: '', to: '', actor: 'all', role: 'all', module: 'all', action: 'all', q: '' };
@@ -24,7 +27,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('Modo consulta MariaDB: el alta, la edición, el bloqueo y la eliminación de usuarios y roles se habilitarán cuando existan endpoints de escritura con autorización, CSRF, idempotencia y auditoría. Ya disponible: «Acceso y rol Master Admin» en la ficha de cada usuario (habilitar, restablecer contraseña temporal o retirar el rol).', 'MariaDB read mode: creating, editing, blocking and deleting users and roles will be enabled once write endpoints with authorization, CSRF, idempotency and audit exist.');
+  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña temporal, rol, estatus, acceso, funciones, permisos por documento y fotografía), con tu contraseña como confirmación, motivo y bitácora. Siguen bloqueados: bloquear/activar y eliminar desde la matriz, y crear o editar roles. Los permisos por documento quedan registrados, pero los demás módulos aún no los evalúan (siguen exigiendo Master Admin).', 'MariaDB saving is enabled for creating and updating users (card 1). Still locked: block/activate and delete from the matrix, and creating or editing roles. Document permissions are recorded but other modules do not evaluate them yet.');
   const tabs = [
     { id: 1, emoji: '👥', title: tx('Usuarios', 'Users'), desc: tx('Alta y actualización: ficha, funciones operativas, acceso y rol.', 'Create and update: record, operational functions, access and role.') },
     { id: 2, emoji: '📋', title: tx('Matriz de usuarios', 'Users Matrix'), desc: tx('Consulta y busca las cuentas registradas y su último acceso.', 'View and search registered accounts and their last access.') },
@@ -70,29 +73,71 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const [original, setOriginal] = useState(null);
   const [tried, setTried] = useState(false);
   const [saveMsg, setSaveMsg] = useState(null);
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [photoPreview, setPhotoPreview] = useState('');
   const photoRef = useRef(null);
+  const [ws, setWs] = useState(null); // GET /users/write-status (cuenta useradmin con sus 38 permisos)
+  useEffect(() => { const c = new AbortController(); writeStatus(c.signal).then(r => { if (!c.signal.aborted) setWs(r); }).catch(() => {}); return () => c.abort(); }, [revision]);
+  const [confirm, setConfirm] = useState(null); // { reason, password, distinct } — la contraseña solo vive en memoria
+  const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState(false); // tras un alta: formulario limpio y bloqueado hasta «Limpiar» o elegir un usuario
+  const pending = useRef(null); // { sig, key } — misma clave al reintentar la misma operación
   useEffect(() => { // load the selected user (update mode) or a clean form (new capture)
     const next = sel ? fromUser(sel, roles.items, fnById.get(sel.id)) : emptyUser();
     if (!sel && !next.role) next.role = '';
-    setForm(next); setOriginal(sel ? next : null); setTried(false); setSaveMsg(null);
+    setForm(next); setOriginal(sel ? next : null); setTried(false); setConfirm(null); pending.current = null;
+    if (sel) setLocked(false);
     if (photoRef.current) photoRef.current.value = '';
-  }, [selectedId, sel?.id, roles.items, fnById]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!form.photo) { setPhotoUrl(''); return undefined; } const u = URL.createObjectURL(form.photo); setPhotoUrl(u); return () => URL.revokeObjectURL(u); }, [form.photo]);
-  const fv = useMemo(() => validateUser(form, { users: users.items, editing: sel, me, activeAdmins: summary.activeAdmins, roles: roles.items }, en), [form, users.items, sel, me, summary.activeAdmins, roles.items, en]);
+  }, [selectedId, sel?.id, sel?.version, roles.items, fnById]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSaveMsg(null); }, [selectedId]);
+  useEffect(() => { if (!form.photo) { setPhotoPreview(''); return undefined; } const u = URL.createObjectURL(form.photo); setPhotoPreview(u); return () => URL.revokeObjectURL(u); }, [form.photo]);
+  const storedPhoto = sel?.photo && form.photoStored && !form.removePhoto && !form.photo ? photoUrl(sel.id, sel.version) : '';
+  const fv = useMemo(() => validateUser(form, { users: users.items, editing: sel, original, me, activeAdmins: summary.activeAdmins, roles: roles.items }, en), [form, users.items, sel, original, me, summary.activeAdmins, roles.items, en]);
+  const needDistinct = grantsMasterAdmin(form, sel);
   const setF = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaveMsg(null); };
   const setNested = (group, k, v) => { setForm(f => ({ ...f, [group]: { ...f[group], [k]: v } })); setSaveMsg(null); };
-  const newCapture = () => { setSelectedId(''); setForm(emptyUser()); setOriginal(null); setTried(false); setSaveMsg(null); if (photoRef.current) photoRef.current.value = ''; };
-  const pickPhoto = file => { setF('photo', file || null); };
-  const removePhoto = () => { setF('photo', null); if (photoRef.current) photoRef.current.value = ''; };
+  const newCapture = () => { setSelectedId(''); setForm(emptyUser()); setOriginal(null); setTried(false); setSaveMsg(null); setConfirm(null); setLocked(false); pending.current = null; if (photoRef.current) photoRef.current.value = ''; };
+  const pickPhoto = file => { setForm(f => ({ ...f, photo: file || null, removePhoto: false })); setSaveMsg(null); };
+  const removePhoto = () => { setForm(f => (f.photo ? { ...f, photo: null } : { ...f, removePhoto: f.photoStored })); setSaveMsg(null); if (photoRef.current) photoRef.current.value = ''; };
   const saveUser = () => {
-    if (sel && !changedFields(form, original, en).length) { setTried(false); setSaveMsg({ kind: 'info', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
+    if (locked) return;
+    if (sel && !changedFields(form, original, en).length) { setTried(false); setConfirm(null); setSaveMsg({ kind: 'info', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
     setTried(true);
-    if (!fv.ok) { setSaveMsg({ kind: 'error', text: fv.first }); notify(tx('Usuario incompleto', 'Incomplete user'), fv.first, 'warning'); return; }
-    const what = sel ? tx(`la actualización de ${form.name} (${changedFields(form, original, en).join(', ')})`, `the update of ${form.name} (${changedFields(form, original, en).join(', ')})`) : tx(`el alta de ${form.name}`, `the creation of ${form.name}`);
-    const text = tx(`Datos validados, pero no se guardó ${what}: SupplyFlow aún no tiene endpoint de escritura de usuarios (credenciales, rol, permisos y fotografía). Habilitarlo requiere tu autorización. La contraseña no se envió ni se registró.`,
-      `Data validated, but ${what} was not saved: SupplyFlow does not yet have a user write endpoint (credentials, role, permissions and photo). Enabling it requires your authorization. The password was not sent or recorded.`);
-    setSaveMsg({ kind: 'locked', text }); notify(tx('Registro no habilitado', 'Recording not enabled'), text, 'warning');
+    if (!fv.ok) { setConfirm(null); setSaveMsg({ kind: 'error', text: fv.first }); notify(tx('Usuario incompleto', 'Incomplete user'), fv.first, 'warning'); return; }
+    if (ws && !ws.enabled) { setSaveMsg({ kind: 'error', text: tx('El guardado de usuarios no está habilitado en este equipo (ver el aviso de arriba). No se envió nada.', 'User saving is not enabled on this computer. Nothing was sent.') }); return; }
+    setSaveMsg(null); setConfirm(c => c || { reason: '', password: '', distinct: false });
+  };
+  const setC = (k, v) => { setConfirm(c => ({ ...c, [k]: v })); setSaveMsg(null); };
+  const doSave = async () => {
+    if (busy || !confirm) return;
+    const problem = confirmProblem(confirm, needDistinct, en);
+    if (problem) { setSaveMsg({ kind: 'error', text: problem }); return; }
+    const payload = userPayload(form, confirm, needDistinct);
+    const photo = form.photo || null;
+    const sig = JSON.stringify([sel?.id || '', sel?.version || 0, { ...payload, actor_password: '' }, photo ? [photo.name, photo.size, photo.lastModified] : null, form.password]);
+    if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: crypto.randomUUID ? crypto.randomUUID() : newKeyFallback() };
+    setBusy(true); setSaveMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving in MariaDB…') });
+    let res;
+    try { res = await saveUserRequest({ id: sel?.id || '', version: sel?.version, key: pending.current.key, payload, photo }); }
+    catch (e) { res = { ok: false, status: 0, data: { error: { message: e.message } } }; }
+    finally { setBusy(false); }
+    setConfirm(c => (c ? { ...c, password: '' } : c)); // la contraseña del administrador nunca se conserva
+    if (res.ok) {
+      pending.current = null;
+      const out = res.data; const text = saveDone(out, en);
+      notify(out.action === 'create' ? tx('Usuario registrado', 'User recorded') : tx('Usuario actualizado', 'User updated'), text, 'success');
+      setConfirm(null); setTried(false);
+      if (out.action === 'create') { setSelectedId(''); setForm(emptyUser()); setOriginal(null); setLocked(true); if (photoRef.current) photoRef.current.value = ''; }
+      setSaveMsg({ kind: 'ok', text });
+      setRevision(r => r + 1);
+      if (out.id && out.id === me?.public_id) window.dispatchEvent(new Event('sf-session-user-changed')); // barra lateral: nombre y fotografía
+      return;
+    }
+    const er = res.data?.error || {};
+    if (res.status && !['REAUTH_FAILED', 'TOO_MANY_ATTEMPTS'].includes(er.code)) pending.current = null;
+    if (er.code === 'STALE_VERSION') setRevision(r => r + 1);
+    const [tone, text] = saveError(res.status, er.code, er.message, en);
+    setSaveMsg({ kind: tone === 'danger' ? 'error' : 'warn', text, field: er.field });
+    notify(tx('No se guardó el usuario', 'User not saved'), text, 'warning');
   };
 
   // ---------- Tab 2: matriz ----------
@@ -164,8 +209,8 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const Err = ({ e }) => (e ? <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4 shrink-0" />{e.message}</p> : null);
   const statusPill = u => { const k = statusKind(u); return <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${k === 'blocked' ? 'bg-rose-50 text-rose-700 border border-rose-200' : k === 'active' ? 'bg-blue-50 text-blue-800 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`} title={u.status}>{STATUS_LABEL[k][en ? 1 : 0]}</span>; };
   const accessText = u => ({ enabled: [tx('Acceso habilitado', 'Access enabled'), 'text-emerald-600'], pending: [tx('Acceso habilitado · credencial pendiente de activación', 'Access enabled · credential pending activation'), 'text-amber-600'], none: [tx('Sin acceso al sistema', 'No system access'), 'text-slate-400'] }[accessKind(u)]);
-  const fnBadges = id => { const f = functionsOf(fnById.get(id)); const list = [f.buyer && [tx('🛒 Comprador', '🛒 Buyer'), 'bg-blue-50 text-blue-700 border-blue-200/60', f.buyerDocs], f.preparer && [tx('✍️ Preparó / Revisó', '✍️ Prepared / Reviewed'), 'bg-purple-50 text-purple-700 border-purple-200/60', f.preparerDocs], f.authorizer && [tx('✅ Autorizó', '✅ Authorized'), 'bg-emerald-50 text-emerald-700 border-emerald-200/60', f.authorizerDocs]].filter(Boolean);
-    return list.length ? list.map(([label, cls, n]) => <span key={label} title={tx(`Observado en ${n} documento(s)`, `Observed in ${n} document(s)`)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black border whitespace-nowrap ${cls}`}>{label}</span>) : <span className="text-[10px] text-slate-400 italic">{tx('Sin funciones observadas', 'No observed functions')}</span>; };
+  const fnBadges = id => { const f = functionsOf(fnById.get(id), users.items.find(u => u.id === id)); const list = [f.buyer && [tx('🛒 Comprador', '🛒 Buyer'), 'bg-blue-50 text-blue-700 border-blue-200/60', f.buyerDocs], f.preparer && [tx('✍️ Preparó / Revisó', '✍️ Prepared / Reviewed'), 'bg-purple-50 text-purple-700 border-purple-200/60', f.preparerDocs], f.authorizer && [tx('✅ Autorizó', '✅ Authorized'), 'bg-emerald-50 text-emerald-700 border-emerald-200/60', f.authorizerDocs]].filter(Boolean);
+    return list.length ? list.map(([label, cls, n]) => <span key={label} title={n ? tx(`Observado en ${n} documento(s)`, `Observed in ${n} document(s)`) : tx('Declarada en la ficha del usuario', 'Declared in the user record')} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black border whitespace-nowrap ${cls}`}>{label}</span>) : <span className="text-[10px] text-slate-400 italic">{tx('Sin funciones observadas', 'No observed functions')}</span>; };
 
   return <div className="space-y-6">
     {/* CABECERA */}
@@ -187,29 +232,36 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
       </button>; })}
     </div>
 
-    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{LOCK}</span></div>
+    <div data-testid="users-lock" className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-blue-900"><ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" /><span>{LOCK}</span></div>
+    {ws && !ws.enabled && <p role="alert" data-testid="users-write-status" data-code={ws.code} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">⚠️ {ws.code === 'USERADMIN_GRANTS_INCOMPLETE'
+      ? tx(`El guardado de usuarios aún no está habilitado: a la cuenta supplyflow_useradmin_local le faltan ${ws.missing_grants.length} de ${ws.expected_grants} permisos. Vuelve a ejecutar «provision» de useradmin-db-tools (docs/usuarios/ALTA_USUARIOS.md). Mientras tanto la ficha solo valida.`, `User saving is not enabled yet: the useradmin account is missing ${ws.missing_grants.length} of ${ws.expected_grants} privileges.`)
+      : ws.code === 'USER_PHOTO_STORAGE_UNAVAILABLE' ? tx('El almacenamiento privado de fotografías de la API no admite escritura. Revisa el volumen supplyflow_api_writable.', 'The API private photo storage is not writable.')
+        : tx('El guardado de usuarios no está habilitado en este equipo: la API se inició sin la cuenta supplyflow_useradmin_local (overlay compose.supply-useradmin.yml y su secreto). Pasos: docs/usuarios/ALTA_USUARIOS.md.', 'User saving is not enabled on this computer.')}</p>}
     <Err e={users.error} /><Err e={roles.error} /><Err e={fns.error} />
     {users.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx(`Consultando usuarios en MariaDB… ${users.items.length}${users.total ? ` de ${users.total}` : ''}`, `Loading users from MariaDB… ${users.items.length}${users.total ? ` of ${users.total}` : ''}`)}</p>}
 
     {/* 1. USUARIOS · alta y actualización (se valida; guardar requiere endpoint de escritura autorizado) */}
     {tab === 1 && <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5" data-testid="user-form">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
-        <div><h3 className="text-base sm:text-lg font-black text-slate-900">{tx('Alta y actualización de usuarios', 'Create and update users')}</h3><p className="text-[11px] text-slate-500 mt-0.5">{tx('Registra usuarios y personal operativo. La contraseña solo es obligatoria cuando se habilita el acceso al sistema.', 'Register users and operational staff. The password is only required when system access is enabled.')}</p></div>
+        <div><h3 className="text-base sm:text-lg font-black text-slate-900">{tx('Alta y actualización de usuarios', 'Create and update users')}</h3><p className="text-[11px] text-slate-500 mt-0.5">{tx('Registra usuarios y personal operativo en MariaDB. La contraseña (temporal) solo es obligatoria cuando se habilita el acceso al sistema.', 'Register users and operational staff in MariaDB. The (temporary) password is only required when system access is enabled.')}</p></div>
         <span className={`px-3 py-1 text-[10.5px] font-black rounded-full border shrink-0 ${sel ? 'bg-purple-50 text-purple-800 border-purple-200' : 'bg-blue-50 text-blue-900 border-blue-100'}`}>{sel ? tx('Actualizar usuario', 'Update user') : tx('Nuevo usuario', 'New user')}</span>
       </div>
       {sel ? <div data-testid="user-mode" className="flex items-center gap-3 p-4 rounded-2xl border border-purple-200 bg-purple-50/60 text-xs font-black text-purple-900"><span className="w-5 h-5 rounded-full bg-gradient-to-br from-purple-400 to-purple-600 shadow-inner shrink-0" />{tx(`Modo actualización: ${sel.name} (${sel.email}). Modifica la información y presiona Guardar.`, `Update mode: ${sel.name} (${sel.email}). Edit the information and press Save.`)}</div>
+        : locked ? <div data-testid="user-mode" data-locked="true" className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-black text-slate-700"><Lock className="w-4 h-4 shrink-0" />{tx('Alta guardada. El formulario quedó limpio y bloqueado: pulsa «Limpiar» para una nueva captura o elige un usuario para actualizarlo.', 'Record saved. The form was cleared and locked: press "Clear" for a new capture or pick a user to update.')}</div>
         : <div data-testid="user-mode" className="flex items-center gap-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-xs font-black text-emerald-900"><span className="w-5 h-5 rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 shadow-inner shrink-0" />{tx('Modo nueva captura activo. Completa la información y presiona Guardar. Al terminar, el formulario se limpiará y bloqueará.', 'New capture mode active. Fill in the information and press Save. When finished, the form will be cleared and locked.')}</div>}
       <label className="block"><span className="block text-[11px] font-bold text-slate-600 mb-1">{tx('Actualizar un usuario registrado (opcional)', 'Update a registered user (optional)')}</span>
         <select aria-label={tx('Seleccionar usuario', 'Select user')} value={selectedId} onChange={e => setSelectedId(e.target.value)} disabled={!ready} className={inputCls}><option value="">{ready ? tx('— Nueva captura —', '— New capture —') : tx('Cargando…', 'Loading…')}</option>{sortedUsers.map(u => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}</select></label>
 
+      <fieldset disabled={locked || busy} className="space-y-5 min-w-0 disabled:opacity-60">
       <div className="p-4 sm:p-5 border border-dashed border-slate-300 rounded-2xl bg-slate-50/40 flex flex-col sm:flex-row items-start gap-4">
-        <div className="w-24 h-24 bg-white border border-slate-200 rounded-2xl flex items-center justify-center text-xs font-black text-slate-500 shrink-0 overflow-hidden shadow-2xs">{photoUrl ? <img src={photoUrl} alt={tx('Vista previa de la fotografía', 'Photo preview')} className="w-full h-full object-cover" /> : (form.name ? initials(form.name) : 'SF')}</div>
+        <div data-testid="user-photo" data-source={photoPreview ? 'new' : storedPhoto ? 'stored' : 'none'} className="w-24 h-24 bg-white border border-slate-200 rounded-2xl flex items-center justify-center text-xs font-black text-slate-500 shrink-0 overflow-hidden shadow-2xs">{photoPreview || storedPhoto ? <img src={photoPreview || storedPhoto} alt={photoPreview ? tx('Vista previa de la fotografía', 'Photo preview') : tx('Fotografía registrada', 'Recorded photo')} className="w-full h-full object-cover" /> : (form.name ? initials(form.name) : 'SF')}</div>
         <div className="space-y-2 flex-1 min-w-0 w-full">
           <span className="block text-xs font-black text-slate-900">{tx('Fotografía del personal', 'Staff photo')}</span>
           <input ref={photoRef} type="file" aria-label={tx('Fotografía del personal', 'Staff photo')} accept={PHOTO_TYPES.join(',')} onChange={e => pickPhoto(e.target.files?.[0])} className="block w-full text-sm text-slate-700 bg-white border border-slate-200 rounded-xl px-2 py-2 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-slate-50 file:text-slate-700 file:font-semibold" />
-          <p className="text-[10px] text-slate-500">{tx('Se mostrará en la matriz y, para el usuario que inició sesión, debajo del logotipo y nombre del sistema. PNG, JPG o WebP, máximo 2 MB.', 'It will be shown in the matrix and, for the signed-in user, below the system logo and name. PNG, JPG or WebP, maximum 2 MB.')}</p>
+          <p className="text-[10px] text-slate-500">{tx('Se mostrará en la matriz y, para el usuario que inició sesión, debajo del logotipo y nombre del sistema. PNG, JPG o WebP, máximo 2 MB; se guarda en el almacenamiento privado de la API.', 'It will be shown in the matrix and, for the signed-in user, below the system logo and name. PNG, JPG or WebP, maximum 2 MB; stored in the API private storage.')}</p>
+          {form.removePhoto && <p data-testid="photo-remove-note" className="text-[10.5px] text-rose-700 font-semibold">{tx('La fotografía registrada se quitará al guardar (el archivo se conserva en el historial).', 'The recorded photo will be removed on save (the file is kept in the history).')}</p>}
           {tried && fv.errors.photo && <p role="alert" className="text-[10.5px] text-rose-600 font-semibold">{fv.errors.photo}</p>}
-          <span className="inline-block text-xs font-black"><button type="button" onClick={removePhoto} disabled={!form.photo} className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-md shadow-rose-600/20 disabled:opacity-40 disabled:cursor-not-allowed">{tx('Eliminar fotografía', 'Remove photo')}</button></span>
+          <span className="inline-block text-xs font-black"><button type="button" onClick={removePhoto} disabled={!form.photo && !(form.photoStored && !form.removePhoto)} className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-md shadow-rose-600/20 disabled:opacity-40 disabled:cursor-not-allowed">{tx('Eliminar fotografía', 'Remove photo')}</button></span>
         </div>
       </div>
 
@@ -234,8 +286,8 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
             <p className="text-[10px] text-slate-500 pl-6">{tx('Desmárcalo para registrar a una persona operativa que no necesita iniciar sesión.', 'Uncheck it to register operational staff who do not need to sign in.')}{sel ? ` · ${accessText(sel)[0]}` : ''}</p>
           </div>
           {lbl(tx('Contraseña', 'Password'), form.access && pwReq, 'password', <input type="password" aria-label={tx('Contraseña', 'Password')} value={form.password} maxLength={128} disabled={!form.access} autoComplete="new-password"
-            placeholder={!form.access ? tx('Sin acceso al sistema: no requiere contraseña', 'No system access: no password required') : sel && credentialActive(sel) ? tx('Déjala vacía para conservar la contraseña actual', 'Leave empty to keep the current password') : tx('Mínimo 8 caracteres', 'Minimum 8 characters')} onChange={e => setF('password', e.target.value)} className={ctl('password')} />,
-            sel ? `${tx('Último acceso', 'Last access')}: ${localDateTime(sel.last_login_at) || tx('sin accesos registrados', 'no access recorded')}` : null)}
+            placeholder={!form.access ? tx('Sin acceso al sistema: no requiere contraseña', 'No system access: no password required') : !pwReq ? tx('Déjala vacía para conservar la contraseña actual', 'Leave empty to keep the current password') : tx(`Mínimo ${PASSWORD_MIN} caracteres`, `Minimum ${PASSWORD_MIN} characters`)} onChange={e => setF('password', e.target.value)} className={ctl('password')} />,
+            <>{form.access && tx('Es temporal: la persona deberá cambiarla en su primer inicio de sesión (vence en 72 horas). Entrégala por un canal seguro.', 'It is temporary: the person must change it at first sign-in (expires in 72 hours).')}{sel && <span className="block">{`${tx('Último acceso', 'Last access')}: ${localDateTime(sel.last_login_at) || tx('sin accesos registrados', 'no access recorded')}`}{sel.credential_state === 'reset_required' && sel.credential_set ? tx(' · contraseña temporal pendiente de cambio', ' · temporary password pending change') : ''}</span>}</>)}
         </div>; })()}
 
       {sel && <AccessPanel user={sel} meId={me?.public_id} en={en} notify={notify} onChanged={() => setRevision(r => r + 1)} />}
@@ -243,9 +295,9 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
       <div className="p-4 sm:p-5 border border-dashed border-blue-200 rounded-2xl bg-blue-50/20 space-y-4">
         <div className="space-y-2.5"><h4 className="text-xs font-black text-slate-900">{tx('Funciones operativas', 'Operational functions')}</h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {FUNCTIONS.map(([k, es, e2, des, den]) => { const n = sel ? functionsOf(fnById.get(sel.id))[`${k}Docs`] : 0; return <label key={k} className="p-3.5 bg-white border border-slate-200/80 rounded-xl flex items-start gap-3 cursor-pointer hover:border-blue-300">
-              <input type="checkbox" checked={!!form.functions[k]} onChange={e => setNested('functions', k, e.target.checked)} aria-label={en ? e2 : es} className="mt-0.5 w-5 h-5 rounded border-slate-300 text-blue-600" />
-              <span><span className="block text-xs font-black text-slate-900">{en ? e2 : es}</span><span className="block text-[10px] text-slate-500 font-semibold mt-0.5">{en ? den : des}</span>{sel && n > 0 && <span className="block text-[10px] text-blue-700 font-bold mt-0.5">{tx(`Observado en ${n} documento(s)`, `Observed in ${n} document(s)`)}</span>}</span>
+            {FUNCTIONS.map(([k, es, e2, des, den]) => { const n = sel ? functionsOf(fnById.get(sel.id))[`${k}Docs`] : 0; const obs = !!form.observed?.[k]; return <label key={k} className={`p-3.5 bg-white border border-slate-200/80 rounded-xl flex items-start gap-3 ${obs ? 'cursor-default' : 'cursor-pointer hover:border-blue-300'}`}>
+              <input type="checkbox" checked={!!form.functions[k]} disabled={obs} onChange={e => setNested('functions', k, e.target.checked)} aria-label={en ? e2 : es} className="mt-0.5 w-5 h-5 rounded border-slate-300 text-blue-600" />
+              <span><span className="block text-xs font-black text-slate-900">{en ? e2 : es}</span><span className="block text-[10px] text-slate-500 font-semibold mt-0.5">{en ? den : des}</span>{sel && n > 0 && <span className="block text-[10px] text-blue-700 font-bold mt-0.5">{tx(`Observado en ${n} documento(s): proviene de los documentos y no se quita aquí`, `Observed in ${n} document(s): it comes from the documents`)}</span>}</span>
             </label>; })}
           </div>
         </div>
@@ -256,16 +308,33 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
               {DOC_PERMISSIONS.filter(d => d[3] === g).map(([code, es, e2]) => <label key={code} className="p-3 border border-slate-200 rounded-xl flex items-center gap-3 cursor-pointer hover:border-blue-300"><input type="checkbox" checked={!!form.perms[code]} onChange={e => setNested('perms', code, e.target.checked)} aria-label={en ? e2 : es} className="w-5 h-5 rounded border-slate-300 text-blue-600" /><span className="text-xs font-black text-slate-900">{en ? e2 : es}</span></label>)}
             </div>)}
           </div>
-          <div className="p-3 bg-amber-50/70 border-l-4 border-amber-400 rounded-r-xl text-xs text-amber-900">{tx('El revisor comercial y el revisor de la Orden de Compra son permisos independientes.', 'The commercial reviewer and the Purchase Order reviewer are independent permissions.')}</div>
+          <div className="p-3 bg-amber-50/70 border-l-4 border-amber-400 rounded-r-xl text-xs text-amber-900">{tx('El revisor comercial y el revisor de la Orden de Compra son permisos independientes. Se registran en MariaDB (excepciones del usuario frente a su rol); los módulos aún no los evalúan: hoy siguen exigiendo Master Admin.', 'The commercial reviewer and the Purchase Order reviewer are independent permissions. They are recorded in MariaDB; modules do not evaluate them yet.')}</div>
           {sel && <p className="text-[10.5px] text-slate-500">{tx('Permisos registrados hoy para este usuario', 'Permissions recorded today for this user')}: {selPerms.length ? selPerms.map(p => <code key={p} className="mx-0.5 px-1.5 py-0.5 bg-slate-100 rounded text-[10px]">{p}</code>) : tx('ninguno', 'none')}</p>}
         </div>
       </div>
 
+      </fieldset>
+
       {fv.warnings.map(w => <p key={w} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{w}</p>)}
       {tried && fv.errors.self && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">{fv.errors.self}</p>}
-      {saveMsg && <p role={saveMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-save-msg" className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${saveMsg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : saveMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{saveMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{saveMsg.text}</span></p>}
+      {confirm && !locked && <div data-testid="user-confirm" className="p-4 sm:p-5 border-2 border-purple-300 rounded-2xl bg-purple-50/40 space-y-3">
+        <div><h4 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-purple-700" />{sel ? tx('Confirmar la actualización', 'Confirm the update') : tx('Confirmar el alta', 'Confirm the creation')}</h4>
+          <p className="text-[11px] text-slate-600 mt-0.5">{sel ? tx(`Se guardará en MariaDB: ${changedFields(form, original, en).join(', ')}.`, `Will be saved in MariaDB: ${changedFields(form, original, en).join(', ')}.`) : tx(`Se registrará a ${form.name} (${form.email}) con rol ${roles.items.find(r => r.code === form.role)?.name || form.role}${form.access ? ', acceso al sistema y contraseña temporal' : ', sin acceso al sistema'}.`, `${form.name} (${form.email}) will be recorded.`)}</p></div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="block md:col-span-2"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the activity log)')} *</span>
+            <textarea aria-label={tx('Motivo del alta o cambio de usuario', 'Reason for the user change')} value={confirm.reason} maxLength={500} rows={2} onChange={e => setC('reason', e.target.value)} placeholder={tx('Ej. Alta de comprador de la planta Altamira autorizada por Dirección.', 'E.g. New buyer approved by management.')} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
+          <label className="block"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span>
+            <input type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para confirmar el guardado', 'Your password to confirm saving')} value={confirm.password} maxLength={1024} onChange={e => setC('password', e.target.value)} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
+          {needDistinct && <label className="flex items-start gap-2 text-[11px] text-slate-700 md:col-span-2"><input type="checkbox" checked={confirm.distinct} onChange={e => setC('distinct', e.target.checked)} aria-label={tx('Confirmo que el nuevo Master Admin es una persona distinta', 'I confirm the new Master Admin is a different person')} className="mt-0.5 w-4 h-4" />{tx('Confirmo que esta persona será Master Admin, es distinta de mí y revisará los cambios de forma independiente (nunca una segunda cuenta mía).', 'I confirm this person will be Master Admin, is different from me and will review changes independently.')}</label>}
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs font-black">
+          <button type="button" onClick={doSave} disabled={busy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl shadow-md disabled:opacity-60">{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Confirmar y guardar', 'Confirm and save')}</button>
+          <button type="button" onClick={() => { setConfirm(null); pending.current = null; }} disabled={busy} className="px-4 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl">{tx('Cancelar', 'Cancel')}</button>
+        </div>
+      </div>}
+      {saveMsg && <p role={saveMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-save-msg" data-kind={saveMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${saveMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : saveMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : saveMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{saveMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}<span>{saveMsg.text}</span></p>}
       <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-black">
-        <button type="button" onClick={saveUser} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl shadow-md"><Lock className="w-3.5 h-3.5" />{tx('Guardar usuario', 'Save user')}</button>
+        <button type="button" onClick={saveUser} disabled={locked || busy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed"><Save className="w-3.5 h-3.5" />{tx('Guardar usuario', 'Save user')}</button>
         <button type="button" onClick={newCapture} className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"><span>🧹</span>{tx('Limpiar', 'Clear')}</button>
         <button type="button" onClick={() => setTab(2)} className="inline-flex items-center gap-2 px-5 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl"><span>📋</span>{tx('Ver matriz', 'View matrix')}</button>
       </div>
@@ -289,7 +358,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
           {[tx('Usuario', 'User'), tx('Puesto / empresa', 'Title / company'), tx('Funciones operativas', 'Operational functions'), tx('Rol / acceso', 'Role / access'), tx('Estatus', 'Status'), tx('Último acceso', 'Last access'), tx('Acciones', 'Actions')].map(h => <th key={h} className="py-3.5 px-3 bg-blue-50">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
           {shown.map(u => { const ap = accessPill(u, en); const tg = toggleAction(u); return <tr key={u.id} data-testid="user-row" data-email={u.email} className="hover:bg-slate-50/80 transition-colors align-top">
-            <td className="py-4 px-3"><div className="flex items-center gap-3"><div className="w-11 h-11 rounded-full bg-blue-50 border-2 border-white ring-1 ring-slate-200 shadow-sm flex items-center justify-center text-xs font-black text-blue-900 shrink-0">{initials(u.name)}</div><div className="min-w-0"><div className="font-black text-slate-900 leading-tight uppercase">{u.name}</div><div className="text-[11px] text-slate-500 mt-0.5 truncate">{u.email}</div></div></div></td>
+            <td className="py-4 px-3"><div className="flex items-center gap-3"><div className="w-11 h-11 rounded-full bg-blue-50 border-2 border-white ring-1 ring-slate-200 shadow-sm flex items-center justify-center text-xs font-black text-blue-900 shrink-0 overflow-hidden">{u.photo ? <img src={photoUrl(u.id, u.version)} alt={tx(`Fotografía de ${u.name}`, `Photo of ${u.name}`)} loading="lazy" className="w-full h-full object-cover" /> : initials(u.name)}</div><div className="min-w-0"><div className="font-black text-slate-900 leading-tight uppercase">{u.name}</div><div className="text-[11px] text-slate-500 mt-0.5 truncate">{u.email}</div></div></div></td>
             <td className="py-4 px-3 min-w-[170px]"><div className="font-black text-slate-800 uppercase text-[11px] leading-tight">{u.position || tx('Sin puesto definido', 'No title defined')}</div><div className="text-[10px] text-slate-500 mt-1 uppercase">{companyLine(u, en)}</div></td>
             <td className="py-4 px-3"><div className="flex flex-wrap items-center gap-1.5">{fnBadges(u.id)}</div></td>
             <td className="py-4 px-3"><div className="font-black text-slate-900 text-xs">{(u.roles || []).join(', ') || tx('Sin rol', 'No role')}</div><span className={`inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border whitespace-nowrap ${ap.tone}`}>{ap.text}</span></td>

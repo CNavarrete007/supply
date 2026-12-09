@@ -1,0 +1,194 @@
+# Usuarios y roles · Alta y actualización de usuarios en MariaDB (9 dic 2026)
+
+## Para qué
+
+Autorización del usuario (9 dic 2026): «Vamos con la clase de "Usuarios y roles" habilitando la autorización con un endpoint de
+escritura para credenciales, rol, permisos y fotografía, para que guarde el registro en la BD».
+
+Antes, **Guardar usuario** validaba el formulario y terminaba en «Registro no habilitado… no se guardó». Ahora la tarjeta
+**Usuarios** guarda en MariaDB el alta de una persona nueva y la actualización de una registrada: ficha, credencial, rol,
+permisos por documento, funciones operativas declaradas y fotografía. Todo pasa por el servidor con sesión de Master Admin,
+CSRF, reautenticación, motivo, idempotencia, versión y bitácora.
+
+## Qué se habilitó
+
+- **Alta** (`modo nueva captura`): nombre, usuario/correo (único en todo el sistema), puesto, teléfono, rol (catálogo real),
+  estatus, «Permitir acceso al sistema», contraseña, funciones operativas, permisos por documento y fotografía.
+  Tras guardar, el formulario queda limpio y **bloqueado** hasta pulsar «Limpiar» o elegir un usuario (como el diseño).
+- **Actualización** (`modo actualización`, al elegir un usuario o con EDITAR en la matriz): solo se envía y guarda lo que
+  cambió. Con **If-Match** (versión del usuario): si otra persona lo cambió antes, responde `412 STALE_VERSION` y no guarda.
+- **Contraseña temporal.** La contraseña que escribe el Master Admin se guarda con Argon2id como **temporal** (`reset_required`):
+  vence en **72 horas** y, al iniciar sesión, la persona recibe `409 PASSWORD_CHANGE_REQUIRED` y debe elegir la suya
+  («Elige tu nueva contraseña», el mismo flujo del 25 nov). Editar a alguien con la temporal pendiente no alarga su plazo.
+  En actualización, la contraseña vacía conserva la actual.
+- **Rol.** Si el rol elegido no es uno de los actuales, sustituye todos los roles del usuario (`user_roles`).
+- **Permisos por documento** (6: elaborar / revisar / autorizar cotización; preparar / revisar / autorizar OC) y **funciones
+  declaradas** (`function.buyer`, `function.preparer`, `function.authorizer`). Se guardan como **excepciones del usuario frente a
+  su rol** en `user_permissions` (allow si se marca y el rol no lo da; deny si se desmarca y el rol sí lo da). Solo se
+  insertan o borran las filas que cambian. Las funciones **observadas** en documentos (OC/RFQ) no se quitan desde aquí.
+  El catálogo global `permissions` solo admite esos 9 códigos fijos.
+- **Fotografía** PNG, JPEG o WebP (verificada por contenido, 16–8000 px), máximo 2 MB. Se guarda en el almacenamiento
+  privado de la API (volumen `supplyflow_api_writable`, `supplyflow_users/photos/<org>/<sha256>`) con su huella SHA-256 en
+  `files` (`storage_backend='supplyflow_user_photo_v1'`). Se muestra en la **matriz** y, para la persona que inició sesión,
+  en la **barra lateral** debajo del logotipo. «Eliminar fotografía» la desvincula (`people.photo_file_id = NULL`); el archivo se
+  conserva para el historial. La imagen solo la ve un Master Admin o la propia persona, sin caché (`no-store`) y con
+  `Content-Security-Policy: sandbox`.
+- **Estatus y acceso.** Activo / Inactivo / Bloqueado y «Permitir acceso al sistema». Inactivo marca a la persona como
+  inactiva en `people`. Al cambiar correo, rol, contraseña, quitar el acceso o pasar a un estatus distinto de activo, se
+  **cierran sus sesiones abiertas**.
+- **Bitácora** (módulo «Usuarios»): `users.create` y `users.update` con el motivo y el antes/después de cada campo cambiado.
+  Nunca contraseñas, hashes ni huellas.
+
+**Protecciones del servidor** (no dependen de la pantalla):
+
+| Regla | Respuesta |
+|---|---|
+| Solo Master Admin (sesión del servidor) | `401 NOT_AUTHENTICATED` / `403 FORBIDDEN` |
+| CSRF, multipart, `Idempotency-Key`, sin parámetros en la URL | `403 CSRF_INVALID`, `415 MULTIPART_REQUIRED`, `422 IDEMPOTENCY_REQUIRED`, `422 INVALID_REQUEST` |
+| Contraseña del administrador (reautenticación) y motivo (10–500) | `403 REAUTH_FAILED`; 5 fallos → `429 TOO_MANY_ATTEMPTS` 15 min |
+| Datos inválidos (con el campo) | `422 INVALID_USER` (`field`: name, email, position, phone, role, password, reason…) |
+| Correo ya usado (cualquier organización) / rol inexistente | `409 EMAIL_TAKEN` / `422 ROLE_UNKNOWN` |
+| Acceso sin contraseña cuando no hay credencial / contraseña sin acceso | `422 PASSWORD_REQUIRED` / `422 PASSWORD_NOT_ALLOWED` |
+| Nuevo Master Admin con acceso sin confirmar que es **otra persona** | `422 DISTINCT_PERSON_REQUIRED` |
+| Sobre la propia cuenta solo nombre, puesto, teléfono y fotografía | `409 SELF_NOT_ALLOWED` |
+| Dejar sin ningún Master Admin activo con acceso (defensa adicional: quien guarda ya es uno) | `409 LAST_ADMIN` |
+| Versión vencida / sin If-Match / sin cambios | `412 STALE_VERSION` / `428 VERSION_REQUIRED` / `409 NO_CHANGES` |
+| Mismo `Idempotency-Key` con otro contenido / en curso | `409 IDEMPOTENCY_CONFLICT` / `409 IDEMPOTENCY_IN_PROGRESS` |
+| Fotografía grande / tipo no admitido / ya usada en otro módulo | `413 PHOTO_TOO_LARGE` / `422 INVALID_USER (photo)` / `409 PHOTO_IN_OTHER_MODULE` |
+| Cuenta SQL sin los 38 permisos / almacenamiento no escribible | `503 USER_WRITE_UNAVAILABLE` (`USERADMIN_GRANTS_INCOMPLETE`) / `503 USER_PHOTO_STORAGE_UNAVAILABLE` |
+
+Un reintento con la misma `Idempotency-Key` y el mismo contenido devuelve la respuesta original (`replayed: true`) sin
+volver a escribir. La contraseña nunca forma parte de la huella guardada en `idempotency_keys` (solo un SHA-256 con la llave).
+
+**Qué NO hace:**
+- No elimina usuarios ni personas (ELIMINAR y BLOQUEAR / ACTIVAR de la matriz siguen en «no se aplicó»; usar el estatus en la
+  ficha para inactivar o bloquear).
+- No guarda roles (tarjeta «Roles y permisos» sigue en «no se guardó»).
+- **Los módulos todavía no evalúan los permisos por documento ni las funciones declaradas** (`permissions_enforced: false`):
+  quedan registrados, pero Cotizaciones, Órdenes de Compra, etc. siguen exigiendo Master Admin.
+- No vincula empresa / contratista (el campo queda en «Sin empresa específica / uso general»).
+- No sirve las fotografías importadas del Apps Script (solo las guardadas en SupplyFlow).
+- No envía correos: la contraseña temporal se entrega en persona o por un canal seguro.
+
+## Servidor
+
+| Método | Ruta | Detalle |
+|---|---|---|
+| `GET` | `/api/v1/users/write-status` | `enabled`, `code` (`OK`, `USERADMIN_GRANTS_INCOMPLETE`, `USER_PHOTO_STORAGE_UNAVAILABLE`, …), `expected_grants: 38`, `missing_grants`, límites de contraseña y fotografía, `managed_permissions`, `permissions_enforced: false` |
+| `POST` | `/api/v1/users` | Alta. `multipart/form-data`: `payload` (JSON) y `photo` opcional; CSRF (`X-SF-CSRF`) e `Idempotency-Key`. `201` (o `200` si es reintento) |
+| `POST` | `/api/v1/users/{id}` | Actualización. Igual, más `If-Match: "<versión>"` |
+| `GET` | `/api/v1/users/{id}/photo?v=<versión>` | Fotografía privada (Master Admin o la propia persona); verifica la huella SHA-256 antes de entregarla |
+
+`payload`: `name`, `email`, `position`, `phone`, `role`, `status` (`active|inactive|blocked`), `access` (bool), `password`,
+`functions` `{buyer, preparer, authorizer}`, `perms` (los 6 códigos, bool), `remove_photo` (bool), `actor_password`, `reason`,
+`distinct_person` (bool). Máximo 16 KB; cualquier otra llave → `422`.
+
+Lo atienden `UserWriteController` (trait `UserAdminGuard`, compartido con `UserAccessController`) → `UserWriteInput`
+(validación) y `UserWriteRepository` (una transacción por guardado). `/users` y `/auth/me` agregan `photo`, `version` y
+`credential_set` (si hay contraseña guardada, sin exponerla).
+
+**Cuenta SQL `supplyflow_useradmin_local`** (la misma del 25 nov; overlay `compose.supply-useradmin.yml`). Pasa de 18 a
+**38 permisos: 21 de tabla y 17 de columna**. Ampliación (+20):
+
+| Privilegio | Tablas o columnas |
+|---|---|
+| `SELECT` | `files`, `permissions`, `role_permissions`, `user_permissions` |
+| `INSERT` | `files`, `people`, `permissions`, `user_permissions`, `users` |
+| `DELETE` | `user_permissions` |
+| `UPDATE` (columna) | `users`: `login_email`, `normalized_login_email`, `status_code` |
+| `UPDATE` (columna) | `people`: `display_name`, `position_title`, `email`, `phone`, `active`, `photo_file_id`, `updated_at` |
+
+Sin `DELETE` en `users`, `people` ni `files`; sin privilegios globales; **sin migraciones** (mismas 77/78 tablas). La gestión de
+acceso del 25 nov (`/users/access-status`, `/users/{id}/access`) sigue funcionando con los 18 originales; el alta y la
+actualización exigen los 38 y, mientras falten, la pantalla muestra el aviso «guardado de usuarios no habilitado» y no envía nada.
+Las demás cuentas (77/52, catalogwrite, mgmtwrite, quotewrite, servicewrite, powrite, receptionwrite, invoicewrite) **no cambian**.
+
+## Activación en la PC (requiere tu autorización: amplía permisos de una cuenta SQL)
+
+En **PowerShell** desde `C:\Dev\supply`, con la aplicación en marcha. No cambia contraseñas: `provision` sobre la cuenta
+existente solo **agrega** los 20 permisos que faltan.
+
+**Paso 1 · Código.** `git pull origin claude/sharp-hawking-rmk7kl`. La API monta `backend/app` desde la carpeta del proyecto,
+así que **no** hace falta reconstruir ni recrear la API (sus variables no cambian).
+
+**Paso 2 · Variables, overlays y respaldo.** Los mismos del arranque de `CLAUDE.md` (incluye `compose.supply-useradmin.yml`
+porque su secreto ya existe):
+
+```powershell
+cd C:\Dev\supply
+$root = 'C:\Dev\supply'
+$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR = 'C:\Dev\supply-docker-private'
+$priv = $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR
+$files = @('docker-compose.yml','compose.supply-db.yml','compose.supply-dev.yml','compose.supply-auth.yml',
+           'compose.supply-reqwrite.yml','compose.supply-recovery.yml','compose.supply-dbadmin.yml')
+foreach ($o in 'catalogwrite','useradmin','mgmtwrite','quotewrite','servicewrite','powrite','receptionwrite','invoicewrite') {
+  if (Test-Path -LiteralPath (Join-Path $priv "secrets\$o-db-password.txt") -PathType Leaf) { $files += "compose.supply-$o.yml" }
+}
+$compose = @('compose','-p','supply','--project-directory',$root)
+foreach ($f in $files) { $compose += @('-f', (Join-Path $root $f)) }
+& docker.exe @compose --profile dev config --quiet; if ($LASTEXITCODE) { throw 'Compose inválido' }
+$backup = Join-Path $priv ("backups\antes-alta-usuarios-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".sql")
+& docker.exe @compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/root_password) mariadb-dump -uroot --single-transaction --routines --triggers --events --default-character-set=utf8mb4 --result-file=/tmp/antes-alta-usuarios.sql supplyflow_dev'
+& docker.exe cp supply-db-1:/tmp/antes-alta-usuarios.sql $backup
+& docker.exe @compose exec -T db rm -f /tmp/antes-alta-usuarios.sql
+Get-Item $backup | Select-Object Name, Length
+```
+
+El respaldo debe pesar varios MB. Si es 0 o hay error, **detenerse**.
+
+**Paso 3 · Comprobar sin cambiar nada.** Debe responder `"error_code": "PRIVILEGES_INCOMPLETE"` (la cuenta tiene los 18
+anteriores). Si dice `SQL_ACCOUNT_MISSING`, primero hay que seguir `SEGUNDO_MASTER_ADMIN.md`; si dice
+`SQL_CREDENTIAL_MISMATCH` o `UNEXPECTED_*`, **detenerse**.
+
+```powershell
+& docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools verify
+```
+
+**Paso 4 · Ampliar los permisos (UNA vez).** Ambos deben responder `"result": "PASS"`, `"grants": 21`, `"column_grants": 17`
+y `"account_status": "EXISTING_VERIFIED"`.
+
+```powershell
+& docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools provision
+& docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools verify
+```
+
+**Paso 5 · Comprobar.** Con tu sesión de Master Admin abre `http://localhost:8080/api/v1/users/write-status`: debe decir
+`"enabled":true`, `"code":"OK"`, `"expected_grants":38` y `"storage_writable":true`. Recarga Usuarios y roles con **Ctrl+F5**:
+el aviso desaparece y «Guardar usuario» abre el panel de confirmación (motivo + tu contraseña).
+
+Si `write-status` dice `USER_PHOTO_STORAGE_UNAVAILABLE`, el volumen `supplyflow_api_writable` no admite escritura: avisar
+antes de tocar nada (no borrar ni recrear el volumen).
+
+## Uso
+
+1. Usuarios y roles → **Usuarios**. Para una persona nueva deja «— Nueva captura —»; para actualizar, elige a la persona (o
+   EDITAR en la matriz).
+2. Captura los datos. Con «Permitir acceso al sistema», escribe una contraseña temporal (mínimo 8, distinta del correo).
+3. **Guardar usuario** valida y abre **Confirmar el alta / la actualización**, que dice qué se guardará. Escribe el motivo y
+   **tu** contraseña. Si el usuario será Master Admin con acceso, confirma que es **otra persona**.
+4. **Confirmar y guardar.** Mensaje verde con el resultado (y el vencimiento de la temporal). Entrega la temporal por un canal
+   seguro: al entrar, la persona elegirá su contraseña.
+
+## Pruebas (sandbox sintético, 78 tablas)
+
+| Prueba | Tipo | Resultado |
+|---|---|---|
+| `tests/user_write_http_check.py` | HTTP, **escribe** (`SF_SYNTHETIC_WRITES=1`, usuarios `*.invalid`): 401/403/CSRF/413/415/422/428/404, reautenticación, alta sin y con acceso, foto (PNG y WebP; tamaño, dimensiones, tipo falso; privada con la misma huella), permisos y funciones, rol, correo duplicado, versión, sin cambios, idempotencia (reintento y conflicto), propia cuenta, persona distinta, sesiones cerradas, bloqueo e inactivación, login con temporal → cambio → acceso, bitácora sin secretos | 65/65 (dos corridas) |
+| Ampliación 18 → 38 (manual en el sandbox) | Cuenta con solo los 18 permisos: `write-status` = `USERADMIN_GRANTS_INCOMPLETE` y el alta responde 503 sin escribir; `verify` = `PRIVILEGES_INCOMPLETE`; `provision` → PASS 21/17 | PASS |
+| Revisión SQL directa (sandbox) | `audit_events`, `idempotency_keys` y `users` sin contraseñas en claro ni la del administrador | 0 secretos |
+| `tests/frontend/user_write_ui_e2e.cjs` | Navegador, **escribe**: alta con foto y temporal, panel de confirmación, contraseña incorrecta (403, misma llave al reintentar), formulario bloqueado, foto en matriz, login con temporal → 409, actualización con If-Match, «No hay cambios», foto propia en la barra lateral y su retiro, baja lógica, bitácora | 31/31 (dos corridas) |
+| `tests/frontend/users_roles_ui_e2e.cjs` | Navegador, solo lectura (indicadores con funciones observadas **y declaradas**) | 59/59 |
+| `tests/user_access_http_check.py` · `tests/frontend/user_access_ui_e2e.cjs` | Gestión de acceso del 25 nov (regresión) | 34/34 · 18/18 |
+| `tests/users_audit_http_check.py` | Contrato de lectura `/users`, `/roles`, bitácora (sin llaves sensibles) | 24/24 |
+| `tests/useradmin_contract_check.py` | Contrato PHP ↔ `provision.py` (18 base + 20 escritura = 38) | 15/15 |
+| `tests/class_connection_audit.py` | Mapa de clases: `UserWriteRepository` → cuenta `useradmin` dentro de su contrato | 0 problemas |
+| `node --test tests/frontend/*.test.mjs` | Unidades (incluye `user_form.test.mjs` 15) | 499/499 |
+
+## Limitaciones
+
+- Los permisos por documento y las funciones declaradas **se registran pero no se aplican** en los demás módulos todavía.
+- La persona distinta para Master Admin la confirma quien guarda; SupplyFlow no puede comprobarlo (queda en la bitácora).
+- BLOQUEAR / ACTIVAR / ELIMINAR de la matriz y «Guardar rol» siguen sin escritura.
+- La fotografía se desvincula, no se borra; no hay recorte ni compresión (se guarda tal cual, ≤ 2 MB).
+- Usuarios importados con proveedor externo (`credential_state='external'`) no reciben contraseña local desde aquí
+  (`EXTERNAL_IDENTITY`).

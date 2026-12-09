@@ -1,7 +1,8 @@
 // Usuarios y roles · tarjeta 1 "Alta y actualización de usuarios" · lógica pura (sin red).
-// El formulario se valida por completo en el navegador, pero NO se envía: SupplyFlow todavía no tiene endpoints
-// de escritura de usuarios (credenciales, rol, permisos y fotografía). Habilitarlos requiere autorización explícita.
-// La contraseña nunca se envía, registra ni muestra.
+// Guardado habilitado (autorizado el 9 dic 2026): POST /api/v1/users (alta) y POST /api/v1/users/{id} (actualización, If-Match),
+// multipart «payload» + «photo», con la contraseña del administrador (reautenticación), motivo e Idempotency-Key.
+// La contraseña que se escribe aquí es TEMPORAL: la persona la cambia en su primer inicio de sesión (vence a las 72 h).
+// Nunca se guarda en el navegador ni se muestra en mensajes.
 import { DOC_PERMISSIONS, functionsOf, effectivePermissions, isMaster, MASTER, statusKind } from './model.mjs';
 
 export const FUNCTIONS = [
@@ -12,48 +13,89 @@ export const FUNCTIONS = [
 export const STATUSES = [['active', 'Activo', 'Active'], ['inactive', 'Inactivo', 'Inactive'], ['blocked', 'Bloqueado', 'Blocked']];
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const PHOTO_MAX = 2 * 1024 * 1024;
+export const PASSWORD_MIN = 8;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = v => String(v ?? '').trim();
 const fold = v => clean(v).toLowerCase();
+const squash = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+const NO_FN = () => ({ buyer: false, preparer: false, authorizer: false });
 
 export const emptyUser = () => ({
   id: '', name: '', email: '', position: '', phone: '', company: '', role: '', status: 'active', access: true, password: '', photo: null,
-  functions: { buyer: false, preparer: false, authorizer: false }, perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], false])),
+  photoStored: false, removePhoto: false, observed: NO_FN(), declaredBase: NO_FN(),
+  functions: NO_FN(), perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], false])),
 });
 
-/** Form loaded from a registered user: functions observed in documents and effective document permissions. */
+/**
+ * Form loaded from a registered user. Functions = observed in documents (locked, they come from the documents) OR declared in
+ * SupplyFlow (editable, stored as `function.*`); document permissions = effective (role ∪ allow − deny).
+ */
 export function fromUser(u, roles = [], fn = null) {
   if (!u) return emptyUser();
-  const f = functionsOf(fn);
+  const f = functionsOf(fn, u);
   const eff = new Set(effectivePermissions(u, roles));
   const codes = u.role_codes || [];
   return {
     ...emptyUser(), id: u.id, name: u.name || '', email: u.email || '', position: u.position || '', phone: u.phone || '',
     role: codes.includes(MASTER) ? MASTER : codes[0] || '', status: statusKind(u), access: !!u.access_enabled,
-    functions: { buyer: f.buyer, preparer: f.preparer, authorizer: f.authorizer },
+    photoStored: !!u.photo, observed: { ...f.observed },
+    declaredBase: { buyer: eff.has('function.buyer'), preparer: eff.has('function.preparer'), authorizer: eff.has('function.authorizer') },
+    functions: { buyer: f.buyer || eff.has('function.buyer'), preparer: f.preparer || eff.has('function.preparer'), authorizer: f.authorizer || eff.has('function.authorizer') },
     perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], eff.has(d[0])])),
   };
 }
 
 export const credentialActive = u => u?.credential_state === 'local_validated';
-/** The password is required when access is enabled and the account has no activated credential (new users included). */
-export const passwordRequired = (f, editing) => !!f.access && (!editing || !credentialActive(editing));
+/**
+ * Password required (same rule as the server): access enabled and the account has no password to keep — new users, no stored
+ * hash, or access being turned on again for a credential that is not active. Editing a user whose access is already on keeps its
+ * current (or pending temporary) password.
+ */
+export function passwordRequired(f, editing) {
+  if (!f.access) return false;
+  if (!editing) return true;
+  if (editing.credential_state === 'external') return false;
+  const noHash = editing.credential_set === undefined ? !credentialActive(editing) : !editing.credential_set;
+  return noHash || (!editing.access_enabled && !credentialActive(editing));
+}
+
+/** The result is (or keeps being) a Master Admin with access; true when it was not one before (needs the distinct-person confirmation). */
+export function grantsMasterAdmin(f, editing) {
+  const after = f.role === MASTER && f.access && f.status === 'active';
+  if (!after) return false;
+  if (!editing) return true;
+  return !(isMaster(editing.role_codes) && editing.access_enabled && statusKind(editing) === 'active');
+}
+
+const SELF_FIELDS = ['email', 'role', 'status', 'access', 'password', 'functions', 'perms'];
+/** Changed keys of an update (machine names) — used for the own-account rule. */
+export function changedKeys(f, original) {
+  if (!original) return [];
+  const out = [];
+  for (const k of ['name', 'email', 'position', 'phone', 'role', 'status', 'access']) if (clean(f[k]) !== clean(original[k])) out.push(k);
+  if (f.password) out.push('password');
+  if (f.photo || (f.removePhoto && original.photoStored)) out.push('photo');
+  if (FUNCTIONS.some(([k]) => !!f.functions[k] !== !!original.functions[k])) out.push('functions');
+  if (DOC_PERMISSIONS.some(([k]) => !!f.perms[k] !== !!original.perms[k])) out.push('perms');
+  return out;
+}
 
 /**
  * { ok, errors, warnings, first }.
- * ctx: users (registered), editing (registered user being updated or null), me (session /auth/me user), activeAdmins, roles.
+ * ctx: users (registered), editing (registered user being updated or null), original (form loaded from it), me (session /auth/me
+ * user), activeAdmins, roles.
  */
-export function validateUser(f, { users = [], editing = null, me = null, activeAdmins = 0, roles = [] } = {}, en = false) {
+export function validateUser(f, { users = [], editing = null, original = null, me = null, activeAdmins = 0, roles = [] } = {}, en = false) {
   const m = (es, e) => (en ? e : es);
   const errors = {}; const warnings = [];
-  const name = clean(f.name);
+  const name = squash(f.name);
   if (!name) errors.name = m('Indica el nombre completo.', 'Enter the full name.');
   else if (name.length < 3 || name.length > 255) errors.name = m('El nombre debe tener entre 3 y 255 caracteres.', 'The name must be 3 to 255 characters.');
   const email = clean(f.email);
   if (!email) errors.email = m('Indica el usuario / correo.', 'Enter the username / email.');
   else if (email.length > 254 || !EMAIL.test(email)) errors.email = m('Correo inválido (ej. nombre@grupogerez.com).', 'Invalid email (e.g. name@company.com).');
   else if (users.some(u => fold(u.email) === fold(email) && u.id !== editing?.id)) errors.email = m('Ya existe un usuario con ese correo.', 'A user with that email already exists.');
-  const position = clean(f.position);
+  const position = squash(f.position);
   if (!position) errors.position = m('Indica el puesto de trabajo.', 'Enter the job title.');
   else if (position.length > 255) errors.position = m('Máximo 255 caracteres.', 'Maximum 255 characters.');
   const phone = clean(f.phone);
@@ -66,10 +108,12 @@ export function validateUser(f, { users = [], editing = null, me = null, activeA
   if (!STATUSES.some(s => s[0] === f.status)) errors.status = m('Selecciona el estatus.', 'Select the status.');
   const pw = String(f.password ?? '');
   if (f.access) {
-    if (passwordRequired(f, editing) && !pw) errors.password = m('La contraseña es obligatoria al habilitar el acceso al sistema.', 'The password is required when system access is enabled.');
-    else if (pw && pw.length < 8) errors.password = m('La contraseña debe tener mínimo 8 caracteres.', 'The password must have at least 8 characters.');
+    if (passwordRequired(f, editing) && !pw) errors.password = m('La contraseña temporal es obligatoria al habilitar el acceso al sistema.', 'The temporary password is required when system access is enabled.');
+    else if (pw && pw.length < PASSWORD_MIN) errors.password = m(`La contraseña debe tener mínimo ${PASSWORD_MIN} caracteres.`, `The password must have at least ${PASSWORD_MIN} characters.`);
     else if (pw.length > 128) errors.password = m('Máximo 128 caracteres.', 'Maximum 128 characters.');
+    else if (pw && /[\u0000-\u001f\u007f]/.test(pw)) errors.password = m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
     else if (pw && fold(pw) === fold(email)) errors.password = m('La contraseña no puede ser igual al correo.', 'The password cannot equal the email.');
+    else if (pw && editing?.credential_state === 'external') errors.password = m('Se autentica con un proveedor externo: su contraseña no se administra aquí.', 'Authenticates with an external provider: its password is not managed here.');
   }
   if (f.photo) {
     if (!PHOTO_TYPES.includes(f.photo.type)) errors.photo = m('La fotografía debe ser PNG, JPG o WebP.', 'The photo must be PNG, JPG or WebP.');
@@ -77,9 +121,12 @@ export function validateUser(f, { users = [], editing = null, me = null, activeA
     else if (f.photo.size > PHOTO_MAX) errors.photo = m('La fotografía no debe exceder 2 MB.', 'The photo must not exceed 2 MB.');
   }
   if (editing) {
-    const losesAdmin = f.role !== MASTER || !f.access || f.status !== 'active';
-    if (me && editing.id === me.public_id && isMaster(editing.role_codes) && losesAdmin) errors.self = m('No puedes quitarte el rol de Master Admin, desactivarte ni retirarte el acceso a ti mismo.', 'You cannot remove your own Master Admin role, deactivate yourself or remove your own access.');
-    else if (isMaster(editing.role_codes) && editing.access_enabled && statusKind(editing) === 'active' && activeAdmins <= 1 && losesAdmin) errors.self = m('Debe quedar al menos un Master Admin activo con acceso al sistema.', 'At least one active Master Admin with system access must remain.');
+    const self = me && editing.id === me.public_id;
+    const losesRole = f.role !== MASTER || !f.access || f.status !== 'active';
+    const losesAdmin = losesRole || !!pw; // una contraseña nueva vuelve temporal la credencial: deja de contar como Master Admin activo
+    if (self && original && changedKeys(f, original).some(k => SELF_FIELDS.includes(k))) errors.self = m('En tu propia cuenta solo puedes cambiar nombre, puesto, teléfono y fotografía: rol, estatus, acceso, correo, contraseña, funciones y permisos los cambia otro Master Admin.', 'On your own account you can only change name, job title, phone and photo; another Master Admin changes role, status, access, email, password, functions and permissions.');
+    else if (self && isMaster(editing.role_codes) && losesRole) errors.self = m('No puedes quitarte el rol de Master Admin, desactivarte ni retirarte el acceso a ti mismo.', 'You cannot remove your own Master Admin role, deactivate yourself or remove your own access.');
+    else if (isMaster(editing.role_codes) && editing.access_enabled && credentialActive(editing) && statusKind(editing) === 'active' && activeAdmins <= 1 && losesAdmin) errors.self = m('Debe quedar al menos un Master Admin activo con acceso al sistema.', 'At least one active Master Admin with system access must remain.');
   }
   if ((f.perms['customer_quote.prepare'] && f.perms['customer_quote.authorize']) || (f.perms['purchase_order.prepare'] && f.perms['purchase_order.authorize'])) {
     warnings.push(m('La misma persona podrá elaborar y autorizar: en cada documento la autorización debe hacerla alguien distinto a quien lo elaboró.', 'The same person could prepare and authorize: on each document the authorization must be done by someone other than the preparer.'));
@@ -89,17 +136,60 @@ export function validateUser(f, { users = [], editing = null, me = null, activeA
   return { ok: !keys.length, errors, warnings, first: keys.length ? errors[keys[0]] : '' };
 }
 
-/** Changed fields of an update (labels), to report what would be saved. The password is listed only as "contraseña". */
+/** Changed fields of an update (labels), to report what will be saved. The password is listed only as "contraseña". */
 export function changedFields(f, original, en = false) {
-  if (!original) return [];
   const m = (es, e) => (en ? e : es);
-  const out = [];
-  for (const [k, es, e] of [['name', 'nombre', 'name'], ['email', 'correo', 'email'], ['position', 'puesto', 'job title'], ['phone', 'teléfono', 'phone'], ['role', 'rol', 'role'], ['status', 'estatus', 'status'], ['access', 'acceso', 'access']]) {
-    if (clean(f[k]) !== clean(original[k])) out.push(m(es, e));
-  }
-  if (f.password) out.push(m('contraseña', 'password'));
-  if (f.photo) out.push(m('fotografía', 'photo'));
-  if (FUNCTIONS.some(([k]) => !!f.functions[k] !== !!original.functions[k])) out.push(m('funciones operativas', 'operational functions'));
-  if (DOC_PERMISSIONS.some(([k]) => !!f.perms[k] !== !!original.perms[k])) out.push(m('permisos por documento', 'document permissions'));
-  return out;
+  const label = { name: m('nombre', 'name'), email: m('correo', 'email'), position: m('puesto', 'job title'), phone: m('teléfono', 'phone'), role: m('rol', 'role'), status: m('estatus', 'status'),
+    access: m('acceso', 'access'), password: m('contraseña', 'password'), photo: m('fotografía', 'photo'), functions: m('funciones operativas', 'operational functions'), perms: m('permisos por documento', 'document permissions') };
+  return changedKeys(f, original).map(k => label[k]);
+}
+
+/** Confirmation (reauthentication) problem, or null. */
+export function confirmProblem(c, needDistinct, en = false) {
+  const m = (es, e) => (en ? e : es);
+  const reason = squash(c.reason);
+  if (reason.length < 10 || reason.length > 500) return m('Escribe el motivo (10 a 500 caracteres); queda en la bitácora.', 'Write the reason (10 to 500 characters); it is recorded in the activity log.');
+  if (!c.password) return m('Escribe tu contraseña para confirmar.', 'Type your password to confirm.');
+  if (needDistinct && !c.distinct) return m('Confirma que el nuevo Master Admin es una persona distinta de ti.', 'Confirm the new Master Admin is a different person from you.');
+  return null;
+}
+
+/**
+ * JSON «payload» of the multipart request. Functions observed in documents are not sent as declared (they are locked in the form):
+ * only what the administrator declares is stored. Without access no password is sent.
+ */
+export function userPayload(f, c, needDistinct) {
+  return {
+    name: squash(f.name), email: clean(f.email), position: squash(f.position), phone: clean(f.phone), role: f.role, status: f.status, access: !!f.access,
+    password: f.access ? String(f.password || '') : '',
+    functions: Object.fromEntries(FUNCTIONS.map(([k]) => [k, f.observed?.[k] ? !!f.declaredBase?.[k] : !!f.functions[k]])),
+    perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], !!f.perms[d[0]]])),
+    remove_photo: !f.photo && !!f.removePhoto, actor_password: String(c.password || ''), reason: squash(c.reason), distinct_person: !!(needDistinct && c.distinct),
+  };
+}
+
+/** Server error → [tone, message] (Spanish first). */
+export function saveError(status, code, message, en = false) {
+  const m = (es, e) => (en ? e : es);
+  if (!status) return ['danger', m(`No se confirmó el resultado (${message || 'sin respuesta'}). Pulsa «Confirmar y guardar» para reintentar la MISMA operación: no se duplicará.`, 'The result was not confirmed. Press "Confirm and save" to retry the SAME operation; it will not be duplicated.')];
+  if (status === 401) return ['danger', m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.')];
+  if (code === 'REAUTH_FAILED') return ['danger', m('Tu contraseña no es correcta. No se guardó nada.', 'Your password is not correct. Nothing was saved.')];
+  if (code === 'TOO_MANY_ATTEMPTS') return ['danger', m('Demasiados intentos de confirmación. Espera 15 minutos.', 'Too many confirmation attempts. Wait 15 minutes.')];
+  if (status === 403) return ['danger', message || m('Solo un Master Admin registra usuarios.', 'Only a Master Admin records users.')];
+  if (code === 'STALE_VERSION') return ['warn', m('El usuario cambió desde que se abrió (otra persona lo guardó). Se recargó la ficha: revisa y vuelve a guardar.', 'The user changed since it was opened. The record was reloaded: review and save again.')];
+  if (code === 'IDEMPOTENCY_CONFLICT') return ['warn', m('La solicitud anterior se envió con otros datos. Vuelve a pulsar «Confirmar y guardar».', 'The previous request had other data. Press "Confirm and save" again.')];
+  if (['USERADMIN_NOT_PROVISIONED', 'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'].includes(code)) return ['danger', `${message} ${m('Pasos: docs/usuarios/ALTA_USUARIOS.md.', 'Steps: docs/usuarios/ALTA_USUARIOS.md.')}`];
+  return [status >= 500 ? 'danger' : 'warn', message || m('No se pudo guardar el usuario.', 'The user could not be saved.')];
+}
+
+/** Success message of a save (never includes a password). */
+export function saveDone(out, en = false) {
+  const m = (es, e) => (en ? e : es);
+  const parts = [out.action === 'create' ? m(`Usuario registrado en MariaDB: ${out.name} (${out.email}).`, `User recorded in MariaDB: ${out.name} (${out.email}).`)
+    : m(`Cambios guardados en MariaDB: ${out.name} (versión ${out.version}).`, `Changes saved in MariaDB: ${out.name} (version ${out.version}).`)];
+  if (out.temporary_password_set) parts.push(m(`Contraseña temporal registrada: entrégala por un canal seguro; al iniciar sesión deberá cambiarla${out.temporary_password_expires_at ? ` (vence ${new Date(out.temporary_password_expires_at).toLocaleString('es-MX')})` : ''}.`, 'Temporary password recorded: deliver it securely; it must be changed at sign-in.'));
+  if (out.action === 'create' && !out.access_enabled) parts.push(m('Sin acceso al sistema (personal operativo).', 'No system access (operational staff).'));
+  if (out.sessions_revoked) parts.push(m(`Se cerraron ${out.sessions_revoked} sesión(es) abiertas de la persona.`, `${out.sessions_revoked} open session(s) were closed.`));
+  if (out.replayed) parts.push(m('(Ya se había guardado: no se duplicó.)', '(It had already been saved: not duplicated.)'));
+  return parts.join(' ');
 }

@@ -159,12 +159,13 @@ final class SupplyAuthRepository
             return null;
         }
         $token = hash('sha256', $cookie, true);
-        $row = $this->one('SELECT u.id,u.organization_id,u.public_id,u.login_email,p.display_name,u.credential_state,u.access_enabled,u.status_code,p.active AS person_active,s.id AS session_id FROM auth_sessions s JOIN users u ON u.id=s.user_id AND u.organization_id=s.organization_id JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE s.token_sha256=? AND s.principal_kind=\'internal_user\' AND s.revoked_at IS NULL AND s.expires_at > UTC_TIMESTAMP(6) LIMIT 1', 's', [$token]);
+        $row = $this->one('SELECT u.id,u.organization_id,u.public_id,u.login_email,p.display_name,u.row_version,p.photo_file_id IS NOT NULL AS has_photo,u.credential_state,u.access_enabled,u.status_code,p.active AS person_active,s.id AS session_id FROM auth_sessions s JOIN users u ON u.id=s.user_id AND u.organization_id=s.organization_id JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE s.token_sha256=? AND s.principal_kind=\'internal_user\' AND s.revoked_at IS NULL AND s.expires_at > UTC_TIMESTAMP(6) LIMIT 1', 's', [$token]);
         if (! $row || $row['credential_state'] !== 'local_validated' || (int) $row['access_enabled'] !== 1 || $row['status_code'] !== 'active' || (int) $row['person_active'] !== 1) {
             return null;
         }
         $roles = $this->roles((int) $row['organization_id'], (int) $row['id']);
-        return ['id' => (int) $row['id'], 'organization_id' => (int) $row['organization_id'], 'session_id' => (int) $row['session_id'], 'public_id' => (string) $row['public_id'], 'email' => (string) $row['login_email'], 'name' => (string) $row['display_name'], 'roles' => $roles];
+        return ['id' => (int) $row['id'], 'organization_id' => (int) $row['organization_id'], 'session_id' => (int) $row['session_id'], 'public_id' => (string) $row['public_id'], 'email' => (string) $row['login_email'], 'name' => (string) $row['display_name'], 'roles' => $roles,
+            'version' => (int) $row['row_version'], 'photo' => (bool) $row['has_photo']];
     }
 
     /** @return list<array{code:string,name:string}> */
@@ -213,7 +214,7 @@ final class SupplyAuthRepository
     public function users(int $orgId, int $limit, int $offset): array
     {
         $count = $this->one('SELECT COUNT(*) AS count FROM users WHERE organization_id=?', 'i', [$orgId]);
-        $stmt = $this->db->prepare('SELECT u.public_id,u.row_version,u.login_email,u.status_code,u.access_enabled,u.credential_state,COALESCE(u.last_login_at,(SELECT MAX(a.created_at) FROM auth_sessions a WHERE a.user_id=u.id AND a.organization_id=u.organization_id)) AS last_login_at,p.display_name,p.position_title,p.phone, GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR \' | \') AS roles,GROUP_CONCAT(r.code ORDER BY r.name SEPARATOR \' | \') AS role_codes FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id LEFT JOIN user_roles ur ON ur.user_id=u.id AND ur.organization_id=u.organization_id LEFT JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id WHERE u.organization_id=? GROUP BY u.id ORDER BY p.display_name,u.id LIMIT ? OFFSET ?');
+        $stmt = $this->db->prepare('SELECT u.public_id,u.row_version,u.login_email,u.status_code,u.access_enabled,u.credential_state,u.password_hash IS NOT NULL AS credential_set,p.photo_file_id IS NOT NULL AS has_photo,COALESCE(u.last_login_at,(SELECT MAX(a.created_at) FROM auth_sessions a WHERE a.user_id=u.id AND a.organization_id=u.organization_id)) AS last_login_at,p.display_name,p.position_title,p.phone, GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR \' | \') AS roles,GROUP_CONCAT(r.code ORDER BY r.name SEPARATOR \' | \') AS role_codes FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id LEFT JOIN user_roles ur ON ur.user_id=u.id AND ur.organization_id=u.organization_id LEFT JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id WHERE u.organization_id=? GROUP BY u.id ORDER BY p.display_name,u.id LIMIT ? OFFSET ?');
         try {
             $stmt->bind_param('iii', $orgId, $limit, $offset);
             $stmt->execute();
@@ -229,6 +230,7 @@ final class SupplyAuthRepository
         return ['total' => (int) ($count['count'] ?? 0), 'items' => array_map(static fn ($r) => [
             'id' => $r['public_id'], 'name' => $r['display_name'], 'email' => $r['login_email'], 'position' => $r['position_title'], 'phone' => $r['phone'], 'status' => $r['status_code'], 'access_enabled' => (bool) $r['access_enabled'], 'credential_state' => $r['credential_state'], 'version' => (int) $r['row_version'], 'roles' => $r['roles'] ? explode(' | ', $r['roles']) : [], 'last_login_at' => $r['last_login_at'],
             'role_codes' => $r['role_codes'] ? explode(' | ', $r['role_codes']) : [], 'permission_overrides' => $overrides[(string) $r['public_id']] ?? [],
+            'credential_set' => (bool) $r['credential_set'], 'photo' => (bool) $r['has_photo'],
         ], $records)];
     }
 

@@ -15,6 +15,11 @@ $routes->get('api/v1/users', 'UserDirectoryController::users');
 // Usuarios y roles · gestión de acceso (25 nov 2026): credencial temporal y rol Master Admin con la cuenta useradmin.
 $routes->get('api/v1/users/access-status', 'UserAccessController::status');
 $routes->post('api/v1/users/(:segment)/access', 'UserAccessController::access/$1');
+// Usuarios y roles · alta y actualización (9 dic 2026): ficha, credencial temporal, rol, permisos y fotografía (cuenta useradmin, 38 permisos).
+$routes->get('api/v1/users/write-status', 'UserWriteController::status');
+$routes->post('api/v1/users', 'UserWriteController::create');
+$routes->post('api/v1/users/(:segment)', 'UserWriteController::update/$1');
+$routes->get('api/v1/users/(:segment)/photo', 'UserWriteController::photo/$1');
 $routes->get('api/v1/roles', 'UserDirectoryController::roles');
 // Usuarios y roles: functions observed in documents and audit log, Master Admin only, read-only.
 $routes->get('api/v1/users/functions', 'UserDirectoryController::functions');

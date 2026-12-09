@@ -41,6 +41,12 @@ final class UserAccessRepository
 
     public function __construct()
     {
+        $this->db = self::connect();
+    }
+
+    /** Conexión con la cuenta dedicada supplyflow_useradmin_local (secreto montado por compose.supply-useradmin.yml). */
+    public static function connect(): mysqli
+    {
         $user = (string) (getenv('USERADMIN_DB_USERNAME') ?: '');
         $file = (string) (getenv('USERADMIN_DB_PASSWORD_FILE') ?: '');
         if ($user !== 'supplyflow_useradmin_local' || $file !== '/run/secrets/useradmin_db_password' || ! is_readable($file)) {
@@ -52,8 +58,9 @@ final class UserAccessRepository
         }
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         try {
-            $this->db = new mysqli('db', $user, $secret, 'supplyflow_dev', 3306);
-            SessionContract::initialize($this->db, 'supplyflow_dev');
+            $db = new mysqli('db', $user, $secret, 'supplyflow_dev', 3306);
+            SessionContract::initialize($db, 'supplyflow_dev');
+            return $db;
         } finally {
             unset($secret);
         }
@@ -116,25 +123,45 @@ final class UserAccessRepository
     /** Grants of the contract this account does not have (e.g. "UPDATE users.password_hash"). */
     public function missingGrants(): array
     {
-        $user = (string) ($this->one('SELECT CURRENT_USER() AS u')['u'] ?? '');
+        return self::missingFor($this->db, self::GRANTS, self::COLUMN_GRANTS);
+    }
+
+    /**
+     * Grants of a contract ($grants por tabla, $columns = UPDATE por columna) que la cuenta conectada no tiene.
+     * @param array<string,list<string>> $grants
+     * @param array<string,list<string>> $columns
+     * @return list<string>
+     */
+    public static function missingFor(mysqli $db, array $grants, array $columns): array
+    {
+        $r = $db->query('SELECT CURRENT_USER() AS u');
+        $user = (string) ($r->fetch_assoc()['u'] ?? '');
         $at = strrpos($user, '@');
         $grantee = "'" . substr($user, 0, $at === false ? null : $at) . "'@'" . ($at === false ? '%' : substr($user, $at + 1)) . "'";
         $have = [];
-        foreach ($this->rows('SELECT TABLE_NAME AS t, PRIVILEGE_TYPE AS p FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?', [$grantee, 'supplyflow_dev']) as $r) {
-            $have[$r['p'] . ' ' . $r['t']] = true;
-        }
-        foreach ($this->rows('SELECT TABLE_NAME AS t, COLUMN_NAME AS c, PRIVILEGE_TYPE AS p FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?', [$grantee, 'supplyflow_dev']) as $r) {
-            $have[$r['p'] . ' ' . $r['t'] . '.' . $r['c']] = true;
+        foreach (['SELECT TABLE_NAME AS t, NULL AS c, PRIVILEGE_TYPE AS p FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?',
+            'SELECT TABLE_NAME AS t, COLUMN_NAME AS c, PRIVILEGE_TYPE AS p FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?'] as $sql) {
+            $s = $db->prepare($sql);
+            try {
+                $schema = 'supplyflow_dev';
+                $s->bind_param('ss', $grantee, $schema);
+                $s->execute();
+                foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+                    $have[$row['p'] . ' ' . $row['t'] . ($row['c'] === null ? '' : '.' . $row['c'])] = true;
+                }
+            } finally {
+                $s->close();
+            }
         }
         $missing = [];
-        foreach (self::GRANTS as $p => $tables) {
+        foreach ($grants as $p => $tables) {
             foreach ($tables as $t) {
                 if (! isset($have[$p . ' ' . $t])) {
                     $missing[] = $p . ' ' . $t;
                 }
             }
         }
-        foreach (self::COLUMN_GRANTS as $t => $cols) {
+        foreach ($columns as $t => $cols) {
             foreach ($cols as $c) {
                 if (! isset($have['UPDATE ' . $t . '.' . $c])) {
                     $missing[] = 'UPDATE ' . $t . '.' . $c;

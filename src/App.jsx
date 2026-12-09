@@ -23,6 +23,7 @@ import { GeneralMatrix } from './views/GeneralMatrix';
 import { Reports } from './views/Reports';
 import { UsersRoles } from './views/UsersRoles';
 import { getSession, endSession } from './apiAuth';
+import { SessionUserBadge } from './views/usersRoles/SessionUserBadge';
 
 
 export default function App() {
@@ -41,9 +42,12 @@ export default function App() {
     getSession().then(user => {
       if (!active) return;
       setIsAuthenticated(!!user);
-      if (user) setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles });
+      if (user) setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, photo: !!user.photo, version: user.version });
     }).catch(() => { if (active) setIsAuthenticated(false); });
-    return () => { active = false; };
+    // Usuarios y roles avisa cuando la persona que inició sesión cambió su propia ficha (nombre o fotografía).
+    const refresh = () => getSession().then(user => { if (active && user) setUserSession(s => ({ ...(s || {}), usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, photo: !!user.photo, version: user.version })); }).catch(() => {});
+    window.addEventListener('sf-session-user-changed', refresh);
+    return () => { active = false; window.removeEventListener('sf-session-user-changed', refresh); };
   }, []);
 
   const [notifications, setNotifications] = useState([]);
@@ -119,8 +123,9 @@ export default function App() {
   }, [navigationMenu, activeTab]);
 
   const handleLoginSuccess = (user) => {
-    setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles });
+    setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id });
     setIsAuthenticated(true);
+    window.dispatchEvent(new Event('sf-session-user-changed')); // trae fotografía y versión de /auth/me
     setActiveTab('dashboard');
   };
 
@@ -207,6 +212,8 @@ export default function App() {
               </button>
             )}
           </div>
+
+          {userSession && <SessionUserBadge user={userSession} open={isSidebarOpen} language={language} />}
 
           <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
             {navigationMenu.map((group) => (
