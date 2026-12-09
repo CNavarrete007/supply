@@ -45,6 +45,7 @@ final class InvoiceWriteRepository
     private const ACCOUNT_REJECTED_ERRNO = [1044, 1045, 1698];
     private const PO_CANCELLED = "LOWER(COALESCE(po.legacy_status,po.operational_status,'')) IN ('cancelada','sustituida','cancelled','superseded')";
     private mysqli $db;
+    private ?array $uuidCap = null;
     private string $root;
 
     public static function storageRoot(): string
@@ -196,6 +197,58 @@ final class InvoiceWriteRepository
             }
         }
         return $missing;
+    }
+
+    /**
+     * Capacidad real de invoices.fiscal_uuid, leída de la base: antes de la migración FU1 es VARCHAR(64) ASCII; con FU1, MEDIUMTEXT
+     * utf8mb4 (16 MB, más que lo que admite una petición). La aplicación no impone un límite propio: solo evita enviar a la base lo que
+     * la columna no puede guardar, con un mensaje claro en lugar de un error interno.
+     * @return array{fu1:bool,ascii:bool,max_chars:?int,max_bytes:int}
+     */
+    public function uuidCapacity(): array
+    {
+        if ($this->uuidCap !== null) {
+            return $this->uuidCap;
+        }
+        $r = $this->one("SELECT DATA_TYPE AS t, CHARACTER_MAXIMUM_LENGTH AS c, CHARACTER_OCTET_LENGTH AS b, CHARACTER_SET_NAME AS cs FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoices' AND COLUMN_NAME='fiscal_uuid'");
+        if (! $r) {
+            throw new RuntimeException('INVOICE_UUID_COLUMN_UNKNOWN');
+        }
+        $type = strtolower((string) $r['t']);
+        $ascii = strtolower((string) $r['cs']) !== 'utf8mb4';
+        $text = str_ends_with($type, 'text');
+        return $this->uuidCap = ['fu1' => $type === 'mediumtext' && ! $ascii, 'ascii' => $ascii, 'max_chars' => $text ? null : (int) $r['c'], 'max_bytes' => (int) $r['b']];
+    }
+
+    /** Lo capturado cabe en la columna tal como está (antes de FU1: 64 caracteres ASCII). */
+    private function assertUuidFits(?string $u): void
+    {
+        if ($u === null) {
+            return;
+        }
+        $cap = $this->uuidCapacity();
+        $fu1 = ' Para capturar cualquier carácter sin límite, el administrador debe aplicar la migración FU1 (docs/facturas/GUARDADO_FACTURAS.md).';
+        if ($cap['ascii'] && preg_match_all('/[^\x20-\x7E]/u', $u, $m) > 0) {
+            throw new InvoiceConflict('UUID_COLUMN_LIMIT', 'Esta base de datos todavía guarda «UUID / Folio fiscal» solo con letras sin acento, números y signos comunes; revisa: «'
+                . implode('», «', array_slice(array_values(array_unique($m[0])), 0, 6)) . '».' . $fu1, 422, 'uuid');
+        }
+        $chars = mb_strlen($u, 'UTF-8');
+        if (($cap['max_chars'] !== null && $chars > $cap['max_chars']) || strlen($u) > $cap['max_bytes']) {
+            throw new InvoiceConflict('UUID_COLUMN_LIMIT', 'Esta base de datos todavía guarda «UUID / Folio fiscal» con máximo ' . ($cap['max_chars'] ?? $cap['max_bytes'])
+                . ' caracteres; tiene ' . $chars . '.' . $fu1, 422, 'uuid');
+        }
+    }
+
+    /** Historial y bitácora: un «UUID / Folio fiscal» de más de 64 KB se registra con su tamaño, huella SHA-256 y sus primeros 256
+     *  caracteres (el valor completo queda en invoices), para que ningún registro exceda el paquete máximo de MariaDB. */
+    private static function trace(array $snap): array
+    {
+        $u = $snap['fiscal_uuid'] ?? null;
+        if (is_string($u) && strlen($u) > 65535) {
+            $snap['fiscal_uuid'] = ['bytes' => strlen($u), 'sha256' => hash('sha256', $u), 'prefix' => mb_substr($u, 0, 256, 'UTF-8')];
+        }
+        return $snap;
     }
 
     public static function expectedGrants(): int
@@ -422,6 +475,7 @@ final class InvoiceWriteRepository
         $actorId = (int) $actor['id'];
         return $this->atomic($org, $actorId, 'invoice.create', $key, InvoiceWriteInput::fingerprint($p), 201, function () use ($org, $actorId, $p): array {
             $p = self::withXmlUuid($p);
+            $this->assertUuidFits($p['fiscal_uuid']);
             $req = $this->one("SELECT r.id,r.folio,r.client_id,c.legal_name AS client_name FROM requisitions r JOIN business_entities re ON re.id=r.id AND re.organization_id=r.organization_id
                 JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id WHERE r.organization_id=? AND re.public_id=? AND re.entity_kind='requisition' AND re.archived_at IS NULL", [$org, $p['requisition_id']]);
             if (! $req) {
@@ -455,7 +509,7 @@ final class InvoiceWriteRepository
             $this->attach($org, $id, $file, $p['file'], 1, $now);
             $actorRow = $this->user($org, $actorId);
             $fileOut = ['id' => $file['public_id'], 'name' => $p['file']['name'], 'mime' => $p['file']['mime'], 'size_bytes' => $p['file']['size'], 'sha256' => $p['file']['sha256']];
-            $after = ['folio' => $folio, 'requisition' => $req['folio'], 'client' => $req['client_name'], 'purchase_orders' => array_column($pos, 'folio')] + self::snapshot($p)
+            $after = ['folio' => $folio, 'requisition' => $req['folio'], 'client' => $req['client_name'], 'purchase_orders' => array_column($pos, 'folio')] + self::trace(self::snapshot($p))
                 + ['document_revision_number' => 1, 'file' => ['name' => $fileOut['name'], 'mime' => $fileOut['mime'], 'sha256' => $fileOut['sha256']],
                     'recorded_by' => ['name' => $actorRow['name'] ?? null, 'email' => $actorRow['email'] ?? null]];
             $this->event($org, $id, $actorId, 'invoice.recorded', null, $p['status'], $folio . ' · ' . $p['invoice_number'] . ' · ' . $req['folio'] . ' · ' . self::dec($p['total']) . ' ' . $p['currency']
@@ -538,6 +592,9 @@ final class InvoiceWriteRepository
                         throw new InvoiceConflict('ACKNOWLEDGED_LOCKED', 'La factura ' . $inv['folio'] . ' tiene ' . $inv['acks'] . ' acuse(s) del cliente: su número, UUID, emisión, moneda, importes y archivo ya no cambian (solo estatus, vencimiento, emisor/receptor, condiciones y observaciones).', 409, $ui[$locked[0]]);
                     }
                 }
+                if (in_array('fiscal_uuid', $changed, true)) {
+                    $this->assertUuidFits($p['fiscal_uuid']);
+                }
                 $this->assertDates($org, $p);
                 self::assertXmlUuid($p, $p['file']);
                 $this->assertUnique($org, $p, (int) $inv['id']);
@@ -557,8 +614,8 @@ final class InvoiceWriteRepository
                     $after['file'] = ['revision' => $revision, 'name' => $fileOut['name'], 'mime' => $fileOut['mime'], 'sha256' => $fileOut['sha256']];
                 }
                 $this->exec('UPDATE invoices SET `' . implode('`=?,`', array_keys($set)) . '`=? WHERE id=? AND organization_id=?', [...array_values($set), $inv['id'], $org]);
-                $diffBefore = array_intersect_key($before, array_flip($changed));
-                $diffAfter = array_intersect_key($after, array_flip([...$changed]));
+                $diffBefore = self::trace(array_intersect_key($before, array_flip($changed)));
+                $diffAfter = self::trace(array_intersect_key($after, array_flip([...$changed])));
                 $this->event($org, (int) $inv['id'], $actorId, 'invoice.updated', $inv['status_code'], $p['status'], $inv['folio'] . ' · ' . implode(', ', $changed), ['changed' => $changed, 'before' => $diffBefore, 'after' => $diffAfter], $now);
                 $this->audit($org, (int) $inv['id'], $actorId, 'invoice.update', $diffBefore, $diffAfter, $newVersion, $now);
                 return ['id' => $id, 'folio' => $inv['folio'], 'invoice_number' => $p['invoice_number'], 'status' => $p['status'], 'version' => $newVersion, 'changed' => $changed,

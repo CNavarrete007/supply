@@ -80,6 +80,14 @@ responde `ALREADY_APPLIED` si ya está). Con ella la base tiene **78 tablas / 26
 `dump_inspect.py` y los aprovisionadores aceptan 77 o 78. Nunca crear filas en `organizations` para registrar empresas: es la raíz
 de los datos de cada organización. Guía: `docs/contratista/ALTA_EMPRESAS.md`.
 
+**Migración opcional FU1 (9 dic 2026, Factura: «UUID / Folio fiscal» sin límite):** autorizada por el usuario («cualquier caracter sin
+tener un limite definido»); la aplica el usuario UNA sola vez en su PC, con respaldo previo, mediante `docker/supply-fu1/fu1.py`
+(overlay `compose.supply-fu1.yml`, perfil `fu1-tools`: `inspect | apply | verify`; acepta 77 o 78 tablas; `ALREADY_APPLIED` si ya está).
+Solo cambia `invoices.fiscal_uuid` de VARCHAR(64) ASCII a MEDIUMTEXT utf8mb4 (`utf8mb4_nopad_bin`): mismas tablas, llaves, CHECK,
+índices, filas y permisos (verificado con huella byte a byte). El código funciona con y sin FU1: lee la capacidad real de la columna
+(`write-status.fiscal_uuid`) y, sin FU1, responde `422 UUID_COLUMN_LIMIT` con la indicación de aplicarla. `restore.sh` reconoce un
+respaldo con FU1. No requiere recrear la API. Guía: `docs/facturas/GUARDADO_FACTURAS.md`.
+
 ### Precondiciones en Windows
 
 - Docker Desktop con motor **Linux**, WSL2 configurado y Compose moderno compatible con `!override` (el proyecto exige al menos Compose 2.24.4). No se requiere Node o PHP de Windows: las aplicaciones se ejecutan en contenedores.

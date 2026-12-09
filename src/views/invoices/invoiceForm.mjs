@@ -12,13 +12,9 @@ export const FILE_MAX = 8 * 1024 * 1024; // igual que el servidor (8 MiB)
 const NUMBER = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,39}$/;
 /** Ejemplo del formato del UUID del CFDI (también lo usa el placeholder del campo). */
 export const UUID_EXAMPLE = '6F9619FF-8B86-D011-B42D-00C04FC964FF';
-/** «UUID / Folio fiscal» es de captura LIBRE; el único límite es la columna invoices.fiscal_uuid: VARCHAR(64) en ASCII. */
-export const UUID_MAX = 64;
-// Lo que agregan el PDF o el portapapeles y la columna ASCII no guarda: espacios Unicode → espacio, invisibles → nada,
-// guiones tipográficos → «-». Los acentos se quitan (á → a, ñ → n) a la vista de quien captura.
-const UNI_SPACES = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
-const INVISIBLE = /[\u180E\u200B-\u200D\u2060\uFEFF]/g;
-const UUID_DASHES = /[\u2010-\u2015\u2212\u2E3A\u2E3B\uFE58\uFE63\uFF0D]/g;
+// Solo para reconocer un UUID del CFDI pegado del PDF (invisibles y guiones tipográficos); el texto libre se guarda tal cual.
+const INVISIBLE = /[᠎​-‍⁠﻿]/g;
+const UUID_DASHES = /[‐-―−⸺⸻﹘﹣－]/g;
 const DEC = /^\d{1,15}(\.\d{1,2})?$/;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const clean = v => String(v ?? '').trim();
@@ -61,31 +57,41 @@ export function uuidKey(raw) {
 }
 
 /**
- * Captura LIBRE de «UUID / Folio fiscal» (8 dic 2026, a petición del usuario): se conserva lo que se escribe, con espacios y en
- * cualquier formato. Solo se adapta lo que la columna ASCII no puede guardar (espacios Unicode, invisibles, guiones tipográficos y
- * acentos). Con format (al pegar, al salir del campo y al guardar), si todo el texto es un UUID del CFDI (también pegado del PDF con
- * espacios o en minúsculas) queda como 8-4-4-4-12 en MAYÚSCULAS. Mientras se teclea (format = false) no se le da formato, para no
- * perder un espacio o una nota escrita después de un UUID completo.
+ * «UUID / Folio fiscal» de captura LIBRE y sin límite propio (9 dic 2026, a petición del usuario): se conserva lo que se escribe, con
+ * cualquier carácter (acentos, ñ, símbolos) y cualquier longitud. Con format (al pegar, al salir del campo y al guardar), si TODO el
+ * texto es un UUID del CFDI (también pegado del PDF con espacios o en minúsculas) queda como 8-4-4-4-12 en MAYÚSCULAS. Mientras se
+ * teclea (format = false) no se le da formato, para no perder un espacio o una nota escrita después de un UUID completo.
  */
 export function normalizeUuid(raw, format = true) {
-  const s = String(raw ?? '').replace(UNI_SPACES, ' ').replace(INVISIBLE, '').replace(UUID_DASHES, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const s = String(raw ?? '');
   return (format && uuidKey(s)) || s;
 }
 
-/** Único motivo para no aceptar el texto: lo que la columna no guarda (más de 64 caracteres o símbolos fuera de ASCII). null si se acepta. */
-export function uuidProblem(value, en = false) {
-  const m = (es, e) => (en ? e : es);
-  const u = clean(normalizeUuid(value)).replace(/[\u0000-\u001f\u007f]+/g, ' ');
-  if (!u) return null;
-  const bad = [...new Set(u.replace(/[\u0020-\u007e]/g, ''))];
-  if (bad.length) return m(`Este campo se guarda solo con letras sin acento, números y signos comunes (la base de datos lo guarda en ASCII); revisa: ${bad.slice(0, 6).map(c => `«${c}»`).join(', ')}.`,
-    `This field only stores letters without accents, digits and common symbols (ASCII); check: ${bad.slice(0, 6).map(c => `"${c}"`).join(', ')}.`);
-  if (u.length > UUID_MAX) return m(`Máximo ${UUID_MAX} caracteres (límite de la base de datos); tiene ${u.length}.`, `At most ${UUID_MAX} characters (database limit); it has ${u.length}.`);
-  return null;
+/** Texto que se envía al servidor: el UUID con formato si lo es; si no, lo escrito, sin espacios al inicio o al final (los caracteres
+ *  de control, como tabulador o salto de línea, se vuelven espacio). Mismo criterio que InvoiceWriteInput::uuid. */
+export function uuidPayload(raw) {
+  const s = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/^[\s​﻿]+|[\s​﻿]+$/g, '');
+  return uuidKey(s) || s;
 }
 
-/** Texto que se envía al servidor: el UUID con formato si lo es; si no, lo escrito, sin espacios al inicio o al final. */
-export const uuidPayload = raw => clean(normalizeUuid(raw)).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+/**
+ * La aplicación no limita el campo. Solo si la base todavía no tiene la migración FU1 (write-status → fiscal_uuid: ascii y max_chars),
+ * avisa de lo que esa columna no puede guardar. Sin capacidad conocida o con FU1 → null (se acepta).
+ */
+export function uuidProblem(value, en = false, cap = null) {
+  const m = (es, e) => (en ? e : es);
+  const u = uuidPayload(value);
+  if (!u || !cap || cap.fu1) return null;
+  const fu1 = m(' Para capturar cualquier carácter sin límite, el administrador debe aplicar la migración FU1 (docs/facturas/GUARDADO_FACTURAS.md).',
+    ' To enter any character with no limit, the administrator must apply the FU1 migration (docs/facturas/GUARDADO_FACTURAS.md).');
+  const bad = cap.ascii ? [...new Set(u.replace(/[ -~]/g, ''))] : [];
+  if (bad.length) return m(`Esta base de datos todavía guarda «UUID / Folio fiscal» solo con letras sin acento, números y signos comunes; revisa: ${bad.slice(0, 6).map(c => `«${c}»`).join(', ')}.`,
+    `This database still stores "UUID / Tax folio" only with letters without accents, digits and common symbols; check: ${bad.slice(0, 6).map(c => `"${c}"`).join(', ')}.`) + fu1;
+  const n = [...u].length;
+  if (cap.max_chars && n > cap.max_chars) return m(`Esta base de datos todavía guarda «UUID / Folio fiscal» con máximo ${cap.max_chars} caracteres; tiene ${n}.`,
+    `This database still stores "UUID / Tax folio" with at most ${cap.max_chars} characters; it has ${n}.`) + fu1;
+  return null;
+}
 
 export function computeTotal(f) {
   const s = num(f.subtotal); const t = clean(f.taxes) === '' ? 0 : num(f.taxes);
@@ -97,7 +103,7 @@ export function computeTotal(f) {
  * { ok, errors, warnings, first }.
  * ctx: readiness (requisition context), invoices (registered for the requisition), editing (invoice being updated), today.
  */
-export function validateInvoice(f, { readiness = null, invoices = [], editing = null, original = null, today = '' } = {}, en = false) {
+export function validateInvoice(f, { readiness = null, invoices = [], editing = null, original = null, today = '', uuidCap = null } = {}, en = false) {
   const m = (es, e) => (en ? e : es);
   const errors = {}; const warnings = [];
   if (!f.requisition) errors.requisition = m('Selecciona la requisición entregada y aceptada.', 'Select the delivered and accepted requisition.');
@@ -106,9 +112,10 @@ export function validateInvoice(f, { readiness = null, invoices = [], editing = 
   if (!number) errors.number = m('Indica el número de factura.', 'Enter the invoice number.');
   else if (!NUMBER.test(number)) errors.number = m('Número inválido (letras, números, espacio, punto, guion o diagonal; máximo 40).', 'Invalid number (letters, numbers, space, dot, dash or slash; max 40).');
   else if (invoices.some(v => clean(v.invoice_number).toLowerCase() === number.toLowerCase() && v.id !== editing?.id && v.state !== 'cancelled')) errors.number = m('Ya existe una factura vigente con ese número en esta requisición.', 'A current invoice with that number already exists for this requisition.');
-  // «UUID / Folio fiscal» es de captura libre: solo se revisa lo que la base no guarda y que un UUID real del CFDI no se repita.
+  // «UUID / Folio fiscal» es de captura libre y sin límite: solo se revisa que un UUID real del CFDI no se repita (y, si la base aún no
+  // tiene la migración FU1, lo que esa columna no puede guardar).
   const uuid = uuidPayload(f.uuid); const key = uuidKey(uuid);
-  if (uuid && uuid !== clean(original?.uuid) && uuidProblem(uuid, en)) errors.uuid = uuidProblem(uuid, en);
+  if (uuid && uuid !== clean(original?.uuid) && uuidProblem(uuid, en, uuidCap)) errors.uuid = uuidProblem(uuid, en, uuidCap);
   else if (key && invoices.some(v => uuidKey(v.fiscal_uuid) === key && v.id !== editing?.id)) errors.uuid = m('Ese UUID ya está registrado en otra factura.', 'That UUID is already recorded on another invoice.');
   if (!f.issue) errors.issue = m('Indica la fecha de emisión.', 'Enter the issue date.');
   else if (!validDate(f.issue)) errors.issue = m('Fecha inválida.', 'Invalid date.');

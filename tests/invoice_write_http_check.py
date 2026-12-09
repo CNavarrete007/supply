@@ -166,8 +166,7 @@ bad = [
     ('sin requisición', payload(requisition_id=''), ('f.pdf', 'application/pdf', pdf()), 'requisition'),
     ('número vacío', payload(invoice_number=''), ('f.pdf', 'application/pdf', pdf()), 'number'),
     ('número con caracteres no permitidos', payload(invoice_number='A#1'), ('f.pdf', 'application/pdf', pdf()), 'number'),
-    ('UUID / Folio fiscal de más de 64 caracteres (límite de la columna)', payload(fiscal_uuid='X' * 65), ('f.pdf', 'application/pdf', pdf()), 'uuid'),
-    ('UUID / Folio fiscal con «€» (la columna es ASCII)', payload(fiscal_uuid='Folio 100 €'), ('f.pdf', 'application/pdf', pdf()), 'uuid'),
+    ('UUID / Folio fiscal que no es texto', payload(fiscal_uuid=123), ('f.pdf', 'application/pdf', pdf()), 'uuid'),
     ('vencimiento anterior a la emisión', payload(due_date=(date.today() - timedelta(days=3)).isoformat()), ('f.pdf', 'application/pdf', pdf()), 'due'),
     ('fecha de emisión futura', payload(issue_date=(date.today() + timedelta(days=3)).isoformat(), due_date=''), ('f.pdf', 'application/pdf', pdf()), 'issue'),
     ('moneda no permitida', payload(currency='GBP'), ('f.pdf', 'application/pdf', pdf()), 'currency'),
@@ -188,10 +187,6 @@ bad = [
 for name, p, f, field in bad:
     s, o = adm.create(p, f)
     check(f'422 {name} (campo {field})', s == 422 and fld(o) == field, (s, o))
-s, o = adm.create(payload(fiscal_uuid='Folio 100 €'), ('f.pdf', 'application/pdf', pdf()))
-check('422 «€» en UUID / Folio fiscal: el mensaje señala el carácter y explica que la base lo guarda en ASCII', s == 422 and fld(o) == 'uuid' and '«€»' in o['error']['message'] and 'ASCII' in o['error']['message'], (s, o))
-s, o = adm.create(payload(fiscal_uuid='X' * 65), ('f.pdf', 'application/pdf', pdf()))
-check('422 UUID / Folio fiscal de 65 caracteres: el mensaje da el máximo (64) y cuántos tiene', s == 422 and fld(o) == 'uuid' and 'Máximo 64' in o['error']['message'] and 'tiene 65' in o['error']['message'], (s, o))
 s, o = adm.create(payload(), ('f.pdf', 'application/pdf', pdf()), extra={'requisition_id': req['id']})
 check('422 campo de formulario extra (solo payload y file)', s == 422 and fld(o) == 'payload', (s, o))
 s, o = adm.create(payload(requisition_id=str(uuid.uuid4())), ('f.pdf', 'application/pdf', pdf()))
@@ -326,11 +321,35 @@ check('la matriz ya no la cuenta', adm.get('/api/v1/invoices?page=1&page_size=1'
 s, c = adm.create(payload(invoice_number=NUM + '-2', subtotal='', taxes='80.00', total='580.00'), ('Factura QA 2.pdf', 'application/pdf', P2))
 check('el número y el archivo de la eliminada quedan libres: se registran de nuevo (201, folio nuevo)', s == 201 and c.get('folio') not in (a['folio'], b['folio']), (s, c))
 
-# ---------- «UUID / Folio fiscal» de captura libre (8 dic 2026) ----------
-FT = ' Folio en trámite DO11-1234 ab\u00a0'
+# ---------- «UUID / Folio fiscal» de captura libre y sin límite (8-9 dic 2026) ----------
+CAP = st.get('fiscal_uuid') or {}
+FU1 = CAP.get('fu1') is True
+check('write-status informa la capacidad real de la columna (FU1 aplicada o 64 caracteres ASCII)', (FU1 and CAP.get('ascii') is False and CAP.get('max_chars') is None and CAP.get('max_bytes') == 16777215)
+      or (not FU1 and CAP.get('ascii') is True and CAP.get('max_chars') == 64), CAP)
+print(f"  · base {'CON' if FU1 else 'SIN'} la migración FU1")
+FT = ' Folio en tramite DO11-1234 ab\u00a0'
 s, f1 = adm.create(payload(invoice_number=NUM + '-4', fiscal_uuid=FT), ('Factura QA 4.pdf', 'application/pdf', pdf()))
 it = adm.get(f"/api/v1/invoices/{f1.get('id')}")['item'] if s == 201 else {}
-check('201 texto libre (letra O, guiones, minúsculas, acento): se guarda como se escribió, sin acento ni espacios en los extremos', s == 201 and it.get('fiscal_uuid') == 'Folio en tramite DO11-1234 ab', (s, f1, it.get('fiscal_uuid')))
+check('201 texto libre (letra O, guiones, minúsculas): se guarda como se escribió, sin espacios en los extremos', s == 201 and it.get('fiscal_uuid') == 'Folio en tramite DO11-1234 ab', (s, f1, it.get('fiscal_uuid')))
+ACC = 'Recepción en trámite · Folio № 7 «ñ» € 😀'
+BIG = ('Folio ñ €—✓ 😀 ' * 6000).strip()
+if FU1:
+    s, g1 = adm.create(payload(invoice_number=NUM + '-12', fiscal_uuid='  ' + ACC + ' '), ('Factura QA 12.pdf', 'application/pdf', pdf()))
+    check('FU1 · 201 cualquier carácter (acentos, ñ, №, «», €, emoji): se guarda exactamente', s == 201 and adm.get(f"/api/v1/invoices/{g1.get('id')}")['item']['fiscal_uuid'] == ACC, (s, g1))
+    s, g2 = adm.create(payload(invoice_number=NUM + '-13', fiscal_uuid=BIG), ('Factura QA 13.pdf', 'application/pdf', pdf()))
+    big = adm.get(f"/api/v1/invoices/{g2.get('id')}") if s == 201 else {}
+    check(f'FU1 · 201 texto de {len(BIG):,} caracteres ({len(BIG.encode()):,} bytes): se guarda completo, sin recortarse', s == 201 and (big.get('item') or {}).get('fiscal_uuid') == BIG, (s, str(g2)[:300]))
+    check('FU1 · historial del registro con el texto grande resumido (tamaño + huella), sin error', [h['action'] for h in big.get('history', [])] == ['invoice.recorded'], big.get('history'))
+    s, o = adm.call('PUT', f"{F}/{g2.get('id')}", {k: v for k, v in payload(invoice_number=NUM + '-13', fiscal_uuid=BIG + ' editado').items() if k != 'requisition_id'}, match=1)
+    check('FU1 · 200 edición de un texto grande a otro texto grande (bitácora antes/después resumida)', s == 200 and o.get('changed') == ['fiscal_uuid']
+          and adm.get(f"/api/v1/invoices/{g2.get('id')}")['item']['fiscal_uuid'] == BIG + ' editado', (s, o))
+else:
+    s, o = adm.create(payload(invoice_number=NUM + '-12', fiscal_uuid=ACC), ('Factura QA 12.pdf', 'application/pdf', pdf()))
+    check('sin FU1 · 422 UUID_COLUMN_LIMIT con acento: señala el carácter y cómo quitar el límite (migración FU1)', s == 422 and err(o) == 'UUID_COLUMN_LIMIT' and fld(o) == 'uuid'
+          and '«ó»' in o['error']['message'] and 'FU1' in o['error']['message'], (s, o))
+    s, o = adm.create(payload(invoice_number=NUM + '-12', fiscal_uuid='X' * 65), ('Factura QA 12.pdf', 'application/pdf', pdf()))
+    check('sin FU1 · 422 UUID_COLUMN_LIMIT con 65 caracteres: dice el máximo (64), cuántos tiene y la migración FU1', s == 422 and err(o) == 'UUID_COLUMN_LIMIT'
+          and 'máximo 64' in o['error']['message'] and 'tiene 65' in o['error']['message'] and 'FU1' in o['error']['message'], (s, o))
 s, f2 = adm.create(payload(invoice_number=NUM + '-5', fiscal_uuid='Folio en tramite DO11-1234 ab'), ('Factura QA 5.pdf', 'application/pdf', pdf()))
 check('201 el mismo texto libre en otra factura (solo un UUID real del CFDI se considera duplicado)', s == 201, (s, f2))
 s, f3 = adm.create(payload(invoice_number=NUM + '-6', fiscal_uuid='1234'), ('Factura QA 6.pdf', 'application/pdf', pdf()))

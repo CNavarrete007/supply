@@ -2,7 +2,10 @@
 // sea GET (salvo login/logout) se aborta y se registra (el guardado real lo cubre invoice_write_ui_e2e.cjs). Valores esperados
 // calculados desde la API (FAC-QA-0001 vencida con acuse, FAC-QA-0002 cancelada y FAC-QA-0003 pagada en MXN; las tres son
 // importadas: de consulta).
-// Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/invoices_ui_e2e.cjs
+// «UUID / Folio fiscal» depende de la migración FU1 (write-status.fiscal_uuid): la prueba sigue la rama que reporta la base. Con
+// SF_SIMULATE_PRE_FU1=1 la respuesta de write-status se reescribe EN EL NAVEGADOR como una base sin FU1 (64 caracteres ASCII) para
+// probar esa rama de la pantalla sin tocar la columna.
+// Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] [SF_SIMULATE_PRE_FU1=1] node tests/frontend/invoices_ui_e2e.cjs
 const { chromium } = require('playwright');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -21,6 +24,10 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: UI });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
+  if (process.env.SF_SIMULATE_PRE_FU1 === '1') await page.route('**/api/v1/invoices/write-status', async route => {
+    const res = await route.fetch(); const j = await res.json(); j.fiscal_uuid = { fu1: false, ascii: true, max_chars: 64, max_bytes: 64 };
+    await route.fulfill({ response: res, json: j });
+  });
   const writes = []; let postTried = false;
   await context.route('**/api/**', route => {
     const r = route.request();
@@ -162,27 +169,35 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('valores iniciales: emisión hoy, MXN, Registrada', await iv('Fecha de emisión') === today && await iv('Moneda') === 'MXN' && await iv('Estatus') === 'registered');
     for (const [l, ph] of [['Número de factura', 'Ej. A-1058'], ['UUID / Folio fiscal', 'Ej. 6F9619FF-8B86-D011-B42D-00C04FC964FF'], ['Condiciones / método de pago', 'Ej. Transferencia · Crédito 30 días']]) check(`placeholder "${ph}"`, await form.getByLabel(l, { exact: true }).getAttribute('placeholder') === ph);
     check('sin archivo cargado', (await page.getByTestId('invoice-file').innerText()).includes('No se ha cargado ningún archivo de factura.'));
-    // UUID / Folio fiscal: captura LIBRE (8 dic 2026). Un UUID del CFDI pegado del PDF toma su formato; lo demás se guarda como se escribe.
+    // UUID / Folio fiscal: captura LIBRE y sin límite (8-9 dic 2026). Un UUID del CFDI pegado del PDF toma su formato; lo demás se guarda como se escribe.
     const uuidIn = form.getByLabel('UUID / Folio fiscal', { exact: true }); const uuidHint = form.getByTestId('invoice-uuid-hint');
     const EX = '6F9619FF-8B86-D011-B42D-00C04FC964FF'; const leave = () => form.getByLabel('Número de factura', { exact: true }).focus();
-    check('UUID: ayuda de captura libre con el campo vacío', (await uuidHint.innerText()).includes('Captura libre (hasta 64 caracteres)') && await uuidIn.getAttribute('maxlength') === null);
+    await page.waitForFunction(() => document.querySelector('[data-testid="invoice-uuid-hint"]')?.dataset.fu1 !== '', null, { timeout: 10000 }).catch(() => {});
+    const FU1 = await uuidHint.getAttribute('data-fu1') === '1'; console.log(`  · base ${FU1 ? 'CON' : 'SIN'} la migración FU1`);
+    check('UUID: ayuda de captura libre con el campo vacío (sin maxlength)', (await uuidHint.innerText()).includes(FU1 ? 'Captura libre: cualquier carácter, sin límite' : 'falta la migración FU1') && await uuidIn.getAttribute('maxlength') === null);
     const paste = async t => { await uuidIn.fill(''); await page.evaluate(x => navigator.clipboard.writeText(x), t); await uuidIn.focus(); await page.keyboard.press('Control+V'); return uuidIn.inputValue(); };
     const pasted = [];
     for (const t of [' 6F9619FF-8B86-D011-B42D-00C04FC964FF', '6f9619ff-8b86-d011-\nb42d-00c04fc964ff ', '6F9619FF–8B86–D011–B42D–00C04FC964FF', 'UUID: 6F9619FF-8B86-D011-B42D-00C04FC964FF', '6F9619FF8B86D011B42D00C04FC964FF']) pasted.push(await paste(t));
     check('UUID pegado del PDF (espacios, salto de línea, guion –, prefijo «UUID:», sin guiones) → 36 caracteres en mayúsculas', pasted.every(v => v === EX), pasted.join(' | '));
     check('UUID del CFDI: «✓ Formato de UUID del CFDI» con los 36 caracteres visibles bajo el campo', await uuidHint.getAttribute('data-kind') === 'uuid' && (await uuidHint.innerText()).includes(`Formato de UUID del CFDI: ${EX}`) && await uuidIn.getAttribute('title') === EX);
     await page.keyboard.type('7'); await leave();
-    check('un carácter de más se conserva como texto libre, sin alerta (37 de 64)', await uuidIn.inputValue() === `${EX}7` && await uuidHint.getAttribute('data-kind') === 'text' && (await uuidHint.innerText()).includes('Texto libre · 37 de 64 caracteres') && await form.getByRole('alert').count() === 0);
+    check('un carácter de más se conserva como texto libre, sin alerta (37 caracteres)', await uuidIn.inputValue() === `${EX}7` && await uuidHint.getAttribute('data-kind') === 'text' && (await uuidHint.innerText()).includes(FU1 ? 'Texto libre · 37 caracteres' : 'Texto libre · 37 de 64 caracteres') && await form.getByRole('alert').count() === 0);
     await uuidIn.fill(''); await uuidIn.focus(); await page.keyboard.type('Folio DO11 sin timbrar', { delay: 5 }); await leave();
     check('texto libre tecleado (letra O, espacios): se conserva tal cual y sin alerta', await uuidIn.inputValue() === 'Folio DO11 sin timbrar' && await form.getByRole('alert').count() === 0 && await uuidHint.getAttribute('data-ok') === '1');
     await uuidIn.fill('6f9619ff-8b86-d011-b42d-00c04fc964'); await leave();
     check('UUID incompleto o en minúsculas: se acepta como texto libre (sin alerta)', await uuidIn.inputValue() === '6f9619ff-8b86-d011-b42d-00c04fc964' && await form.getByRole('alert').count() === 0);
-    await uuidIn.fill('Folio en trámite'); await leave();
-    check('acentos: se guardan sin acento (la columna es ASCII), sin alerta', await uuidIn.inputValue() === 'Folio en tramite' && await form.getByRole('alert').count() === 0);
-    await uuidIn.fill('X'.repeat(70)); await leave();
-    check('más de 64 caracteres: no se recorta; al salir del campo explica el límite de la base de datos', (await uuidIn.inputValue()).length === 70 && await form.getByRole('alert').filter({ hasText: 'Máximo 64 caracteres (límite de la base de datos); tiene 70' }).count() === 1);
-    await uuidIn.fill('Folio 100 €'); await leave();
-    check('símbolo fuera de ASCII: señala el carácter', await form.getByRole('alert').filter({ hasText: /ASCII.*«€»/ }).count() === 1);
+    if (FU1) {
+      await uuidIn.fill('Recepción en trámite · Folio № 7 «ñ» € 😀'); await leave();
+      check('FU1 · cualquier carácter (acentos, ñ, №, «», €, emoji): se conserva tal cual y sin alerta', await uuidIn.inputValue() === 'Recepción en trámite · Folio № 7 «ñ» € 😀' && await form.getByRole('alert').count() === 0);
+      const LONG = 'Folio ñ € '.repeat(1500); await uuidIn.fill(LONG); await leave();
+      check('FU1 · texto de 15 000 caracteres: no se recorta ni alerta y la ayuda cuenta los caracteres', (await uuidIn.inputValue()).length === LONG.length && await form.getByRole('alert').count() === 0
+        && (await uuidHint.innerText()).includes('Texto libre · 14,999 caracteres'), await uuidHint.innerText());
+    } else {
+      await uuidIn.fill('X'.repeat(70)); await leave();
+      check('sin FU1 · más de 64 caracteres: no se recorta; al salir del campo explica el límite de esta base y la migración FU1', (await uuidIn.inputValue()).length === 70 && await form.getByRole('alert').filter({ hasText: /máximo 64 caracteres; tiene 70.*FU1/ }).count() === 1);
+      await uuidIn.fill('Folio en trámite'); await leave();
+      check('sin FU1 · acento: señala el carácter y la migración FU1', await form.getByRole('alert').filter({ hasText: /revisa: «á».*FU1/ }).count() === 1);
+    }
     await uuidIn.fill(''); await leave();
     check('UUID vacío: sin error (es opcional) y vuelve la ayuda', await form.getByRole('alert').count() === 0 && (await uuidHint.innerText()).includes('Captura libre'));
     check('"Ver archivo" y "Quitar archivo" deshabilitados sin archivo', await form.getByRole('button', { name: /Ver archivo/ }).isDisabled() && await form.getByRole('button', { name: /Quitar archivo/ }).isDisabled());

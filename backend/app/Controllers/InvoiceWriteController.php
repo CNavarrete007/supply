@@ -167,8 +167,11 @@ final class InvoiceWriteController extends BaseController
         }
         $body = ['enabled' => false, 'code' => 'INVOICE_WRITE_UNAVAILABLE', 'expected_grants' => InvoiceWriteRepository::expectedGrants(), 'missing_grants' => [], 'read_only' => true];
         try {
-            $missing = (new InvoiceWriteRepository())->missingGrants();
+            $repo = new InvoiceWriteRepository();
+            $missing = $repo->missingGrants();
             $body['missing_grants'] = $missing;
+            // «UUID / Folio fiscal»: capacidad real de la columna (sin límite propio de la aplicación; antes de FU1, 64 caracteres ASCII).
+            $body['fiscal_uuid'] = $repo->uuidCapacity();
             $storage = InvoiceWriteRepository::storageWritable();
             $body['enabled'] = $missing === [] && $storage;
             $body['code'] = $missing !== [] ? 'INVOICE_WRITE_GRANTS_INCOMPLETE' : ($storage ? 'OK' : 'INVOICE_STORAGE_UNAVAILABLE');

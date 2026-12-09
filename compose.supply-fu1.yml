@@ -1,0 +1,41 @@
+# FU1 · Factura («UUID / Folio fiscal» sin límite: invoices.fiscal_uuid a MEDIUMTEXT utf8mb4): SOLO la herramienta de migración, en el perfil fu1-tools. No cambia los servicios
+# (db, api, frontend, web), sus volúmenes ni las cuentas. Uso, con respaldo previo y autorización (docs/facturas/GUARDADO_FACTURAS.md):
+#   docker compose ... -f compose.supply-fu1.yml --profile fu1-tools run --rm fu1-db-tools inspect | apply | verify
+services:
+  fu1-db-tools:
+    profiles: ["fu1-tools"]
+    build:
+      context: ./docker/supply-dev/db-provision
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/fu1/fu1.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: UTC
+    volumes:
+      - type: volume
+        source: supplyflow_db_socket
+        target: /run/mysqld
+        read_only: true
+      - type: bind
+        source: ./docker/supply-fu1
+        target: /fu1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/manual
+        target: /migrations
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets
+        target: /run/supply-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m

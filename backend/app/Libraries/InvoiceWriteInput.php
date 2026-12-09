@@ -35,19 +35,15 @@ final class InvoiceWriteInput
         throw new InvoiceInputError($field, $message);
     }
 
-    /** Único límite de «UUID / Folio fiscal»: la columna invoices.fiscal_uuid es VARCHAR(64) en ASCII (cambiarlo requiere migración). */
-    public const UUID_MAX = 64;
-
-    private const UNI_SPACES = '/[\x{00A0}\x{1680}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]/u';
     private const INVISIBLE = '/[\x{180E}\x{200B}-\x{200D}\x{2060}\x{FEFF}]/u';
     private const DASHES = '/[\x{2010}-\x{2015}\x{2212}\x{2E3A}\x{2E3B}\x{FE58}\x{FE63}\x{FF0D}]/u';
 
     /**
-     * «UUID / Folio fiscal» de captura LIBRE (8 dic 2026, a petición del usuario), con el mismo criterio que la pantalla
-     * (invoiceForm.mjs normalizeUuid/uuidPayload): se guarda lo escrito, sin espacios en los extremos. Solo se adapta lo que la columna
-     * ASCII no guarda (saltos de línea y espacios Unicode → espacio, invisibles → nada, guiones tipográficos → «-», acentos fuera) y, si
-     * el texto es un UUID del CFDI (también pegado del PDF con espacios o en minúsculas), queda 8-4-4-4-12 en MAYÚSCULAS. Únicos rechazos:
-     * más de 64 caracteres o símbolos fuera de ASCII. Vacío → null.
+     * «UUID / Folio fiscal» de captura LIBRE y sin límite propio (9 dic 2026, a petición del usuario), con el mismo criterio que la
+     * pantalla (invoiceForm.mjs uuidPayload): se guarda lo escrito, con cualquier carácter (acentos, ñ, símbolos), sin espacios al
+     * inicio o al final; los caracteres de control (tabulador, saltos de línea) se vuelven espacio. Si TODO el texto es un UUID del
+     * CFDI (también pegado del PDF con espacios o en minúsculas) queda 8-4-4-4-12 en MAYÚSCULAS. Vacío → null. Solo se exige UTF-8
+     * válido; lo que la columna pueda guardar lo revisa InvoiceWriteRepository (antes de FU1: 64 caracteres ASCII).
      */
     public static function uuid(mixed $v): ?string
     {
@@ -55,35 +51,13 @@ final class InvoiceWriteInput
             return null;
         }
         if (! is_string($v) || preg_match('//u', $v) !== 1) {
-            self::bad('uuid', 'El UUID / Folio fiscal debe ser texto.');
+            self::bad('uuid', 'El UUID / Folio fiscal debe ser texto (UTF-8).');
         }
-        if (strlen($v) > 1024) {
-            self::bad('uuid', 'Máximo ' . self::UUID_MAX . ' caracteres (límite de la base de datos).');
-        }
-        $s = (string) preg_replace([self::UNI_SPACES, self::INVISIBLE, self::DASHES, '/[\x00-\x1F\x7F]+/'], [' ', '', '-', ' '], $v);
-        if (class_exists(\Normalizer::class)) {
-            $d = \Normalizer::normalize($s, \Normalizer::FORM_D);
-            if (is_string($d)) {
-                $s = (string) preg_replace('/[\x{0300}-\x{036F}]+/u', '', $d);
-            }
-        }
-        $s = trim($s);
+        $s = (string) preg_replace(['/[\x00-\x1F\x7F]/', '/^[\s\p{Z}\x{200B}\x{FEFF}]+|[\s\p{Z}\x{200B}\x{FEFF}]+$/u'], [' ', ''], $v);
         if ($s === '') {
             return null;
         }
-        $key = self::uuidKey($s);
-        if ($key !== null) {
-            return $key;
-        }
-        if (preg_match_all('/[^\x20-\x7E]/u', $s, $m) > 0) {
-            $bad = array_slice(array_values(array_unique($m[0])), 0, 6);
-            self::bad('uuid', 'Este campo se guarda solo con letras sin acento, números y signos comunes (la base de datos lo guarda en ASCII); revisa: «'
-                . implode('», «', $bad) . '».');
-        }
-        if (strlen($s) > self::UUID_MAX) {
-            self::bad('uuid', 'Máximo ' . self::UUID_MAX . ' caracteres (límite de la base de datos); tiene ' . strlen($s) . '.');
-        }
-        return $s;
+        return self::uuidKey($s) ?? $s;
     }
 
     /**

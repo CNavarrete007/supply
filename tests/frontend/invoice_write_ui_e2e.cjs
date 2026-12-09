@@ -180,9 +180,12 @@ const qty = v => String(Number(v));
     check('reemplazo del archivo: If-Match "3", revisión 2 (PDF)', e3.status() === 200 && p3.match === '"3"' && e3b.document_revision_number === 2 && e3b.file?.mime === 'application/pdf' && text.includes('Archivo reemplazado: revisión 2'), `${e3.status()} ${text}`);
     await page.getByTestId('invoice-mode').filter({ hasText: 'versión 4' }).waitFor();
     check('el archivo vigente es el PDF (revisión 2)', (await page.getByTestId('invoice-file').innerText()).includes('Factura QA UI.pdf') && (await page.getByTestId('invoice-file').innerText()).includes('revisión 2'));
-    // «UUID / Folio fiscal» de captura libre (8 dic 2026): se teclea texto (letra O, espacios, acento) y se guarda en MariaDB.
-    await fld('UUID / Folio fiscal').fill(''); await fld('UUID / Folio fiscal').focus(); await page.keyboard.type(' Folio libre DO11 en trámite ', { delay: 5 });
-    check('UUID de texto libre: sin alerta mientras se escribe', await form.getByRole('alert').count() === 0 && await iv('UUID / Folio fiscal') === ' Folio libre DO11 en tramite ');
+    // «UUID / Folio fiscal» de captura libre y sin límite (8-9 dic 2026): se teclea texto (letra O, espacios, acento, «ñ», símbolo) y se guarda en MariaDB tal cual.
+    // Sin la migración FU1 la columna solo acepta 64 caracteres ASCII: entonces se teclea el mismo texto sin acento ni símbolos.
+    const FU1 = (await (await page.request.get(`${UI}/api/v1/invoices/write-status`)).json()).fiscal_uuid?.fu1 === true; console.log(`  · base ${FU1 ? 'CON' : 'SIN'} la migración FU1`);
+    const FREE = FU1 ? ' Folio libre DO11 en trámite «ñ» № 7 ' : ' Folio libre DO11 en tramite ';
+    await fld('UUID / Folio fiscal').fill(''); await fld('UUID / Folio fiscal').focus(); await page.keyboard.type(FREE, { delay: 5 });
+    check('UUID de texto libre: se conserva cada carácter tecleado y sin alerta mientras se escribe', await form.getByRole('alert').count() === 0 && await iv('UUID / Folio fiscal') === FREE, await iv('UUID / Folio fiscal'));
     const put4 = page.waitForResponse(r => r.url().endsWith(`/api/v1/invoices/${a.id}`) && r.request().method() === 'PUT');
     await save().click();
     const e4 = await put4; const e4b = await e4.json();
@@ -191,7 +194,7 @@ const qty = v => String(Number(v));
     const p4 = writes.filter(w => w.method === 'PUT').at(-1);
     const g4 = await (await page.request.get(`${UI}/api/v1/invoices/${a.id}`)).json();
     check('UUID de texto libre guardado (PUT 200, If-Match "4", versión 5, solo cambia el UUID)', e4.status() === 200 && p4.match === '"4"' && e4b.version === 5 && (e4b.changed || []).join() === 'fiscal_uuid' && kind === 'success', `${e4.status()} ${text} ${JSON.stringify(e4b).slice(0, 200)}`);
-    check('MariaDB guarda el texto libre sin acento ni espacios en los extremos y la pantalla lo recarga', g4.item?.fiscal_uuid === 'Folio libre DO11 en tramite' && await iv('UUID / Folio fiscal') === 'Folio libre DO11 en tramite', `${g4.item?.fiscal_uuid} | ${await iv('UUID / Folio fiscal')}`);
+    check('MariaDB guarda el texto libre tal cual (solo sin los espacios de los extremos) y la pantalla lo recarga', g4.item?.fiscal_uuid === FREE.trim() && await iv('UUID / Folio fiscal') === FREE.trim(), `${g4.item?.fiscal_uuid} | ${await iv('UUID / Folio fiscal')}`);
     await shot(page, 'facw_2_edicion');
 
     // ---------- 3 · Matriz: segunda factura, CANCELAR, ELIMINAR, detalle ----------
