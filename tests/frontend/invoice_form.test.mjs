@@ -1,7 +1,7 @@
 // Factura · tarjeta 1 "Registro de factura": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, uuidKey, uuidPayload, UUID_EXAMPLE, invoiceEditState, operationPrint } from '../../src/views/invoices/invoiceForm.mjs';
+import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, uuidKey, uuidPayload, UUID_EXAMPLE, invoiceEditState, operationPrint, readinessIssues, readinessLabel } from '../../src/views/invoices/invoiceForm.mjs';
 
 const TODAY = '2026-11-18';
 const READY = { ready: true, received: true, accepted: true };
@@ -56,6 +56,29 @@ test('obligatorios: requisición, número, emisión, total y archivo', () => {
 test('la requisición debe estar recibida al 100 % y aceptada (salvo actualización de una existente)', () => {
   assert.match(v(good(), { readiness: NOT_READY }).errors.requisition, /no puede facturarse/);
   assert.equal(v(good({ file: null }), { readiness: NOT_READY, editing: A1 }).errors.requisition, undefined);
+});
+
+test('motivo por OC cuando la requisición no puede facturarse (mismo texto que el 409 del servidor)', () => {
+  const R = { ready: false, received: false, accepted: false, orders: [
+    { folio: 'OC-2026-0031', received_percent: 0, receipts: 0, received: false, accepted: false, authorized: true },
+    { folio: 'OC-2026-0032', received_percent: 100, receipts: 1, received: true, accepted: false, authorized: true },
+    { folio: 'OC-2026-0033', received_percent: 40.5, receipts: 1, received: false, accepted: true, authorized: true },
+    { folio: 'OC-2026-0034', received_percent: 0, receipts: 0, received: false, accepted: false, authorized: false },
+    { folio: 'OC-2026-0035', received_percent: null, receipts: 2, received: false, accepted: true, authorized: true },
+    { folio: 'OC-2026-0036', received_percent: 100, receipts: 1, received: true, accepted: true, authorized: true }] };
+  assert.deepEqual(readinessIssues(R), ['OC-2026-0031: sin recepción, entrega sin aceptación del cliente', 'OC-2026-0032: entrega sin aceptación del cliente',
+    'OC-2026-0033: recibida al 40.5 %', 'OC-2026-0034: sin autorizar y sin recepción, entrega sin aceptación del cliente', 'OC-2026-0035: recepción sin porcentaje registrado']);
+  const e = v(good(), { readiness: R }).errors.requisition;
+  assert.match(e, /^La requisición aún no puede facturarse: OC-2026-0031: sin recepción, entrega sin aceptación del cliente; OC-2026-0032: /);
+  assert.match(e, /Completa la recepción al 100 % y la entrega aceptada en Recepción y Entrega\.$/);
+  assert.ok(!e.includes('OC-2026-0036'));
+  assert.match(validateInvoice(good(), { readiness: R, invoices: INVS, today: TODAY }, true).errors.requisition, /cannot be invoiced yet: OC-2026-0031: no receipt, delivery not accepted by the client/);
+  assert.deepEqual(readinessIssues({ ready: false, received: true, accepted: false }), ['entrega no aceptada']); // respuesta sin detalle por OC
+  assert.deepEqual(readinessIssues({ ready: true, received: true, accepted: true, orders: [] }), []);
+  assert.equal(readinessLabel({ ready: false, received: false, accepted: false }), 'recepción pendiente');
+  assert.equal(readinessLabel({ ready: false, received: true, accepted: false }), 'aceptación del cliente pendiente');
+  assert.equal(readinessLabel({ ready: true, received: true, accepted: true }), 'lista para facturar');
+  assert.equal(readinessLabel({ ready: true, invoiced: true }), 'facturada');
 });
 
 test('número: formato y único entre facturas vigentes (las canceladas no bloquean)', () => {

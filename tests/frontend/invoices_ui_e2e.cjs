@@ -270,9 +270,15 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     if (r2) {
       await page.getByLabel('Requisición entregada y aceptada').selectOption(r2.id); await page.getByTestId('invoice-context').getByText(r2.folio).first().waitFor();
       check('requisición no lista: advierte recepción/aceptación pendiente', flat(await page.getByTestId('invoice-context').innerText()).match(/Recepción incompleta|Entrega no aceptada/));
+      const issues = flat(await page.getByTestId('invoice-readiness-issues').innerText());
+      check('requisición no lista: motivo por OC (cada OC pendiente con su estado) y qué hacer', (r2.orders || []).filter(o => !o.received || !o.accepted).every(o => issues.includes(`${o.folio}:`))
+        && (r2.orders || []).length > 0 && issues.includes('Recepción y Entrega · tarjeta 1'), issues);
+      const opt = await page.getByLabel('Requisición entregada y aceptada').locator(`option[value="${r2.id}"]`).innerText();
+      check('selector: estado de la requisición (recepción o aceptación pendiente)', opt.endsWith(r2.received ? 'aceptación del cliente pendiente' : 'recepción pendiente'), opt);
       check('al cambiar de requisición conserva lo capturado y toma el receptor nuevo', await iv('Número de factura') === 'QA-E2E-1058' && await iv('Receptor / razón social') === r2.client_name);
       await form.getByRole('button', { name: /Guardar factura/ }).click();
-      check('requisición no lista: no puede facturarse', (await page.getByTestId('invoice-save-msg').innerText()).includes('no puede facturarse'));
+      const nr = await page.getByTestId('invoice-save-msg').innerText();
+      check('requisición no lista: no puede facturarse y dice qué OC y qué falta', nr.includes('no puede facturarse') && (r2.orders || []).filter(o => !o.received || !o.accepted).every(o => nr.includes(`${o.folio}:`)) && nr.includes('Completa la recepción al 100 %'), nr);
     }
     await form.getByRole('button', { name: /Limpiar/ }).click();
     check('Limpiar: requisición y campos vacíos', await page.getByLabel('Requisición entregada y aceptada').inputValue() === '' && await iv('Número de factura') === '' && await iv('Subtotal') === '' && await page.getByText('Selecciona una requisición entregada y aceptada para cargar su contexto.').isVisible());

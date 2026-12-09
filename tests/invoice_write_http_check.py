@@ -122,6 +122,11 @@ def payload(**kw):
 x1 = cfdi(U())
 s, o = adm.create(payload(), ('cfdi.pdf', 'application/pdf', pdf()))
 check('409 requisición sin recepción al 100 % ni entrega aceptada (REQUISITION_NOT_READY)', s == 409 and err(o) == 'REQUISITION_NOT_READY' and fld(o) == 'requisition', (s, o))
+m409 = (o.get('error') or {}).get('message', '') if isinstance(o.get('error'), dict) else str(o.get('message', ''))
+check('409 explica el motivo por OC (sin recepción, entrega sin aceptación) y qué hacer', all(f"{p['folio']}: sin recepción, entrega sin aceptación del cliente" in m409 for p in (pa, pb)) and 'Recepción y Entrega' in m409, m409)
+rr = next(r for r in adm.get('/api/v1/invoices/requisitions')['items'] if r['id'] == req['id'])
+check('selector: detalle por OC (folio, recepciones, recibida, aceptada, autorizada)', sorted(x['folio'] for x in rr.get('orders', [])) == sorted([pa['folio'], pb['folio']])
+      and all(x['receipts'] == 0 and x['received'] is False and x['accepted'] is False and x['authorized'] is True for x in rr['orders']), rr.get('orders'))
 
 for po in (pa, pb):
     det = adm.get(f"/api/v1/reception/orders/{po['id']}")
@@ -129,6 +134,10 @@ for po in (pa, pb):
     s, o = adm.call('POST', '/api/v1/reception/receipts', {'purchase_order_id': po['id'], 'receipt_date': today, 'type': 'total', 'quality': 'conforme', 'documentation': 'completa',
                                                            'evidence': 'REM-QA-FAC', 'notes': '', 'lines': lines, 'photos': []})
     check(f"preparación: recepción total de {po['folio']} (201)", s == 201 and o.get('complete') is True, (s, o))
+s, o = adm.create(payload(), ('cfdi.pdf', 'application/pdf', pdf()))
+m409 = (o.get('error') or {}).get('message', '') if isinstance(o.get('error'), dict) else str(o.get('message', ''))
+check('409 tras recibir al 100 % sin entrega: solo falta la aceptación del cliente en cada OC', s == 409 and err(o) == 'REQUISITION_NOT_READY'
+      and all(f"{p['folio']}: entrega sin aceptación del cliente" in m409 for p in (pa, pb)) and 'sin recepción' not in m409, (s, m409))
 clients = adm.get('/api/v1/reception/deliverable?client=all')['clients']
 c1 = next(c for c in clients if c['name'] == 'Cliente Sintético Uno')
 dreq = next((r for r in adm.get(f"/api/v1/reception/deliverable?client={c1['id']}")['requisitions'] if r['folio'] == reqfolio), None)

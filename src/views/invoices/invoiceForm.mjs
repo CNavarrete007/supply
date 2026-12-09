@@ -93,6 +93,33 @@ export function uuidProblem(value, en = false, cap = null) {
   return null;
 }
 
+/**
+ * What keeps a requisition from being invoiced (stage 6 → 7), one phrase per purchase order — same wording as
+ * ReceptionReadRepository::readinessIssues: «OC-2026-0031: sin recepción», «OC-2026-0032: recibida al 40 %, entrega sin aceptación del cliente».
+ */
+export function readinessIssues(readiness, en = false) {
+  const m = (es, e) => (en ? e : es);
+  if (!readiness) return [];
+  const pct = n => `${Number(n.toFixed(2))} %`;
+  const out = (readiness.orders || []).map(o => {
+    const p = [];
+    if (!o.received) p.push(o.receipts === 0 ? (o.authorized ? m('sin recepción', 'no receipt') : m('sin autorizar y sin recepción', 'not authorized and no receipt'))
+      : o.received_percent === null || o.received_percent === undefined ? m('recepción sin porcentaje registrado', 'receipt without a recorded percentage')
+        : m(`recibida al ${pct(o.received_percent)}`, `received ${pct(o.received_percent)}`));
+    if (!o.accepted) p.push(m('entrega sin aceptación del cliente', 'delivery not accepted by the client'));
+    return p.length ? `${o.folio}: ${p.join(', ')}` : '';
+  }).filter(Boolean);
+  if (!out.length && !readiness.ready) out.push([!readiness.received && m('recepción incompleta', 'incomplete receipt'), !readiness.accepted && m('entrega no aceptada', 'delivery not accepted')].filter(Boolean).join(m(' y ', ' and ')));
+  return out;
+}
+
+/** Short state for the requisition selector. */
+export function readinessLabel(r, en = false) {
+  const m = (es, e) => (en ? e : es);
+  return r.invoiced ? m('facturada', 'invoiced') : r.ready ? m('lista para facturar', 'ready to invoice')
+    : !r.received ? m('recepción pendiente', 'receipt pending') : m('aceptación del cliente pendiente', 'client acceptance pending');
+}
+
 export function computeTotal(f) {
   const s = num(f.subtotal); const t = clean(f.taxes) === '' ? 0 : num(f.taxes);
   if (s === null || t === null) return null;
@@ -107,7 +134,7 @@ export function validateInvoice(f, { readiness = null, invoices = [], editing = 
   const m = (es, e) => (en ? e : es);
   const errors = {}; const warnings = [];
   if (!f.requisition) errors.requisition = m('Selecciona la requisición entregada y aceptada.', 'Select the delivered and accepted requisition.');
-  else if (readiness && !readiness.ready && !editing) errors.requisition = m('La requisición aún no está recibida al 100 % y aceptada por el cliente: no puede facturarse.', 'The requisition is not yet 100% received and accepted by the client: it cannot be invoiced.');
+  else if (readiness && !readiness.ready && !editing) errors.requisition = m(`La requisición aún no puede facturarse: ${readinessIssues(readiness).join('; ')}. Completa la recepción al 100 % y la entrega aceptada en Recepción y Entrega.`, `The requisition cannot be invoiced yet: ${readinessIssues(readiness, true).join('; ')}. Complete the 100% receipt and the accepted delivery in Receiving and Delivery.`);
   const number = clean(f.number);
   if (!number) errors.number = m('Indica el número de factura.', 'Enter the invoice number.');
   else if (!NUMBER.test(number)) errors.number = m('Número inválido (letras, números, espacio, punto, guion o diagonal; máximo 40).', 'Invalid number (letters, numbers, space, dot, dash or slash; max 40).');

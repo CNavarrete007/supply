@@ -538,8 +538,9 @@ final class ReceptionReadRepository
 
     /**
      * Stage-6 readiness per requisition with current, non-cancelled POs: every PO series received at 100 % with an
-     * accepted delivery. `invoiced` = the requisition has a non-cancelled invoice (stage 7).
-     * @return list<array{id:string,folio:string,client_name:string,purchase_orders:string,ready:bool,invoiced:bool,received:bool,accepted:bool}>
+     * accepted delivery. `invoiced` = the requisition has a non-cancelled invoice (stage 7). `orders` details each PO (received %,
+     * receipts, accepted delivery, authorization) so the screen and the 409 can say what is missing and where.
+     * @return list<array{id:string,folio:string,client_name:string,purchase_orders:string,ready:bool,invoiced:bool,received:bool,accepted:bool,orders:list<array{folio:string,received_percent:?float,receipts:int,received:bool,accepted:bool,authorized:bool}>}>
      */
     public function readiness(int $org, ?array $orders = null, ?array $receipts = null): array
     {
@@ -572,10 +573,42 @@ final class ReceptionReadRepository
             $accepted = isset($acceptedSeries[$l['series_id']]);
             $reqs[$l['req_id']] ??= ['id' => $l['id'], 'folio' => $l['folio'], 'client_name' => $l['client_name'], 'purchase_orders' => [], 'received' => true, 'accepted' => true, 'invoiced' => (bool) $l['invoiced']];
             $reqs[$l['req_id']]['purchase_orders'][] = $l['po_folio'];
+            $reqs[$l['req_id']]['orders'][$l['po_folio']] = ['folio' => $l['po_folio'], 'received_percent' => $o ? $o['received_percent'] : null,
+                'receipts' => $o ? (int) $o['receipt_count'] : 0, 'received' => $received, 'accepted' => $accepted, 'authorized' => $o ? (bool) $o['authorized'] : false];
             $reqs[$l['req_id']]['received'] = $reqs[$l['req_id']]['received'] && $received;
             $reqs[$l['req_id']]['accepted'] = $reqs[$l['req_id']]['accepted'] && $accepted;
         }
-        return array_values(array_map(static fn ($r) => ['purchase_orders' => implode(', ', array_unique($r['purchase_orders'])), 'ready' => $r['received'] && $r['accepted']] + $r, $reqs));
+        return array_values(array_map(static fn ($r) => ['purchase_orders' => implode(', ', array_unique($r['purchase_orders'])), 'ready' => $r['received'] && $r['accepted'], 'orders' => array_values($r['orders'] ?? [])] + $r, $reqs));
+    }
+
+    /**
+     * What keeps a requisition from being invoiced, one phrase per purchase order (same wording as src/views/invoices/invoiceForm.mjs
+     * readinessIssues): «OC-2026-0031: sin recepción», «OC-2026-0032: recibida al 40 %, entrega sin aceptación del cliente».
+     * @return list<string>
+     */
+    public static function readinessIssues(?array $ready): array
+    {
+        if (! $ready) {
+            return ['no tiene órdenes de compra vigentes'];
+        }
+        $out = [];
+        foreach ($ready['orders'] ?? [] as $o) {
+            $p = [];
+            if (! $o['received']) {
+                $p[] = $o['receipts'] === 0 ? ($o['authorized'] ? 'sin recepción' : 'sin autorizar y sin recepción')
+                    : ($o['received_percent'] === null ? 'recepción sin porcentaje registrado' : 'recibida al ' . rtrim(rtrim(number_format((float) $o['received_percent'], 2, '.', ''), '0'), '.') . ' %');
+            }
+            if (! $o['accepted']) {
+                $p[] = 'entrega sin aceptación del cliente';
+            }
+            if ($p) {
+                $out[] = $o['folio'] . ': ' . implode(', ', $p);
+            }
+        }
+        if (! $out) { // older shape without per-PO detail
+            $out[] = trim((! $ready['received'] ? 'su recepción no está al 100 %' : '') . (! $ready['received'] && ! $ready['accepted'] ? ' y ' : '') . (! $ready['accepted'] ? 'su entrega no está aceptada por el cliente' : ''));
+        }
+        return $out;
     }
 
     /** Closing traffic light (card 4): five conditions with their documents. */

@@ -11,6 +11,7 @@ use App\Libraries\InvoiceReadRepository;
 use App\Libraries\InvoiceWriteInput;
 use App\Libraries\InvoiceWriteRepository;
 use App\Libraries\InvoiceWriteUnavailable;
+use App\Libraries\ReceptionReadRepository;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -232,8 +233,10 @@ final class InvoiceWriteController extends BaseController
             }
             $ready = $ctx['readiness'] ?? null;
             if (! $ready || ! $ready['ready']) {
-                $why = ! $ready ? 'no tiene órdenes de compra vigentes' : trim((! $ready['received'] ? 'su recepción no está al 100 %' : '') . (! $ready['received'] && ! $ready['accepted'] ? ' y ' : '') . (! $ready['accepted'] ? 'su entrega no está aceptada por el cliente' : ''));
-                return $this->fail(409, 'REQUISITION_NOT_READY', 'La requisición ' . $ctx['requisition']['folio'] . ' ' . $why . ': aún no puede facturarse.', ['field' => 'requisition']);
+                // Etapa 6 → 7: cada OC vigente recibida al 100 % y con entrega aceptada por el cliente; el motivo se da por OC.
+                $why = implode('; ', ReceptionReadRepository::readinessIssues($ready));
+                return $this->fail(409, 'REQUISITION_NOT_READY', 'La requisición ' . $ctx['requisition']['folio'] . ' aún no puede facturarse: ' . $why
+                    . '. Completa la recepción al 100 % y la entrega aceptada en Recepción y Entrega.', ['field' => 'requisition']);
             }
             $out = (new InvoiceWriteRepository())->create($org, $this->actorRef(), $p, $key);
             return $this->reply($out['replayed'] ? 200 : 201, $out);
