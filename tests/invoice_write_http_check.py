@@ -6,8 +6,9 @@
   PATCH  /api/v1/invoices/{id}/cancel     cancelación con motivo (If-Match)
   DELETE /api/v1/invoices/{id}            eliminación LÓGICA con confirmación y motivo (If-Match)
   GET    /api/v1/invoices/{id}/file       archivo privado vigente (verificado por SHA-256)
-Prepara su propia requisición «lista para facturar» con la API real: recepción total de las dos OC sintéticas OC-QA-R###A/B y
-entrega completa aceptada por el cliente (cuentas receptionwrite e invoicewrite habilitadas).
+Prepara su propia requisición con la API real (cuentas receptionwrite e invoicewrite habilitadas): primero RECEPCIÓN PARCIAL
+(autorizado 9 dic 2026: basta una entrega aceptada) — solo la OC A recibida y su entrega aceptada → factura marcada «recepción
+parcial» (luego se elimina lógicamente) —; después la OC B recibida y el saldo entregado y aceptado → «lista para facturar».
 ESCRIBE en la base: úsese SOLO contra la base sintética/desechable. Exige SF_SYNTHETIC_WRITES=1 y una corrida nueva de
 seed_reception.sql (OC-QA-R###A/B sin recepciones). Usa además la factura sintética importada FAC-QA-0001 (solo lectura).
 Uso: SF_API=http://127.0.0.1:8090 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_NONADMIN_USER=<correo>] python3 tests/invoice_write_http_check.py
@@ -118,37 +119,80 @@ def payload(**kw):
          'total': '1160.00', 'payment_terms': 'Transferencia · crédito 30 días', 'notes': 'Factura sintética de prueba'}
     b.update(kw); return b
 
-# Antes de recibir y entregar: la requisición no puede facturarse (409) y no se guarda nada.
+# Antes de recibir y entregar: sin ninguna entrega aceptada no puede facturarse (409) y no se guarda nada.
 x1 = cfdi(U())
 s, o = adm.create(payload(), ('cfdi.pdf', 'application/pdf', pdf()))
-check('409 requisición sin recepción al 100 % ni entrega aceptada (REQUISITION_NOT_READY)', s == 409 and err(o) == 'REQUISITION_NOT_READY' and fld(o) == 'requisition', (s, o))
-m409 = (o.get('error') or {}).get('message', '') if isinstance(o.get('error'), dict) else str(o.get('message', ''))
-check('409 explica el motivo por OC (sin recepción, entrega sin aceptación) y qué hacer', all(f"{p['folio']}: sin recepción, entrega sin aceptación del cliente" in m409 for p in (pa, pb)) and 'Recepción y Entrega' in m409, m409)
+check('409 requisición sin ninguna entrega aceptada por el cliente (REQUISITION_NOT_READY)', s == 409 and err(o) == 'REQUISITION_NOT_READY' and fld(o) == 'requisition', (s, o))
+msg = lambda o: (o.get('error') or {}).get('message', '') if isinstance(o.get('error'), dict) else str(o.get('message', ''))
+m409 = msg(o)
+check('409 explica el mínimo (una entrega aceptada), el motivo por OC y qué hacer', 'no tiene ninguna entrega aceptada por el cliente' in m409
+      and all(f"{p['folio']}: sin recepción, entrega sin aceptación del cliente" in m409 for p in (pa, pb)) and 'Recepción y Entrega' in m409, m409)
 rr = next(r for r in adm.get('/api/v1/invoices/requisitions')['items'] if r['id'] == req['id'])
-check('selector: detalle por OC (folio, recepciones, recibida, aceptada, autorizada)', sorted(x['folio'] for x in rr.get('orders', [])) == sorted([pa['folio'], pb['folio']])
-      and all(x['receipts'] == 0 and x['received'] is False and x['accepted'] is False and x['authorized'] is True for x in rr['orders']), rr.get('orders'))
+check('selector: detalle por OC (folio, recepciones, recibida, aceptada, autorizada) y no facturable', sorted(x['folio'] for x in rr.get('orders', [])) == sorted([pa['folio'], pb['folio']])
+      and all(x['receipts'] == 0 and x['received'] is False and x['accepted'] is False and x['authorized'] is True for x in rr['orders'])
+      and rr.get('ready') is False and rr.get('invoiceable') is False and rr.get('accepted_deliveries') == [], rr)
 
-for po in (pa, pb):
+def receive(po):
     det = adm.get(f"/api/v1/reception/orders/{po['id']}")
     lines = [{'line_number': i['line_number'], 'received': qty(i['quantity']), 'rejected': '0'} for i in det['items']]
     s, o = adm.call('POST', '/api/v1/reception/receipts', {'purchase_order_id': po['id'], 'receipt_date': today, 'type': 'total', 'quality': 'conforme', 'documentation': 'completa',
                                                            'evidence': 'REM-QA-FAC', 'notes': '', 'lines': lines, 'photos': []})
     check(f"preparación: recepción total de {po['folio']} (201)", s == 201 and o.get('complete') is True, (s, o))
-s, o = adm.create(payload(), ('cfdi.pdf', 'application/pdf', pdf()))
-m409 = (o.get('error') or {}).get('message', '') if isinstance(o.get('error'), dict) else str(o.get('message', ''))
-check('409 tras recibir al 100 % sin entrega: solo falta la aceptación del cliente en cada OC', s == 409 and err(o) == 'REQUISITION_NOT_READY'
-      and all(f"{p['folio']}: entrega sin aceptación del cliente" in m409 for p in (pa, pb)) and 'sin recepción' not in m409, (s, m409))
 clients = adm.get('/api/v1/reception/deliverable?client=all')['clients']
 c1 = next(c for c in clients if c['name'] == 'Cliente Sintético Uno')
-dreq = next((r for r in adm.get(f"/api/v1/reception/deliverable?client={c1['id']}")['requisitions'] if r['folio'] == reqfolio), None)
-dl = [{'requisition_id': dreq['id'], 'item_id': i['id'], 'quantity': qty(i['available'])} for i in dreq['items'] if i['available'] > 0] if dreq else []
-s, o = adm.call('POST', '/api/v1/reception/deliveries', {'client_id': c1['id'], 'type': 'complete', 'delivery_date': today, 'place': 'Almacén sintético QA', 'acceptance': 'accepted',
-    'lines': dl, 'evidence': 'ACUSE-QA-FAC', 'notes': '', 'delivered_by': {'name': 'QA Entrega Contratista', 'position': 'Almacenista'},
-    'received_by': {'name': 'QA Recibe Cliente', 'position': 'Residente de obra', 'company': 'Cliente Sintético Uno'},
-    'signatures': {'deliverer': {'image': purl(png(seed=5)), 'consent': True}, 'receiver': {'image': purl(png(seed=61)), 'consent': True}}, 'photos': []})
-check('preparación: entrega completa aceptada por el cliente (201)', s == 201 and o.get('acceptance') == 'accepted', (s, o))
+def deliver(kind, evidence):
+    dreq = next((r for r in adm.get(f"/api/v1/reception/deliverable?client={c1['id']}")['requisitions'] if r['folio'] == reqfolio), None)
+    dl = [{'requisition_id': dreq['id'], 'item_id': i['id'], 'quantity': qty(i['available'])} for i in dreq['items'] if i['available'] > 0] if dreq else []
+    return adm.call('POST', '/api/v1/reception/deliveries', {'client_id': c1['id'], 'type': kind, 'delivery_date': today, 'place': 'Almacén sintético QA', 'acceptance': 'accepted',
+        'lines': dl, 'evidence': evidence, 'notes': '', 'delivered_by': {'name': 'QA Entrega Contratista', 'position': 'Almacenista'},
+        'received_by': {'name': 'QA Recibe Cliente', 'position': 'Residente de obra', 'company': 'Cliente Sintético Uno'},
+        'signatures': {'deliverer': {'image': purl(png(seed=5 if kind == 'complete' else 9)), 'consent': True}, 'receiver': {'image': purl(png(seed=61 if kind == 'complete' else 47)), 'consent': True}}, 'photos': []})
+
+# ---------- Recepción parcial (autorizado 9 dic 2026): basta una entrega aceptada; se factura y queda marcada en el historial ----------
+receive(pa)
+s, o = adm.create(payload(), ('cfdi.pdf', 'application/pdf', pdf()))
+m409 = msg(o)
+check('409 con la OC A recibida al 100 % pero sin entrega aceptada (recibir no basta)', s == 409 and err(o) == 'REQUISITION_NOT_READY'
+      and f"{pa['folio']}: entrega sin aceptación del cliente" in m409 and f"{pb['folio']}: sin recepción, entrega sin aceptación del cliente" in m409, (s, m409))
+s, o = deliver('partial', 'ACUSE-QA-FAC-P')
+check('preparación: entrega parcial de lo recibido (OC A) aceptada por el cliente (201)', s == 201 and o.get('acceptance') == 'accepted', (s, o))
+dfolio = o.get('folio')
 ctx = adm.get(f"/api/v1/invoices/requisitions/{req['id']}")
-check('la requisición queda lista para facturar (recibida 100 % y aceptada) y sin facturas', ctx['readiness']['ready'] is True and ctx['invoices'] == [], ctx['readiness'])
+rd = ctx['readiness']
+check('facturable con recepción parcial: no está lista (OC B sin recepción) pero tiene la entrega aceptada', rd['ready'] is False and rd['invoiceable'] is True and rd['accepted_deliveries'] == [dfolio]
+      and {x['folio']: (x['received'], x['accepted']) for x in rd['orders']} == {pa['folio']: (True, True), pb['folio']: (False, False)}, rd)
+sel = adm.get('/api/v1/invoices/requisitions')['items']
+rr = next(r for r in sel if r['id'] == req['id'])
+first_blocked = next((i for i, r in enumerate(sel) if not r['invoiceable'] and not r['invoiced']), len(sel))
+check('selector: facturable y antes de las requisiciones no facturables', rr['invoiceable'] is True and rr['ready'] is False and sel.index(rr) < first_blocked, [(r['folio'], r['ready'], r['invoiceable']) for r in sel])
+total0 = adm.get('/api/v1/invoices?page=1&page_size=1')['total']
+kp = str(uuid.uuid4()); PP = pdf()
+sp, ip = adm.create(payload(invoice_number=NUM + '-P', total='580.00', subtotal='500.00', taxes='80.00'), ('Factura parcial QA.pdf', 'application/pdf', PP), key=kp)
+check('201 factura con recepción parcial: reception_scope=partial y lo pendiente (OC B)', sp == 201 and ip.get('reception_scope') == 'partial'
+      and ip.get('reception_pending') == [f"{pb['folio']}: sin recepción, entrega sin aceptación del cliente"] and ip.get('purchase_orders') == sorted([pa['folio'], pb['folio']]), (sp, ip))
+s, o = adm.create(payload(invoice_number=NUM + '-P', total='580.00', subtotal='500.00', taxes='80.00'), ('Factura parcial QA.pdf', 'application/pdf', PP), key=kp)
+check('reintento de la factura parcial con la misma clave → 200 replayed (marca parcial conservada)', s == 200 and o.get('replayed') is True and o.get('id') == ip.get('id') and o.get('reception_scope') == 'partial', (s, o))
+dp = adm.get(f"/api/v1/invoices/{ip['id']}")
+hp = (dp.get('history') or [{}])[0]
+check('detalle: la factura queda marcada como «recepción parcial»', dp['item'].get('reception_scope') == 'partial', dp['item'])
+check('historial: «Recepción parcial» con lo pendiente y la entrega aceptada', hp.get('action') == 'invoice.recorded' and hp.get('reception_scope') == 'partial'
+      and f"Recepción parcial: {pb['folio']}: sin recepción, entrega sin aceptación del cliente (entrega aceptada: {dfolio})" in (hp.get('comment') or ''), hp)
+check('la factura parcial cuenta en la matriz y la requisición aparece como facturada', adm.get('/api/v1/invoices?page=1&page_size=1')['total'] == total0 + 1
+      and any(r['id'] == req['id'] and r['invoiced'] for r in adm.get('/api/v1/invoices/requisitions')['items']))
+# La factura parcial sintética se elimina (lógicamente) para seguir con la requisición completa sin facturas vigentes.
+s, o = adm.call('DELETE', f"/api/v1/invoices/{ip['id']}", {'confirm_number': NUM + '-P', 'reason': 'Factura parcial sintética de la prueba'}, match=1)
+check('la factura parcial sintética se elimina lógicamente (200)', s == 200 and o.get('deleted') is True, (s, o))
+
+# ---------- Resto de la requisición: OC B recibida y su saldo entregado y aceptado → lista para facturar (etapa 6 completa) ----------
+receive(pb)
+rd = adm.get(f"/api/v1/invoices/requisitions/{req['id']}")['readiness']
+check('OC B recibida sin entrega: sigue facturable con recepción parcial (solo falta su aceptación)', rd['ready'] is False and rd['invoiceable'] is True
+      and {x['folio']: (x['received'], x['accepted']) for x in rd['orders']} == {pa['folio']: (True, True), pb['folio']: (True, False)}, rd)
+s, o = deliver('complete', 'ACUSE-QA-FAC')
+check('preparación: entrega del saldo (completa) aceptada por el cliente (201)', s == 201 and o.get('acceptance') == 'accepted', (s, o))
+ctx = adm.get(f"/api/v1/invoices/requisitions/{req['id']}")
+check('la requisición queda lista para facturar (recibida 100 % y aceptada) y sin facturas vigentes', ctx['readiness']['ready'] is True and ctx['readiness']['invoiceable'] is True
+      and ctx['invoices'] == [] and len(ctx['readiness']['accepted_deliveries']) == 2, ctx['readiness'])
 before_total = adm.get('/api/v1/invoices?page=1&page_size=1')['total']
 
 # ---------- Frontera común ----------
@@ -209,6 +253,7 @@ M1 = ' ' + U1.lower()[:8] + '\u2013' + U1.lower()[9:19] + '\r\n' + U1.lower()[19
 s, a = adm.create(payload(fiscal_uuid=M1), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
 year = date.today().year
 check('201 factura registrada con su XML del CFDI', s == 201 and re.fullmatch(rf'FAC-{year}-\d{{4}}', a.get('folio', '')) and a.get('version') == 1 and a.get('document_revision_number') == 1, (s, a))
+check('con la requisición completa: reception_scope=complete y nada pendiente', a.get('reception_scope') == 'complete' and a.get('reception_pending') == [], a)
 check('ligada a las dos OC vigentes de la requisición (la primera es la principal)', a.get('purchase_orders') == sorted([pa['folio'], pb['folio']]), a.get('purchase_orders'))
 check('archivo privado con huella SHA-256 y tipo detectado por contenido', (a.get('file') or {}).get('sha256') == sha(X1) and a['file'].get('mime') == 'application/xml' and a['file'].get('size_bytes') == len(X1), a.get('file'))
 s2, a2 = adm.create(payload(fiscal_uuid=M1), ('CFDI QA 1.xml', 'text/xml', X1), key=k1)
@@ -223,6 +268,7 @@ check('detalle: SupplyFlow (editable), versión 1, UUID en mayúsculas, importes
 check('detalle: archivo descargable con su nombre original', (it.get('file') or {}).get('downloadable') is True and it['file'].get('name') == 'CFDI QA 1.xml', it.get('file'))
 check('detalle: OC con principal y su proveedor', [(p['folio'], p['is_primary']) for p in d['purchase_orders']] == [(f, f == sorted([pa['folio'], pb['folio']])[0]) for f in sorted([pa['folio'], pb['folio']])], d['purchase_orders'])
 check('historial: evento invoice.recorded con el actor', [h['action'] for h in d.get('history', [])] == ['invoice.recorded'] and d['history'][0]['actor'], d.get('history'))
+check('factura con la recepción completa: sin marca de recepción parcial', it.get('reception_scope') == 'complete' and 'Recepción parcial' not in (d['history'][0].get('comment') or ''), (it.get('reception_scope'), d['history'][0]))
 ctx = adm.get(f"/api/v1/invoices/requisitions/{req['id']}")
 check('la requisición ahora aparece como facturada', any(r['id'] == req['id'] and r['invoiced'] for r in adm.get('/api/v1/invoices/requisitions')['items']) and [v['id'] for v in ctx['invoices']] == [a['id']])
 

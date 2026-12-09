@@ -3,7 +3,11 @@
 -- Solo revisa facturas registradas en SupplyFlow (calculation_version = 'sf-inv-v1'); las importadas no se tocan.
 SELECT '00 facturas SupplyFlow vigentes' AS chk, COUNT(*) AS n FROM invoices i JOIN business_entities e ON e.id = i.id
   WHERE i.calculation_version = 'sf-inv-v1' AND e.archived_at IS NULL AND i.status_code <> 'cancelled'
-UNION ALL SELECT '00 facturas SupplyFlow canceladas', COUNT(*) FROM invoices i JOIN business_entities e ON e.id = i.id
+UNION ALL SELECT '00 facturas SupplyFlow con recepción parcial (9 dic 2026: facturadas con al menos una entrega aceptada)' AS chk, COUNT(*) AS n
+  FROM invoices i JOIN business_entities e ON e.id = i.id JOIN workflow_events we ON we.organization_id = i.organization_id AND we.entity_id = i.id
+   AND we.workflow_code = 'invoice' AND we.action_code = 'invoice.recorded'
+  WHERE i.calculation_version = 'sf-inv-v1' AND e.archived_at IS NULL AND JSON_VALUE(we.payload_json, '$.reception.scope') = 'partial';
+SELECT '00 facturas SupplyFlow canceladas', COUNT(*) FROM invoices i JOIN business_entities e ON e.id = i.id
   WHERE i.calculation_version = 'sf-inv-v1' AND e.archived_at IS NULL AND i.status_code = 'cancelled'
 UNION ALL SELECT '00 facturas SupplyFlow eliminadas (lógicas)', COUNT(*) FROM invoices i JOIN business_entities e ON e.id = i.id
   WHERE i.calculation_version = 'sf-inv-v1' AND e.archived_at IS NOT NULL

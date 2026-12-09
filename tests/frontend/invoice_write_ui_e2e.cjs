@@ -1,6 +1,10 @@
 // Factura · E2E de ESCRITURA en el navegador (Chromium) contra Vite + API + MariaDB SINTÉTICAS (cuenta invoicewrite).
 // Prepara con la API real una requisición sintética «lista para facturar» (OC-QA-R###A/B recibidas al 100 % y entrega aceptada) y
 // después, desde la pantalla:
+//  0. RECEPCIÓN PARCIAL (autorizado 9 dic 2026): sin ninguna entrega aceptada la pantalla no deja facturar (dice qué falta por
+//     OC y no envía nada); con solo la OC A recibida y su entrega aceptada, la requisición aparece
+//     «facturable (recepción parcial)», el contexto lo explica por OC, se registra la factura y su detalle la marca
+//     «Recepción parcial» con lo pendiente en el historial (luego se elimina lógicamente y se completa la recepción);
 //  1. FACTURAR (tarjeta 3) → registro con el XML del CFDI (el UUID se llena solo): el primer POST se corta (sin respuesta) y el
 //     reintento reutiliza la MISMA Idempotency-Key (multipart/form-data con «payload» + «file»); formulario limpio y bloqueado;
 //  2. el archivo XML se abre desde el almacenamiento privado (texto plano), edición con If-Match (Pagada + observaciones → v2);
@@ -67,27 +71,100 @@ const qty = v => String(Number(v));
     const ws = await api('/api/v1/invoices/write-status');
     if (ws.code !== 'OK') throw new Error(`write-status de Factura ${ws.code}: la cuenta invoicewrite no está habilitada.`);
 
-    // ---------- Preparación (API real): OC-QA-R###A/B recibidas al 100 % + entrega completa aceptada ----------
+    // ---------- Preparación (API real): OC A recibida al 100 % + entrega PARCIAL aceptada (la OC B sigue sin recepción) ----------
     const orders = (await api('/api/v1/reception/orders?q=OC-QA-R&page=1&page_size=50')).items.filter(o => /^OC-QA-R\d{3}[AB]$/.test(o.folio) && !Number(o.receipt_count)).sort((a, b) => b.folio.localeCompare(a.folio));
     const pa = orders.find(o => o.folio.endsWith('A') && orders.some(x => x.folio === `${o.folio.slice(0, -1)}B`));
     if (!pa) throw new Error('Sin OC sintéticas nuevas «OC-QA-R###A/B»: ejecuta seed_reception.sql antes de esta prueba.');
     const pb = orders.find(o => o.folio === `${pa.folio.slice(0, -1)}B`);
     const reqFolio = `QA-RCV-REQ-${pa.folio.slice(7, 10)}`;
-    for (const po of [pa, pb]) {
+    const receive = async po => {
       const d = await api(`/api/v1/reception/orders/${po.id}`);
       const x = await send('POST', '/api/v1/reception/receipts', { purchase_order_id: po.id, receipt_date: today, type: 'total', quality: 'conforme', documentation: 'completa', evidence: 'REM-QA-FAC-UI', notes: '', lines: d.items.map(i => ({ line_number: i.line_number, received: qty(i.quantity), rejected: '0' })), photos: [] });
       check(`preparación: recepción total de ${po.folio} (201)`, x.status === 201, JSON.stringify(x.body).slice(0, 200));
-    }
+    };
     const c1 = (await api('/api/v1/reception/deliverable?client=all')).clients.find(c => c.name === 'Cliente Sintético Uno');
-    const dreq = (await api(`/api/v1/reception/deliverable?client=${c1.id}`)).requisitions.find(r => r.folio === reqFolio);
-    const dx = await send('POST', '/api/v1/reception/deliveries', { client_id: c1.id, type: 'complete', delivery_date: today, place: 'Almacén sintético QA', acceptance: 'accepted',
-      lines: dreq.items.filter(i => i.available > 0).map(i => ({ requisition_id: dreq.id, item_id: i.id, quantity: qty(i.available) })), evidence: 'ACUSE-QA-FAC-UI', notes: '',
-      delivered_by: { name: 'QA Entrega Contratista', position: 'Almacenista' }, received_by: { name: 'QA Recibe Cliente', position: 'Residente de obra', company: 'Cliente Sintético Uno' },
-      signatures: { deliverer: { image: purl(png(120, 40, 7)), consent: true }, receiver: { image: purl(png(120, 40, 71)), consent: true } }, photos: [] });
-    check(`preparación: entrega completa aceptada de ${reqFolio} (201)`, dx.status === 201, JSON.stringify(dx.body).slice(0, 200));
+    const deliver = async (type, seed) => {
+      const dreq = (await api(`/api/v1/reception/deliverable?client=${c1.id}`)).requisitions.find(r => r.folio === reqFolio);
+      const dx = await send('POST', '/api/v1/reception/deliveries', { client_id: c1.id, type, delivery_date: today, place: 'Almacén sintético QA', acceptance: 'accepted',
+        lines: dreq.items.filter(i => i.available > 0).map(i => ({ requisition_id: dreq.id, item_id: i.id, quantity: qty(i.available) })), evidence: 'ACUSE-QA-FAC-UI', notes: '',
+        delivered_by: { name: 'QA Entrega Contratista', position: 'Almacenista' }, received_by: { name: 'QA Recibe Cliente', position: 'Residente de obra', company: 'Cliente Sintético Uno' },
+        signatures: { deliverer: { image: purl(png(120, 40, seed)), consent: true }, receiver: { image: purl(png(120, 40, seed + 64)), consent: true } }, photos: [] });
+      check(`preparación: entrega ${type === 'complete' ? 'completa' : 'parcial'} aceptada de ${reqFolio} (201)`, dx.status === 201, JSON.stringify(dx.body).slice(0, 200));
+      return dx.body;
+    };
+    const NUM = `QA-UI-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const pReq = (await api('/api/v1/invoices/requisitions')).items.find(r => r.folio === reqFolio);
+    const pform = page.getByTestId('invoice-form'); const pf = l => pform.getByLabel(l, { exact: true });
+    const selReq = page.getByLabel('Requisición entregada y aceptada');
+    const openRegister = async () => {
+      await page.locator('nav button').filter({ hasText: /^.{0,3}Factura$/ }).click();
+      await page.getByRole('button', { name: /Registro de factura/ }).first().click();
+      await selReq.locator('option', { hasText: reqFolio }).waitFor({ state: 'attached' });
+      const t = flat(await selReq.locator('option', { hasText: reqFolio }).innerText());
+      await selReq.selectOption(pReq.id); await page.getByTestId('invoice-readiness').waitFor();
+      return t;
+    };
+    const fillPartial = async () => {
+      await pf('Número de factura').fill(`${NUM}-P`);
+      await pf('Emisor / razón social').fill('Contratista Sintético QA');
+      await pf('Subtotal').fill('500'); await pf('Impuestos').fill('80');
+      await pform.getByRole('button', { name: /Calcular total/ }).click();
+      await pform.getByLabel('Archivo de la factura').setInputFiles({ name: 'Factura parcial QA UI.pdf', mimeType: 'application/pdf', buffer: pdf(`${NUM}-P`) });
+    };
+
+    // ---------- 0a · Sin ninguna entrega aceptada: no se puede facturar (la pantalla no envía nada) ----------
+    const optBlocked = await openRegister();
+    check('selector: sin recepciones la requisición aparece «recepción pendiente»', optBlocked.endsWith('recepción pendiente'), optBlocked);
+    const bTxt = flat(await page.getByTestId('invoice-context').innerText());
+    check('contexto bloqueado: cada OC con lo que falta y el mínimo (una entrega aceptada)', await page.getByTestId('invoice-readiness').getAttribute('data-state') === 'blocked'
+      && [pa, pb].every(o => bTxt.includes(`${o.folio}: sin recepción, entrega sin aceptación del cliente`)) && bTxt.includes('se necesita al menos una entrega aceptada'), bTxt);
+    await fillPartial();
+    await pform.getByRole('button', { name: /Guardar factura/ }).click();
+    const bMsg = flat(await page.getByTestId('invoice-save-msg').innerText());
+    check('Guardar sin entrega aceptada: «no tiene ninguna entrega aceptada por el cliente» y no se envía el POST', bMsg.includes('aún no puede facturarse: no tiene ninguna entrega aceptada por el cliente')
+      && bMsg.includes(`${pb.folio}: sin recepción`) && writes.filter(w => w.method === 'POST').length === 0, bMsg);
+
+    // ---------- 0b · Recepción parcial: OC A recibida y su entrega aceptada → facturable ----------
+    await receive(pa);
+    const dpart = await deliver('partial', 3);
+    await page.goto(UI + '/'); await page.locator('nav button').first().waitFor({ timeout: 20000 });
+    const optText = await openRegister();
+    check('selector: la requisición aparece «facturable (recepción parcial)»', optText.endsWith('facturable (recepción parcial)'), optText);
+    const pctx = page.getByTestId('invoice-readiness');
+    const pTxt = flat(await page.getByTestId('invoice-context').innerText());
+    check('contexto: facturable con recepción parcial, pendiente por OC y que se marcará en el historial', await pctx.getAttribute('data-state') === 'partial'
+      && pTxt.includes('Facturable con recepción parcial') && pTxt.includes(`${pb.folio}: sin recepción, entrega sin aceptación del cliente`) && !pTxt.includes(`${pa.folio}:`)
+      && pTxt.includes('quedará marcada como «recepción parcial»') && pTxt.includes(dpart.folio), pTxt);
+    await fillPartial();
+    check('sin error de requisición antes de guardar (lo parcial no bloquea)', await pform.getByRole('alert').count() === 0);
+    const pres = page.waitForResponse(r => r.url().endsWith('/api/v1/invoices') && r.request().method() === 'POST');
+    await pform.getByRole('button', { name: /Guardar factura/ }).click();
+    const pr = await pres; const pinv = await pr.json();
+    await page.waitForFunction(() => { const m = document.querySelector('[data-testid="invoice-save-msg"]'); return m && m.dataset.kind !== 'info'; });
+    const pmsg = flat(await page.getByTestId('invoice-save-msg').innerText());
+    check('factura con recepción parcial guardada (201, reception_scope=partial)', pr.status() === 201 && pinv.reception_scope === 'partial', JSON.stringify(pinv).slice(0, 300));
+    check('mensaje de éxito: marcada como «recepción parcial» con lo pendiente', pmsg.includes(`Factura ${pinv.folio} registrada en MariaDB`) && pmsg.includes(`Marcada como «recepción parcial» en su historial (pendiente: ${pb.folio}: sin recepción`), pmsg);
+    await shot(page, 'facw_0_parcial');
+    await page.getByRole('button', { name: /Matriz de facturas/ }).first().click();
+    await page.getByTestId('invoice-matrix').locator('[data-testid="invoice-client-card"][data-client="Cliente Sintético Uno"]').getByRole('button', { name: /Abrir matriz/ }).click();
+    await page.getByRole('searchbox', { name: 'Buscar', exact: true }).fill(`${NUM}-P`);
+    const rowP = page.getByRole('row').filter({ hasText: pinv.folio }); await rowP.waitFor();
+    await rowP.getByRole('button', { name: /Ver$/ }).click();
+    await page.getByTestId('invoice-history').waitFor();
+    const pHist = flat(await page.getByTestId('invoice-history').innerText());
+    check('detalle: insignia «Recepción parcial» y el historial con lo pendiente y la entrega aceptada', await page.getByTestId('invoice-detail-partial').count() === 1
+      && pHist.includes(`Recepción parcial: ${pb.folio}: sin recepción, entrega sin aceptación del cliente (entrega aceptada: ${dpart.folio})`), pHist);
+    await page.getByRole('dialog', { name: 'Detalle de factura' }).getByRole('button', { name: 'Cerrar' }).click();
+    // La factura parcial sintética se elimina (lógicamente) y se completa la recepción para seguir con la requisición lista.
+    const pdel = await send('DELETE', `/api/v1/invoices/${pinv.id}`, { confirm_number: `${NUM}-P`, reason: 'Factura parcial sintética de la prueba E2E' }, { 'If-Match': '"1"' });
+    check('la factura parcial sintética se elimina lógicamente (200)', pdel.status === 200 && pdel.body.deleted === true, JSON.stringify(pdel.body).slice(0, 200));
+    writes.length = 0;
+    await receive(pb);
+    await deliver('complete', 7);
     const req = (await api('/api/v1/invoices/requisitions')).items.find(r => r.folio === reqFolio);
     check(`${reqFolio} lista para facturar`, req && req.ready && !req.invoiced, JSON.stringify(req));
-    const NUM = `QA-UI-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    await page.goto(UI + '/');
+    await page.locator('nav button').first().waitFor({ timeout: 20000 });
 
     // ---------- 1 · FACTURAR → registro con el XML del CFDI (corte de red + reintento con la misma clave) ----------
     await page.locator('nav button').filter({ hasText: /^.{0,3}Factura$/ }).click();

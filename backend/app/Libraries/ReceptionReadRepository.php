@@ -22,6 +22,9 @@ use RuntimeException;
  *   receipt (Apps Script "clientAccept").
  * - Ready to invoice mirrors stage 6 of the Apps Script matrix: every current, non-cancelled PO of the requisition is
  *   received at 100 % with accepted delivery, and the requisition has no non-cancelled invoice.
+ * - Invoiceable (partial billing authorized by the user, 9 Dec 2026): ready, or at least one delivery accepted by the client
+ *   (a non-cancelled delivery format with items of the requisition, or the accepted delivery/legacy acceptance of one of its
+ *   POs). Invoicing before stage 6 is complete is recorded as «recepción parcial» in the invoice history.
  */
 final class ReceptionReadRepository
 {
@@ -566,6 +569,19 @@ final class ReceptionReadRepository
         foreach ($orders as $o) {
             $bySeries[$o['series_id']] = $o;
         }
+        // Accepted, non-cancelled delivery formats that carry items of each requisition (minimum to invoice with a partial receipt).
+        $acceptedDeliveries = [];
+        foreach ($this->rows(<<<'SQL'
+            SELECT DISTINCT di.requisition_id,d.folio,d.acceptance_status,d.delivery_date,d.id
+            FROM delivery_items di JOIN deliveries d ON d.id=di.delivery_id AND d.organization_id=di.organization_id
+            JOIN business_entities e ON e.id=d.id AND e.organization_id=d.organization_id
+            WHERE di.organization_id=? AND e.archived_at IS NULL AND LOWER(COALESCE(d.legacy_status,d.status_code,'')) NOT IN ('cancelada','cancelled')
+            ORDER BY d.delivery_date,d.id
+            SQL, [$org]) as $d) {
+            if (self::isAccepted($d['acceptance_status'])) {
+                $acceptedDeliveries[(int) $d['requisition_id']][] = (string) $d['folio'];
+            }
+        }
         $reqs = [];
         foreach ($links as $l) {
             $o = $bySeries[$l['series_id']] ?? null;
@@ -578,7 +594,29 @@ final class ReceptionReadRepository
             $reqs[$l['req_id']]['received'] = $reqs[$l['req_id']]['received'] && $received;
             $reqs[$l['req_id']]['accepted'] = $reqs[$l['req_id']]['accepted'] && $accepted;
         }
-        return array_values(array_map(static fn ($r) => ['purchase_orders' => implode(', ', array_unique($r['purchase_orders'])), 'ready' => $r['received'] && $r['accepted'], 'orders' => array_values($r['orders'] ?? [])] + $r, $reqs));
+        $out = [];
+        foreach ($reqs as $reqId => $r) {
+            $orders = array_values($r['orders'] ?? []);
+            $ready = $r['received'] && $r['accepted'];
+            $deliveries = array_values(array_unique($acceptedDeliveries[$reqId] ?? []));
+            // Invoiceable (user-authorized partial billing): ready, or at least one delivery accepted by the client — a delivery
+            // format of this requisition, or the accepted delivery/legacy acceptance of one of its purchase orders.
+            $invoiceable = $ready || $deliveries !== [] || array_filter($orders, static fn ($o) => $o['accepted']) !== [];
+            $out[] = ['purchase_orders' => implode(', ', array_unique($r['purchase_orders'])), 'ready' => $ready, 'invoiceable' => $invoiceable,
+                'accepted_deliveries' => $deliveries, 'orders' => $orders] + $r;
+        }
+        return $out;
+    }
+
+    /**
+     * Reception snapshot stored with an invoice recorded in SupplyFlow: «complete» (stage 6 done) or «partial» (invoiced with
+     * at least one accepted delivery while some purchase orders are still pending), with what was pending at that moment.
+     */
+    public static function receptionScope(array $ready): array
+    {
+        $accepted = array_values(array_map(static fn ($o) => $o['folio'], array_filter($ready['orders'] ?? [], static fn ($o) => $o['received'] && $o['accepted'])));
+        return ['scope' => $ready['ready'] ? 'complete' : 'partial', 'accepted_deliveries' => $ready['accepted_deliveries'] ?? [],
+            'complete_orders' => $accepted, 'pending' => $ready['ready'] ? [] : self::readinessIssues($ready)];
     }
 
     /**

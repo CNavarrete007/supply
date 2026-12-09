@@ -469,11 +469,13 @@ final class InvoiceWriteRepository
     /**
      * Tarjeta 1 · «Registro de factura».
      * @param array{id:int,session_id:int,public_id:string} $actor
+     * @param array{scope:string,accepted_deliveries:list<string>,complete_orders:list<string>,pending:list<string>}|null $reception
+     *        estado de recepción al facturar (ReceptionReadRepository::receptionScope); «partial» queda marcado en el historial.
      */
-    public function create(int $org, array $actor, array $p, string $key): array
+    public function create(int $org, array $actor, array $p, string $key, ?array $reception = null): array
     {
         $actorId = (int) $actor['id'];
-        return $this->atomic($org, $actorId, 'invoice.create', $key, InvoiceWriteInput::fingerprint($p), 201, function () use ($org, $actorId, $p): array {
+        return $this->atomic($org, $actorId, 'invoice.create', $key, InvoiceWriteInput::fingerprint($p), 201, function () use ($org, $actorId, $p, $reception): array {
             $p = self::withXmlUuid($p);
             $this->assertUuidFits($p['fiscal_uuid']);
             $req = $this->one("SELECT r.id,r.folio,r.client_id,c.legal_name AS client_name FROM requisitions r JOIN business_entities re ON re.id=r.id AND re.organization_id=r.organization_id
@@ -512,12 +514,18 @@ final class InvoiceWriteRepository
             $after = ['folio' => $folio, 'requisition' => $req['folio'], 'client' => $req['client_name'], 'purchase_orders' => array_column($pos, 'folio')] + self::trace(self::snapshot($p))
                 + ['document_revision_number' => 1, 'file' => ['name' => $fileOut['name'], 'mime' => $fileOut['mime'], 'sha256' => $fileOut['sha256']],
                     'recorded_by' => ['name' => $actorRow['name'] ?? null, 'email' => $actorRow['email'] ?? null]];
+            $partial = ($reception['scope'] ?? null) === 'partial';
+            if ($reception) {
+                $after['reception'] = $reception;
+            }
             $this->event($org, $id, $actorId, 'invoice.recorded', null, $p['status'], $folio . ' · ' . $p['invoice_number'] . ' · ' . $req['folio'] . ' · ' . self::dec($p['total']) . ' ' . $p['currency']
-                . ' · ' . InvoiceWriteInput::STATUSES[$p['status']], $after, $now);
+                . ' · ' . InvoiceWriteInput::STATUSES[$p['status']] . ($partial ? ' · Recepción parcial: ' . implode('; ', $reception['pending'])
+                . ($reception['accepted_deliveries'] ? ' (entrega aceptada: ' . implode(', ', $reception['accepted_deliveries']) . ')' : '') : ''), $after, $now);
             $this->audit($org, $id, $actorId, 'invoice.create', null, $after, 1, $now);
             return ['id' => $public, 'folio' => $folio, 'invoice_number' => $p['invoice_number'], 'requisition' => $req['folio'], 'client_name' => $req['client_name'],
                 'purchase_orders' => array_column($pos, 'folio'), 'total' => self::dec($p['total']), 'currency' => $p['currency'], 'status' => $p['status'], 'version' => 1,
-                'document_revision_number' => 1, 'file' => $fileOut, 'subtotal_derived' => ! $p['subtotal_given'], 'recorded_at' => self::iso($now), 'replayed' => false];
+                'document_revision_number' => 1, 'file' => $fileOut, 'subtotal_derived' => ! $p['subtotal_given'], 'recorded_at' => self::iso($now),
+                'reception_scope' => $reception['scope'] ?? null, 'reception_pending' => $partial ? $reception['pending'] : [], 'replayed' => false];
         });
     }
 

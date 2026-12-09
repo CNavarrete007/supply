@@ -232,13 +232,17 @@ final class InvoiceWriteController extends BaseController
                 return $this->fail(404, 'REQUISITION_NOT_FOUND', 'La requisición no existe o ya no está disponible.', ['field' => 'requisition']);
             }
             $ready = $ctx['readiness'] ?? null;
-            if (! $ready || ! $ready['ready']) {
-                // Etapa 6 → 7: cada OC vigente recibida al 100 % y con entrega aceptada por el cliente; el motivo se da por OC.
-                $why = implode('; ', ReceptionReadRepository::readinessIssues($ready));
-                return $this->fail(409, 'REQUISITION_NOT_READY', 'La requisición ' . $ctx['requisition']['folio'] . ' aún no puede facturarse: ' . $why
-                    . '. Completa la recepción al 100 % y la entrega aceptada en Recepción y Entrega.', ['field' => 'requisition']);
+            if (! $ready) {
+                return $this->fail(409, 'REQUISITION_NOT_READY', 'La requisición ' . $ctx['requisition']['folio'] . ' aún no puede facturarse: no tiene órdenes de compra vigentes.', ['field' => 'requisition']);
             }
-            $out = (new InvoiceWriteRepository())->create($org, $this->actorRef(), $p, $key);
+            if (! ($ready['invoiceable'] ?? false)) {
+                // Mínimo autorizado: al menos una entrega aceptada por el cliente (la recepción al 100 % ya no se exige); el motivo se da por OC.
+                $why = implode('; ', ReceptionReadRepository::readinessIssues($ready));
+                return $this->fail(409, 'REQUISITION_NOT_READY', 'La requisición ' . $ctx['requisition']['folio'] . ' aún no puede facturarse: no tiene ninguna entrega aceptada por el cliente (' . $why
+                    . '). Registra la recepción y el formato de entrega firmado y aceptado por el cliente en Recepción y Entrega.', ['field' => 'requisition']);
+            }
+            // Recepción parcial (no todas las OC recibidas al 100 % y aceptadas): se factura y queda marcada en el historial.
+            $out = (new InvoiceWriteRepository())->create($org, $this->actorRef(), $p, $key, ReceptionReadRepository::receptionScope($ready));
             return $this->reply($out['replayed'] ? 200 : 201, $out);
         } catch (Throwable $e) {
             return $this->handle($e, 'INVALID_INVOICE');

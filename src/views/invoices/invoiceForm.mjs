@@ -113,11 +113,26 @@ export function readinessIssues(readiness, en = false) {
   return out;
 }
 
+/**
+ * Can the requisition be invoiced? Minimum authorized by the user (9 Dec 2026): at least one delivery accepted by the client
+ * (`invoiceable` from the API); a 100 % receipt is no longer required. An older API without the flag falls back to `ready`.
+ */
+export function canInvoice(r) {
+  if (!r) return false;
+  return r.invoiceable === undefined ? !!r.ready : !!r.invoiceable;
+}
+
+/** Invoiceable before stage 6 is complete: the invoice is recorded as «recepción parcial». */
+export function partialReception(r) {
+  return !!r && canInvoice(r) && !r.ready;
+}
+
 /** Short state for the requisition selector. */
 export function readinessLabel(r, en = false) {
   const m = (es, e) => (en ? e : es);
   return r.invoiced ? m('facturada', 'invoiced') : r.ready ? m('lista para facturar', 'ready to invoice')
-    : !r.received ? m('recepción pendiente', 'receipt pending') : m('aceptación del cliente pendiente', 'client acceptance pending');
+    : canInvoice(r) ? m('facturable (recepción parcial)', 'invoiceable (partial receipt)')
+      : !r.received ? m('recepción pendiente', 'receipt pending') : m('aceptación del cliente pendiente', 'client acceptance pending');
 }
 
 export function computeTotal(f) {
@@ -134,7 +149,8 @@ export function validateInvoice(f, { readiness = null, invoices = [], editing = 
   const m = (es, e) => (en ? e : es);
   const errors = {}; const warnings = [];
   if (!f.requisition) errors.requisition = m('Selecciona la requisición entregada y aceptada.', 'Select the delivered and accepted requisition.');
-  else if (readiness && !readiness.ready && !editing) errors.requisition = m(`La requisición aún no puede facturarse: ${readinessIssues(readiness).join('; ')}. Completa la recepción al 100 % y la entrega aceptada en Recepción y Entrega.`, `The requisition cannot be invoiced yet: ${readinessIssues(readiness, true).join('; ')}. Complete the 100% receipt and the accepted delivery in Receiving and Delivery.`);
+  else if (readiness && !canInvoice(readiness) && !editing) errors.requisition = m(`La requisición aún no puede facturarse: no tiene ninguna entrega aceptada por el cliente (${readinessIssues(readiness).join('; ')}). Registra la recepción y el formato de entrega firmado y aceptado por el cliente en Recepción y Entrega.`, `The requisition cannot be invoiced yet: it has no delivery accepted by the client (${readinessIssues(readiness, true).join('; ')}). Record the receipt and the signed delivery form accepted by the client in Receiving and Delivery.`);
+  else if (readiness && partialReception(readiness) && !editing) warnings.push(m(`Recepción parcial: ${readinessIssues(readiness).join('; ')}. La factura se guardará marcada como «recepción parcial» en su historial.`, `Partial receipt: ${readinessIssues(readiness, true).join('; ')}. The invoice will be recorded as "partial receipt" in its history.`));
   const number = clean(f.number);
   if (!number) errors.number = m('Indica el número de factura.', 'Enter the invoice number.');
   else if (!NUMBER.test(number)) errors.number = m('Número inválido (letras, números, espacio, punto, guion o diagonal; máximo 40).', 'Invalid number (letters, numbers, space, dot, dash or slash; max 40).');

@@ -1,7 +1,7 @@
 // Factura · tarjeta 1 "Registro de factura": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, uuidKey, uuidPayload, UUID_EXAMPLE, invoiceEditState, operationPrint, readinessIssues, readinessLabel } from '../../src/views/invoices/invoiceForm.mjs';
+import { CURRENCIES, STATUSES, FORM_STATUSES, FILE_MAX, ACK_LOCKED_FIELDS, emptyInvoice, fromInvoice, contextDefaults, computeTotal, validateInvoice, changedInvoiceFields, previewType, fileSize, invoicePayload, xmlUuid, normalizeUuid, uuidProblem, uuidKey, uuidPayload, UUID_EXAMPLE, invoiceEditState, operationPrint, readinessIssues, readinessLabel, canInvoice, partialReception } from '../../src/views/invoices/invoiceForm.mjs';
 
 const TODAY = '2026-11-18';
 const READY = { ready: true, received: true, accepted: true };
@@ -53,13 +53,31 @@ test('obligatorios: requisición, número, emisión, total y archivo', () => {
   assert.equal(r.ok, false); assert.equal(r.first, r.errors.requisition);
 });
 
-test('la requisición debe estar recibida al 100 % y aceptada (salvo actualización de una existente)', () => {
+test('la requisición necesita al menos una entrega aceptada (salvo actualización de una existente)', () => {
   assert.match(v(good(), { readiness: NOT_READY }).errors.requisition, /no puede facturarse/);
+  assert.match(v(good(), { readiness: { ...NOT_READY, invoiceable: false } }).errors.requisition, /no tiene ninguna entrega aceptada por el cliente/);
   assert.equal(v(good({ file: null }), { readiness: NOT_READY, editing: A1 }).errors.requisition, undefined);
 });
 
+test('recepción parcial: con una entrega aceptada se puede facturar y se avisa (sin bloquear)', () => {
+  const P = { ready: false, invoiceable: true, received: false, accepted: false, accepted_deliveries: ['ENT-2026-0004'], orders: [
+    { folio: 'OC-2026-0031', received_percent: 100, receipts: 1, received: true, accepted: true, authorized: true },
+    { folio: 'OC-2026-0032', received_percent: 0, receipts: 0, received: false, accepted: false, authorized: true }] };
+  assert.equal(canInvoice(P), true); assert.equal(partialReception(P), true);
+  const r = v(good(), { readiness: P });
+  assert.equal(r.errors.requisition, undefined); assert.equal(r.ok, true);
+  assert.ok(r.warnings.includes('Recepción parcial: OC-2026-0032: sin recepción, entrega sin aceptación del cliente. La factura se guardará marcada como «recepción parcial» en su historial.'), r.warnings);
+  assert.ok(validateInvoice(good(), { readiness: P, invoices: INVS, today: TODAY }, true).warnings.some(w => w.startsWith('Partial receipt: OC-2026-0032: no receipt')));
+  assert.equal(v(good({ file: null }), { readiness: P, editing: A1 }).warnings.some(w => w.startsWith('Recepción parcial')), false); // la edición no lo repite
+  assert.equal(readinessLabel(P), 'facturable (recepción parcial)'); assert.equal(readinessLabel(P, true), 'invoiceable (partial receipt)');
+  assert.equal(readinessLabel({ ...P, invoiced: true }), 'facturada');
+  // lista para facturar: sin aviso; API anterior sin «invoiceable»: se usa «ready»
+  assert.equal(partialReception(READY), false); assert.equal(v(good()).warnings.some(w => w.startsWith('Recepción parcial')), false);
+  assert.equal(canInvoice({ ready: true }), true); assert.equal(canInvoice({ ready: false }), false); assert.equal(canInvoice(null), false);
+});
+
 test('motivo por OC cuando la requisición no puede facturarse (mismo texto que el 409 del servidor)', () => {
-  const R = { ready: false, received: false, accepted: false, orders: [
+  const R = { ready: false, invoiceable: false, received: false, accepted: false, orders: [
     { folio: 'OC-2026-0031', received_percent: 0, receipts: 0, received: false, accepted: false, authorized: true },
     { folio: 'OC-2026-0032', received_percent: 100, receipts: 1, received: true, accepted: false, authorized: true },
     { folio: 'OC-2026-0033', received_percent: 40.5, receipts: 1, received: false, accepted: true, authorized: true },
@@ -69,10 +87,10 @@ test('motivo por OC cuando la requisición no puede facturarse (mismo texto que 
   assert.deepEqual(readinessIssues(R), ['OC-2026-0031: sin recepción, entrega sin aceptación del cliente', 'OC-2026-0032: entrega sin aceptación del cliente',
     'OC-2026-0033: recibida al 40.5 %', 'OC-2026-0034: sin autorizar y sin recepción, entrega sin aceptación del cliente', 'OC-2026-0035: recepción sin porcentaje registrado']);
   const e = v(good(), { readiness: R }).errors.requisition;
-  assert.match(e, /^La requisición aún no puede facturarse: OC-2026-0031: sin recepción, entrega sin aceptación del cliente; OC-2026-0032: /);
-  assert.match(e, /Completa la recepción al 100 % y la entrega aceptada en Recepción y Entrega\.$/);
+  assert.match(e, /^La requisición aún no puede facturarse: no tiene ninguna entrega aceptada por el cliente \(OC-2026-0031: sin recepción, entrega sin aceptación del cliente; OC-2026-0032: /);
+  assert.match(e, /\)\. Registra la recepción y el formato de entrega firmado y aceptado por el cliente en Recepción y Entrega\.$/);
   assert.ok(!e.includes('OC-2026-0036'));
-  assert.match(validateInvoice(good(), { readiness: R, invoices: INVS, today: TODAY }, true).errors.requisition, /cannot be invoiced yet: OC-2026-0031: no receipt, delivery not accepted by the client/);
+  assert.match(validateInvoice(good(), { readiness: R, invoices: INVS, today: TODAY }, true).errors.requisition, /cannot be invoiced yet: it has no delivery accepted by the client \(OC-2026-0031: no receipt, delivery not accepted by the client/);
   assert.deepEqual(readinessIssues({ ready: false, received: true, accepted: false }), ['entrega no aceptada']); // respuesta sin detalle por OC
   assert.deepEqual(readinessIssues({ ready: true, received: true, accepted: true, orders: [] }), []);
   assert.equal(readinessLabel({ ready: false, received: false, accepted: false }), 'recepción pendiente');

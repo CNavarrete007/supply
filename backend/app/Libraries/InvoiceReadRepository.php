@@ -197,10 +197,13 @@ final class InvoiceReadRepository
         unset($a);
         // Historial (registro, ediciones, revisiones del archivo, cancelación): eventos del flujo de la factura.
         $history = $this->rows(<<<'SQL'
-            SELECT we.action_code AS action,we.from_state,we.to_state,we.comment_text AS comment,we.occurred_at,p.display_name AS actor
+            SELECT we.action_code AS action,we.from_state,we.to_state,we.comment_text AS comment,we.occurred_at,p.display_name AS actor,
+                   JSON_VALUE(we.payload_json,'$.reception.scope') AS reception_scope
             FROM workflow_events we LEFT JOIN users u ON u.id=we.actor_user_id AND u.organization_id=we.organization_id LEFT JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
             WHERE we.organization_id=? AND we.entity_id=? AND we.workflow_code='invoice' ORDER BY we.occurred_at,we.id
             SQL, [$org, $dbId]);
+        // Recepción al facturar (facturas registradas en SupplyFlow): «partial» = se facturó con recepción parcial (null en importadas).
+        $inv['reception_scope'] = array_values(array_filter(array_column(array_filter($history, static fn ($h) => $h['action'] === 'invoice.recorded'), 'reception_scope')))[0] ?? null;
         return ['item' => $inv, 'purchase_orders' => $pos, 'acknowledgments' => $acks, 'history' => $history];
     }
 
@@ -235,7 +238,8 @@ final class InvoiceReadRepository
     public function requisitions(int $org): array
     {
         $items = (new ReceptionReadRepository($this->db))->readiness($org);
-        usort($items, static fn ($a, $b) => [! $a['ready'] || $a['invoiced'], $a['folio']] <=> [! $b['ready'] || $b['invoiced'], $b['folio']]);
+        // Primero las listas para facturar, luego las facturables con recepción parcial (al menos una entrega aceptada), luego el resto.
+        usort($items, static fn ($a, $b) => [! $a['ready'] || $a['invoiced'], ! $a['invoiceable'] || $a['invoiced'], $a['folio']] <=> [! $b['ready'] || $b['invoiced'], ! $b['invoiceable'] || $b['invoiced'], $b['folio']]);
         return ['items' => $items];
     }
 

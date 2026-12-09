@@ -266,7 +266,14 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await shot(page, 'fac_1_registro');
     await form.getByRole('button', { name: /Quitar archivo/ }).click();
     check('"Quitar archivo" limpia la selección', (await page.getByTestId('invoice-file').innerText()).includes('No se ha cargado ningún archivo de factura.') && await form.getByLabel('Archivo de la factura').inputValue() === '');
-    const r2 = reqs.items.find(x => !x.ready && x.id !== r.id) || reqs.items.find(x => !x.ready);
+    // Facturable con recepción parcial (al menos una entrega aceptada, autorizado 9 dic 2026): etiqueta propia en el selector.
+    const rp = reqs.items.find(x => x.invoiceable && !x.ready && !x.invoiced);
+    if (rp) {
+      const op = await page.getByLabel('Requisición entregada y aceptada').locator(`option[value="${rp.id}"]`).innerText();
+      check('selector: «facturable (recepción parcial)» cuando tiene una entrega aceptada', op.endsWith('facturable (recepción parcial)'), op);
+    }
+    const blocked = x => x.invoiceable === undefined ? !x.ready : !x.invoiceable;
+    const r2 = reqs.items.find(x => blocked(x) && x.id !== r.id) || reqs.items.find(blocked);
     if (r2) {
       await page.getByLabel('Requisición entregada y aceptada').selectOption(r2.id); await page.getByTestId('invoice-context').getByText(r2.folio).first().waitFor();
       check('requisición no lista: advierte recepción/aceptación pendiente', flat(await page.getByTestId('invoice-context').innerText()).match(/Recepción incompleta|Entrega no aceptada/));
@@ -278,7 +285,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
       check('al cambiar de requisición conserva lo capturado y toma el receptor nuevo', await iv('Número de factura') === 'QA-E2E-1058' && await iv('Receptor / razón social') === r2.client_name);
       await form.getByRole('button', { name: /Guardar factura/ }).click();
       const nr = await page.getByTestId('invoice-save-msg').innerText();
-      check('requisición no lista: no puede facturarse y dice qué OC y qué falta', nr.includes('no puede facturarse') && (r2.orders || []).filter(o => !o.received || !o.accepted).every(o => nr.includes(`${o.folio}:`)) && nr.includes('Completa la recepción al 100 %'), nr);
+      check('requisición sin entrega aceptada: no puede facturarse y dice qué OC y qué falta', nr.includes('no puede facturarse') && (r2.orders || []).filter(o => !o.received || !o.accepted).every(o => nr.includes(`${o.folio}:`)) && nr.includes('no tiene ninguna entrega aceptada por el cliente'), nr);
     }
     await form.getByRole('button', { name: /Limpiar/ }).click();
     check('Limpiar: requisición y campos vacíos', await page.getByLabel('Requisición entregada y aceptada').inputValue() === '' && await iv('Número de factura') === '' && await iv('Subtotal') === '' && await page.getByText('Selecciona una requisición entregada y aceptada para cargar su contexto.').isVisible());
