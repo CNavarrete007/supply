@@ -92,8 +92,29 @@ cuenta existente solo **agrega** los 6 permisos que faltan.
 
 1. **Código:** `git pull origin claude/sharp-hawking-rmk7kl`. La API y la herramienta montan el código desde la carpeta del
    proyecto: **no** hace falta reconstruir ni recrear la API.
-2. **Variables, overlays y respaldo:** igual que el paso 2 de `docs/usuarios/ALTA_USUARIOS.md` (puedes cambiar el nombre del
-   archivo a `antes-roles-...sql`). El respaldo debe pesar varios MB; si es 0 o hay error, **detenerse**.
+2. **Variables, overlays y respaldo** (en la **misma ventana** de PowerShell donde harás los pasos 3 y 4: `$compose` solo existe
+   en esa ventana; si abres otra, repite este paso). Si `docker` responde `unknown flag: --profile`, es que `$compose` está
+   vacío: falta este paso.
+   ```powershell
+   cd C:\Dev\supply
+   $root = 'C:\Dev\supply'
+   $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR = 'C:\Dev\supply-docker-private'
+   $priv = $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR
+   $files = @('docker-compose.yml','compose.supply-db.yml','compose.supply-dev.yml','compose.supply-auth.yml',
+              'compose.supply-reqwrite.yml','compose.supply-recovery.yml','compose.supply-dbadmin.yml')
+   foreach ($o in 'catalogwrite','useradmin','mgmtwrite','quotewrite','servicewrite','powrite','receptionwrite','invoicewrite') {
+     if (Test-Path -LiteralPath (Join-Path $priv "secrets\$o-db-password.txt") -PathType Leaf) { $files += "compose.supply-$o.yml" }
+   }
+   $compose = @('compose','-p','supply','--project-directory',$root)
+   foreach ($f in $files) { $compose += @('-f', (Join-Path $root $f)) }
+   & docker.exe @compose --profile dev config --quiet; if ($LASTEXITCODE) { throw 'Compose inválido' }
+   $backup = Join-Path $priv ("backups\antes-roles-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".sql")
+   & docker.exe @compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/root_password) mariadb-dump -uroot --single-transaction --routines --triggers --events --default-character-set=utf8mb4 --result-file=/tmp/antes-roles.sql supplyflow_dev'
+   & docker.exe cp supply-db-1:/tmp/antes-roles.sql $backup
+   & docker.exe @compose exec -T db rm -f /tmp/antes-roles.sql
+   Get-Item $backup | Select-Object Name, Length
+   ```
+   El respaldo debe pesar varios MB; si es 0 o hay error, **detenerse**.
 3. **Comprobar sin cambiar nada:** debe responder `"error_code": "PRIVILEGES_INCOMPLETE"` (la cuenta tiene los 38). Si dice
    `SQL_CREDENTIAL_MISMATCH` o `UNEXPECTED_*`, **detenerse**.
    ```powershell
