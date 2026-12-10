@@ -1,0 +1,42 @@
+# U2 · Usuarios y roles (la organización —contratista activo— como opción propia: people.contractor_is_organization): SOLO la
+# herramienta de migración, en el perfil u2-tools. Exige U1 aplicada. No cambia los servicios (db, api, frontend, web), sus
+# volúmenes ni las cuentas. Uso, con respaldo previo (docs/usuarios/EMPRESA_CONTRATISTA.md):
+#   docker compose ... -f compose.supply-u2.yml --profile u2-tools run --rm u2-db-tools inspect | apply | verify
+services:
+  u2-db-tools:
+    profiles: ["u2-tools"]
+    build:
+      context: ./docker/supply-dev/db-provision
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/u2/u2.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: UTC
+    volumes:
+      - type: volume
+        source: supplyflow_db_socket
+        target: /run/mysqld
+        read_only: true
+      - type: bind
+        source: ./docker/supply-u2
+        target: /u2
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/manual
+        target: /migrations
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets
+        target: /run/supply-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m

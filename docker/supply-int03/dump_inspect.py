@@ -29,19 +29,22 @@ DDL_FILES = [Path('/docker/supply-db/sql/01_schema.sql'), Path('/migrations/manu
 C1_DDL = Path('/migrations/manual/C1_contractor_companies.sql')
 # U1 (10 dic 2026): people.contractor_company_id + 1 llave (exige C1); si el respaldo la trae se suma a lo esperado.
 U1_DDL = Path('/migrations/manual/U1_people_contractor_company.sql')
+# U2 (10 dic 2026): people.contractor_is_organization + 1 CHECK (exige U1); si el respaldo la trae se suma a lo esperado.
+U2_DDL = Path('/migrations/manual/U2_people_contractor_organization.sql')
 PMA_FOOTER = '/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;'
 
 
-def expected_from_repository(c1: bool = False, u1: bool = False) -> dict:
-    """Counts from the versioned DDL (+ C1 when the dump has contractor_companies, + U1 when people has contractor_company_id);
-    falls back to the 77/256/55 (78/260/57, 78/261/57 with U1) contract."""
-    files = DDL_FILES + ([C1_DDL] if c1 else []) + ([U1_DDL] if u1 else [])
+def expected_from_repository(c1: bool = False, u1: bool = False, u2: bool = False) -> dict:
+    """Counts from the versioned DDL (+ C1 when the dump has contractor_companies, + U1 when people has contractor_company_id,
+    + U2 when people has contractor_is_organization); falls back to the 77/256/55 (78/260/57, 78/261/57 with U1, 78/261/58
+    with U2) contract."""
+    files = DDL_FILES + ([C1_DDL] if c1 else []) + ([U1_DDL] if u1 else []) + ([U2_DDL] if u2 else [])
     if all(p.is_file() for p in files):
         ddl = '\n'.join(re.sub(r'--[^\n]*', '', p.read_text(encoding='utf8')) for p in files)
         return {'source': 'repository_ddl', 'tables': len(set(re.findall(r'CREATE TABLE\s+`?(\w+)', ddl))),
                 'foreign_keys': len(re.findall(r'\bFOREIGN KEY\b', ddl)),
                 'named_checks': len(set(re.findall(r'CONSTRAINT\s+`?(\w+)`?\s+CHECK', ddl)))}
-    return {'source': 'contract_constants', 'tables': 77 + c1, 'foreign_keys': 256 + 4 * c1 + u1, 'named_checks': 55 + 2 * c1}
+    return {'source': 'contract_constants', 'tables': 77 + c1, 'foreign_keys': 256 + 4 * c1 + u1, 'named_checks': 55 + 2 * c1 + u2}
 
 
 def inspect(path: Path) -> dict:
@@ -61,6 +64,7 @@ def inspect(path: Path) -> dict:
     header: list[str] = []
     hf2 = False
     u1 = False
+    u2 = False
     last_comment = ''
     last_line = ''
     with path.open('rb') as fh:
@@ -117,6 +121,8 @@ def inspect(path: Path) -> dict:
                 hf2 = True
             if re.search(r'CONSTRAINT `?fk_people_contractor_company`? FOREIGN KEY', line):
                 u1 = True
+            if re.match(r'\s*`contractor_is_organization` tinyint\(1\)', line):
+                u2 = True
     head = '\n'.join(header)
     fmt = 'phpmyadmin' if head.startswith('-- phpMyAdmin SQL Dump') else 'mariadb-dump' if re.search(r'^-- (MariaDB|MySQL) dump', head, re.M) else 'desconocido'
     complete = last_comment.startswith('-- Dump completed') if fmt == 'mariadb-dump' else (last_line == PMA_FOOTER and counts['commit'] > 0) if fmt == 'phpmyadmin' else False
@@ -125,10 +131,13 @@ def inspect(path: Path) -> dict:
                    'use': sorted(uses), 'r3_tables': {t: t in tables for t in R3_TABLES}, 'named_checks': len(checks),
                    'r3c1_hf2_check': hf2, 'counts': counts, 'completed_marker': complete})
     if 'contractor_companies' in tables:
-        expected = expected_from_repository(True, u1)
+        expected = expected_from_repository(True, u1, u1 and u2)
         report['expected'] = expected
         report['c1_contractor_companies'] = True
         report['u1_people_contractor_company'] = u1
+        report['u2_people_contractor_organization'] = u2
+        if u2 and not u1:
+            report['reasons'].append('U2_WITHOUT_U1')
     reasons, notes = report['reasons'], report['notes']
     if fmt == 'desconocido':
         reasons.append('UNKNOWN_DUMP_FORMAT_USE_MARIADB_DUMP_OR_PHPMYADMIN')

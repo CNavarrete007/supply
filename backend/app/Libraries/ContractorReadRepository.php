@@ -18,6 +18,9 @@ use Config\Database;
  * Since U1 (10 dec 2026, `people.contractor_company_id`), a person assigned to a registered company is personnel of THAT company
  * (its counts and «Personal / contactos»); the session organization keeps the people without company («uso general») and its
  * responsible person. Without U1 everything stays as before (registered companies have no personnel).
+ * Since U2 (10 dec 2026, `people.contractor_is_organization`), the session organization (e.g. GRUPO GEREZ) is an option of its
+ * own: its personnel are only the people assigned to it plus its responsible person; people without company and without the
+ * organization («Sin empresa específica / uso general») are no longer listed there (`general_use` reports how many).
  */
 final class ContractorReadRepository
 {
@@ -50,6 +53,14 @@ final class ContractorReadRepository
     }
 
     private ?bool $u1 = null;
+    private ?bool $u2 = null;
+
+    /** Whether the U2 migration (column people.contractor_is_organization) is applied; it requires U1. */
+    public function personnelByOrganization(): bool
+    {
+        return $this->u2 ??= $this->personnelByCompany()
+            && (int) ($this->rows("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_is_organization'")[0]['n'] ?? 0) === 1;
+    }
 
     /** Whether the U1 migration (column people.contractor_company_id) is applied; it requires C1. */
     public function personnelByCompany(): bool
@@ -112,7 +123,9 @@ final class ContractorReadRepository
             $where .= " AND o.status_code<>'active'";
         }
         // U1: the session organization keeps the people without company («uso general»); assigned ones count for their company.
-        [$px, $pu] = $this->personnelByCompany() ? [' AND x.contractor_company_id IS NULL', ' AND EXISTS (SELECT 1 FROM people up WHERE up.id=u.person_id AND up.organization_id=u.organization_id AND up.contractor_company_id IS NULL)'] : ['', ''];
+        // U2: only the people assigned to the organization itself count for it («uso general» counts for nobody).
+        $mine = $this->personnelByOrganization() ? 'contractor_is_organization=1' : 'contractor_company_id IS NULL';
+        [$px, $pu] = $this->personnelByCompany() ? [" AND x.{$mine}", " AND EXISTS (SELECT 1 FROM people up WHERE up.id=u.person_id AND up.organization_id=u.organization_id AND up.{$mine})"] : ['', ''];
         $items = $this->rows(<<<SQL
             SELECT o.public_id AS id,o.legal_name,o.tax_identifier,o.phone,o.email,o.postal_address,o.status_code AS status,o.business_timezone AS timezone,
                    (o.logo_file_id IS NOT NULL) AS has_logo,o.updated_at,TIMESTAMPDIFF(MICROSECOND,'2000-01-01 00:00:00',o.updated_at) AS version,
@@ -153,13 +166,14 @@ final class ContractorReadRepository
             $count = $this->rows("SELECT COUNT(*) AS n,COALESCE(SUM(status_code='active'),0) AS active FROM contractor_companies WHERE organization_id=?", [$org])[0];
         }
         return ['items' => $items, 'total' => count($items), 'active_id' => $self['public_id'] ?? null, 'companies_enabled' => $enabled,
-            'personnel_by_company' => $enabled && $this->personnelByCompany(),
+            'personnel_by_company' => $enabled && $this->personnelByCompany(), 'personnel_by_organization' => $enabled && $this->personnelByOrganization(),
             'summary' => ['companies' => ($self ? 1 : 0) + (int) $count['n'], 'active' => (($self['status_code'] ?? '') === 'active' ? 1 : 0) + (int) $count['active']]];
     }
 
     /**
      * Personnel / contacts of the contractor: people of the session organization (with U1, those without company plus the
-     * responsible person) or, for a registered company (C1), the people assigned to it with U1 (empty list without U1).
+     * responsible person; with U2, only those assigned to the organization plus the responsible person) or, for a registered
+     * company (C1), the people assigned to it with U1 (empty list without U1).
      * Null when the id is neither the session organization nor one of its registered companies.
      */
     public function personnel(int $org, string $id): ?array
@@ -184,9 +198,18 @@ final class ContractorReadRepository
             $people = $u1 ? $this->rows($select . ' AND p.contractor_company_id=?' . $order, [null, $org, (int) $c['id']]) : [];
             return ['contractor' => ['id' => $c['public_id'], 'legal_name' => $c['legal_name']], 'items' => $this->bools($people), 'total' => count($people), 'by_company' => $u1];
         }
-        $people = $this->rows($select . ($u1 ? ' AND (p.contractor_company_id IS NULL OR p.id<=>?)' : '') . $order,
+        $u2 = $this->personnelByOrganization();
+        $mine = $u2 ? 'p.contractor_is_organization=1' : 'p.contractor_company_id IS NULL';
+        $people = $this->rows($select . ($u1 ? " AND ({$mine} OR p.id<=>?)" : '') . $order,
             $u1 ? [$o['primary_contact_person_id'], $org, $o['primary_contact_person_id']] : [$o['primary_contact_person_id'], $org]);
-        return ['contractor' => ['id' => $o['public_id'], 'legal_name' => $o['legal_name']], 'items' => $this->bools($people), 'total' => count($people), 'by_company' => $u1];
+        $out = ['contractor' => ['id' => $o['public_id'], 'legal_name' => $o['legal_name']], 'items' => $this->bools($people), 'total' => count($people), 'by_company' => $u1, 'by_organization' => $u2];
+        if ($u2) {
+            // People in «Sin empresa específica / uso general» (not listed here): assign them in Usuarios y roles.
+            $out['general_use'] = (int) ($this->rows("SELECT COUNT(*) AS n FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.organization_id=p.organization_id
+                WHERE p.organization_id=? AND (u.id IS NULL OR u.status_code<>'deleted') AND p.contractor_company_id IS NULL AND p.contractor_is_organization=0
+                AND NOT (p.id<=>?)", [$org, $o['primary_contact_person_id']])[0]['n'] ?? 0);
+        }
+        return $out;
     }
 
     /** @param list<array<string,mixed>> $people */

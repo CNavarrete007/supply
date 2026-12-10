@@ -32,6 +32,11 @@ use Throwable;
  * la ficha asigna a la persona una empresa registrada en Contratista o «uso general» (NULL). Usa 2 permisos propios
  * (U1_GRANTS + U1_COLUMN_GRANTS: SELECT contractor_companies, UPDATE people.contractor_company_id) que solo se exigen para
  * CAMBIAR la empresa: sin U1, o sin esos 2 permisos, el resto de la ficha se guarda igual y un cambio de empresa se rechaza.
+ * U2 (autorizada el 10 dic 2026, people.contractor_is_organization, exige U1) separa «Sin empresa específica / uso general»
+ * (NULL y 0) de la organización de la sesión —el contratista activo, p. ej. GRUPO GEREZ— como opción propia (NULL y 1; el
+ * valor que envía la ficha es el public_id de la organización). Suma 1 permiso (U2_COLUMN_GRANTS) que, con U2 aplicada, también
+ * se exige para cambiar la empresa (cada cambio escribe ambas columnas). La organización se lee con la cuenta API
+ * (withOrganization): useradmin no tiene SELECT sobre organizations.
  */
 final class UserWriteRepository
 {
@@ -50,6 +55,10 @@ final class UserWriteRepository
     ];
     public const U1_COLUMN_GRANTS = [
         'people' => ['contractor_company_id'],
+    ];
+    /** La organización como opción propia (U2): permiso que se concede solo cuando la migración U2 está aplicada. */
+    public const U2_COLUMN_GRANTS = [
+        'people' => ['contractor_is_organization'],
     ];
     /** Almacenamiento privado de las fotografías del personal (volumen writable de la API). */
     public const STORAGE = 'supplyflow_user_photo_v1';
@@ -115,87 +124,143 @@ final class UserWriteRepository
     /** Whether U1 is applied (people.contractor_company_id). useradmin sees the column through its SELECT on people. */
     public function u1Applied(): bool
     {
-        return (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")['n'] ?? 0) === 1;
+        return $this->u1 ??= (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")['n'] ?? 0) === 1;
     }
 
-    /** The 2 U1 grants still missing (empty when complete). */
+    /** Whether U2 is applied (people.contractor_is_organization; requires U1). */
+    public function u2Applied(): bool
+    {
+        return $this->u2 ??= $this->u1Applied()
+            && (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_is_organization'")['n'] ?? 0) === 1;
+    }
+
+    /** The «Empresa / contratista» grants still missing: the 2 of U1 and, with U2 applied, its 1 (empty when complete). */
     public function companyMissingGrants(): array
     {
-        return UserAccessRepository::missingFor($this->db, self::U1_GRANTS, self::U1_COLUMN_GRANTS);
+        $missing = UserAccessRepository::missingFor($this->db, self::U1_GRANTS, self::U1_COLUMN_GRANTS);
+        return $this->u2Applied() ? array_merge($missing, UserAccessRepository::missingFor($this->db, [], self::U2_COLUMN_GRANTS)) : $missing;
     }
 
+    private ?bool $u1 = null;
+    private ?bool $u2 = null;
     private ?string $companyMode = null;
+    /** @var array{id:string,name:string,status:string}|null the session organization (active contractor), read with the API account */
+    private ?array $organization = null;
 
-    /** 'absent' (sin U1), 'grants' (U1 sin los 2 permisos) o 'enabled'. */
+    /** The session organization ({id: public_id, name, status}), read by the controller with the API account (U2 option). */
+    public function withOrganization(?array $organization): self
+    {
+        $this->organization = $organization;
+        return $this;
+    }
+
+    /** 'absent' (sin U1), 'grants' (faltan permisos de U1 o, con U2, el de U2) o 'enabled'. */
     private function companyMode(): string
     {
         return $this->companyMode ??= ! $this->u1Applied() ? 'absent' : ($this->companyMissingGrants() ? 'grants' : 'enabled');
     }
 
-    /** Current company of a person (null = uso general); only readable with U1. */
-    private function personCompany(int $org, int $person): ?int
+    /**
+     * Current assignment of a person: registered company id (U1) and whether it is assigned to the organization (U2).
+     * Both null/false = «Sin empresa específica / uso general».
+     * @return array{company:?int,org:bool}
+     */
+    private function personCompany(int $org, int $person): array
     {
         if ($this->companyMode() === 'absent') {
-            return null;
+            return ['company' => null, 'org' => false];
         }
-        $id = $this->one('SELECT contractor_company_id AS c FROM people WHERE id=? AND organization_id=?', [$person, $org])['c'] ?? null;
-        return $id === null ? null : (int) $id;
+        $r = $this->one('SELECT contractor_company_id AS c,' . ($this->u2Applied() ? 'contractor_is_organization' : '0') . ' AS o FROM people WHERE id=? AND organization_id=?', [$person, $org]) ?? [];
+        return ['company' => isset($r['c']) ? (int) $r['c'] : null, 'org' => (int) ($r['o'] ?? 0) === 1];
+    }
+
+    private function organizationView(): array
+    {
+        return $this->organization
+            ? ['id' => (string) $this->organization['id'], 'name' => (string) $this->organization['name'], 'status' => (string) $this->organization['status'], 'kind' => 'organization']
+            : ['id' => null, 'name' => null, 'status' => 'unreadable', 'kind' => 'organization'];
     }
 
     /**
-     * {id, name, status} of a registered company of the organization, or null («uso general»). Requires the U1 grants: without
-     * them a person WITH company is reported as {id:null,name:null,status:'unreadable'}, never as «uso general».
+     * {id, name, status, kind} of the assignment: the organization (kind 'organization'), a registered company (kind
+     * 'company') or null («uso general»). Without the grants a person WITH company is reported as status 'unreadable', never
+     * as «uso general».
+     * @param array{company:?int,org:bool} $a
      */
-    private function companyById(int $org, ?int $id): ?array
+    private function companyById(int $org, array $a): ?array
     {
-        if ($id === null) {
+        if ($a['org']) {
+            return $this->organizationView();
+        }
+        if ($a['company'] === null) {
             return null;
         }
         if ($this->companyMode() !== 'enabled') {
-            return ['id' => null, 'name' => null, 'status' => 'unreadable'];
+            return ['id' => null, 'name' => null, 'status' => 'unreadable', 'kind' => 'company'];
         }
-        $c = $this->one('SELECT public_id,legal_name,status_code FROM contractor_companies WHERE id=? AND organization_id=?', [$id, $org]);
-        return $c ? ['id' => (string) $c['public_id'], 'name' => (string) $c['legal_name'], 'status' => (string) $c['status_code']] : null;
+        $c = $this->one('SELECT public_id,legal_name,status_code FROM contractor_companies WHERE id=? AND organization_id=?', [$a['company'], $org]);
+        return $c ? ['id' => (string) $c['public_id'], 'name' => (string) $c['legal_name'], 'status' => (string) $c['status_code'], 'kind' => 'company'] : null;
     }
 
     /**
-     * Resolve the requested company. $want: null = sin cambio; '' = uso general; UUID = empresa registrada.
-     * @return array{changed:bool,id:?int,company:?array}
+     * Resolve the requested assignment. $want: null = sin cambio; '' = uso general; public_id of the session organization =
+     * the organization (U2); UUID = registered company.
+     * @param array{company:?int,org:bool} $current
+     * @return array{changed:bool,id:?int,org:bool,company:?array}
      */
-    private function companyTarget(int $org, ?string $want, ?int $current): array
+    private function companyTarget(int $org, ?string $want, array $current): array
     {
-        $keep = ['changed' => false, 'id' => $current, 'company' => $this->companyById($org, $current)];
+        $keep = ['changed' => false, 'id' => $current['company'], 'org' => $current['org'], 'company' => $this->companyById($org, $current)];
         if ($want === null) {
             return $keep;
         }
         $mode = $this->companyMode();
+        $grants = 'a la cuenta useradmin le faltan permisos de «Empresa / contratista» (migraciones U1/U2). Ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).';
         if ($want === '') {
-            if ($current === null) {
+            if ($current['company'] === null && ! $current['org']) {
                 return $keep;
             }
             if ($mode !== 'enabled') {
-                throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo cambiar la empresa: la cuenta useradmin no tiene los 2 permisos de la migración U1. Ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 409);
+                throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo cambiar la empresa: ' . $grants, 409);
             }
-            return ['changed' => true, 'id' => null, 'company' => null];
+            return ['changed' => true, 'id' => null, 'org' => false, 'company' => null];
+        }
+        if ($this->organization !== null && $want === strtolower((string) $this->organization['id'])) {
+            if (! $this->u2Applied()) {
+                throw new UserAccessConflict('U2_MIGRATION_REQUIRED', 'Asignar a ' . $this->organization['name'] . ' (la organización, contratista activo) como opción propia requiere aplicar una sola vez la migración U2 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). No se guardó nada.', 409);
+            }
+            if ($current['org']) {
+                return $keep;
+            }
+            if ($mode !== 'enabled') {
+                throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo asignar la empresa: ' . $grants, 409);
+            }
+            return ['changed' => true, 'id' => null, 'org' => true, 'company' => $this->organizationView()];
         }
         if ($mode === 'absent') {
             throw new UserAccessConflict('U1_MIGRATION_REQUIRED', 'Asignar una empresa requiere aplicar una sola vez la migración U1 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). No se guardó nada.', 409);
         }
         if ($mode !== 'enabled') {
-            throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo asignar la empresa: la cuenta useradmin no tiene los 2 permisos de la migración U1. Ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 409);
+            throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo asignar la empresa: ' . $grants, 409);
         }
         $c = $this->one('SELECT id,public_id,legal_name,status_code FROM contractor_companies WHERE organization_id=? AND public_id=? LOCK IN SHARE MODE', [$org, $want]);
         if (! $c) {
             throw new UserAccessConflict('COMPANY_UNKNOWN', 'La empresa / contratista elegida no existe en esta organización. Recarga la ficha.', 422);
         }
         $id = (int) $c['id'];
-        if ($id === $current) {
+        if ($id === $current['company']) {
             return $keep;
         }
         if ($c['status_code'] !== 'active') {
             throw new UserAccessConflict('COMPANY_INACTIVE', 'La empresa / contratista elegida está inactiva: no se le pueden asignar personas.', 422);
         }
-        return ['changed' => true, 'id' => $id, 'company' => ['id' => (string) $c['public_id'], 'name' => (string) $c['legal_name'], 'status' => (string) $c['status_code']]];
+        return ['changed' => true, 'id' => $id, 'org' => false, 'company' => ['id' => (string) $c['public_id'], 'name' => (string) $c['legal_name'], 'status' => (string) $c['status_code'], 'kind' => 'company']];
+    }
+
+    /** Columns written for a changed assignment (both with U2, so the CHECK always holds). */
+    private function companyColumns(array $co): array
+    {
+        return ['contractor_company_id' => $co['id']] + ($this->u2Applied() ? ['contractor_is_organization' => $co['org'] ? 1 : 0] : []);
     }
 
     // ---------------------------------------------------------------- utilidades SQL
@@ -528,12 +593,12 @@ final class UserWriteRepository
                 throw new UserAccessConflict('DISTINCT_PERSON_REQUIRED', 'Confirma que el nuevo Master Admin es una persona distinta de ti (revisión independiente).', 422);
             }
             $this->emailFree($in['normalized_email'], null);
-            $co = $this->companyTarget($org, $in['company'], null);
+            $co = $this->companyTarget($org, $in['company'], ['company' => null, 'org' => false]);
             $now = self::now();
             $file = $photo ? $this->storePhoto($org, $actor, $photo, $now) : null;
             $personId = $this->insert('people', ['organization_id' => $org, 'public_id' => self::uuid(), 'display_name' => $in['name'], 'position_title' => $in['position'],
                 'email' => $in['email'], 'phone' => $in['phone'], 'active' => $in['status'] === 'inactive' ? 0 : 1, 'created_at' => $now, 'updated_at' => $now, 'photo_file_id' => $file['id'] ?? null]
-                + ($co['changed'] ? ['contractor_company_id' => $co['id']] : []));
+                + ($co['changed'] ? $this->companyColumns($co) : []));
             $public = self::uuid();
             try {
                 $userId = $this->insert('users', ['organization_id' => $org, 'person_id' => $personId, 'public_id' => $public, 'login_email' => $in['email'],
@@ -553,7 +618,7 @@ final class UserWriteRepository
             // Bitácora (tarjeta 5): un campo por valor, sin contraseñas; la fotografía se identifica por su huella en `files`.
             $this->audit($org, $actor, $userId, 'users.create', [
                 'reason' => $in['reason'], 'name' => $in['name'], 'email' => $in['email'], 'position' => $in['position'], 'phone' => $in['phone'],
-                'company' => $co['company'] ? ['id' => $co['company']['id'], 'name' => $co['company']['name']] : null, 'role' => $role['code'],
+                'company' => $co['company'] ? ['id' => $co['company']['id'], 'name' => $co['company']['name'], 'kind' => $co['company']['kind']] : null, 'role' => $role['code'],
                 'status' => $in['status'], 'access_enabled' => $in['access'], 'temporary_credential' => $in['password'] !== null, 'permissions' => $desired,
                 'photo_file' => $file['public_id'] ?? null, 'master_admin_distinct_person' => $role['code'] === 'master_admin' ? $in['distinct_person'] : null, 'user' => $public,
             ]);
@@ -727,7 +792,7 @@ final class UserWriteRepository
                 $pset['photo_file_id'] = $file['id'] ?? null;
             }
             if ($co['changed']) {
-                $pset['contractor_company_id'] = $co['id'];
+                $pset += $this->companyColumns($co);
             }
             if ($pset) {
                 $pset['updated_at'] = $now;
@@ -760,7 +825,7 @@ final class UserWriteRepository
                 }
             }
             if ($co['changed']) {
-                $name = static fn (?array $c) => $c ? ['id' => $c['id'], 'name' => $c['name']] : null;
+                $name = static fn (?array $c) => $c ? ['id' => $c['id'], 'name' => $c['name'], 'kind' => $c['kind']] : null;
                 $diff['company'] = ['before' => $name($this->companyById($org, $companyBefore)), 'after' => $name($co['company'])];
             }
             if ((int) $personActive !== (int) $out['person_active']) {

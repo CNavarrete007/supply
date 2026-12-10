@@ -31,7 +31,9 @@ sigue siendo su fila de `organizations` y se edita igual que antes (`docs/contra
   registran activas).
 - **Sigue pendiente:** cambiar el estatus, activar otra empresa para documentos y eliminar empresas.
 - **Personal de cada empresa (10 dic 2026, migración U1):** se asigna en Usuarios y roles → ficha del usuario («Empresa /
-  contratista»); «Personal / contactos» de cada empresa lista a esas personas: `docs/usuarios/EMPRESA_CONTRATISTA.md`.
+  contratista»); «Personal / contactos» de cada empresa lista a esas personas. Con la migración U2 la organización de la sesión
+  (GRUPO GEREZ) también es una opción propia y su «Personal / contactos» lista solo a las personas asignadas a ella:
+  `docs/usuarios/EMPRESA_CONTRATISTA.md`.
 
 ## Migración C1 (una sola vez, con respaldo y tu autorización)
 

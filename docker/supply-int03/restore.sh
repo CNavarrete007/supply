@@ -55,6 +55,14 @@ if [ "$U1" = "1" ]; then
   [ -f /migrations/manual/U1_people_contractor_company.sql ] || { say BLOCKED preflight "El respaldo trae U1 y falta migrations/manual/U1_people_contractor_company.sql"; exit 1; }
   FKS_EXPECTED=$((FKS_EXPECTED + 1))
 fi
+# U2 (10 dic 2026): un respaldo tomado después de aplicar migrations/manual/U2_people_contractor_organization.sql trae
+# people.contractor_is_organization y 1 CHECK más (exige U1); la referencia se construye entonces también con U2 (78/261/58).
+U2=$(q "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$DB' AND TABLE_NAME='people' AND COLUMN_NAME='contractor_is_organization'")
+if [ "$U2" = "1" ]; then
+  [ "$U1" = "1" ] || { say FAILED verify "El respaldo trae people.contractor_is_organization (U2) sin people.contractor_company_id (U1)"; exit 1; }
+  [ -f /migrations/manual/U2_people_contractor_organization.sql ] || { say BLOCKED preflight "El respaldo trae U2 y falta migrations/manual/U2_people_contractor_organization.sql"; exit 1; }
+  CHECKS_EXPECTED=$((CHECKS_EXPECTED + 1))
+fi
 # FU1 (9 dic 2026): un respaldo tomado después de aplicar migrations/manual/FU1_invoice_fiscal_uuid_text.sql trae
 # invoices.fiscal_uuid como MEDIUMTEXT utf8mb4 (mismas tablas, llaves y CHECK); la referencia se construye entonces también con FU1.
 FU1=$(q "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$DB' AND TABLE_NAME='invoices' AND COLUMN_NAME='fiscal_uuid' AND DATA_TYPE='mediumtext'")
@@ -68,6 +76,7 @@ $SQL "$REF" < /docker/supply-db/sql/01_schema.sql || { say FAILED reference "No 
 MIGRATIONS="R3C1_requisition_change_add_check R3C2_commercial_assessment_ledger R3C3_commercial_execution_evidence"
 [ "$C1" = "1" ] && MIGRATIONS="$MIGRATIONS C1_contractor_companies"
 [ "$U1" = "1" ] && MIGRATIONS="$MIGRATIONS U1_people_contractor_company"
+[ "$U2" = "1" ] && MIGRATIONS="$MIGRATIONS U2_people_contractor_organization"
 [ "$FU1" = "1" ] && MIGRATIONS="$MIGRATIONS FU1_invoice_fiscal_uuid_text"
 for m in $MIGRATIONS; do
   $SQL "$REF" < "/migrations/manual/$m.sql" || { say FAILED reference "No se pudo aplicar $m a la referencia vacia"; exit 1; }

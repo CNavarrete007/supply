@@ -74,6 +74,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     await page.locator('nav button').first().waitFor({ timeout: 20000 });
     const cat0 = await api('/api/v1/users/companies');
     if (cat0.code !== 'OK') throw new Error(`BLOCKED: /users/companies ${cat0.code} (se requieren C1, U1 y useradmin 46)`);
+    const U2 = cat0.organization_option?.enabled === true; const ORG = cat0.active_contractor;
     const co = await apiWrite('/api/v1/contractors', { legal_name: CO, tax_id: `QUI${STAMP.slice(-6)}`, phone: '+52 (81) 5555-0103', email: `ui.${STAMP.toLowerCase()}@supplyflow.invalid`, address: 'Av. Sintética 300' });
     check('empresa sintética registrada en Contratista (API, cuenta catalogwrite)', co.status === 201, `${co.status} ${co.body?.error?.code || ''}`);
     const CID = co.body.id;
@@ -87,8 +88,12 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     const select = f.getByTestId('company-select');
     await select.locator(`option[value="${CID}"]`).waitFor({ state: 'attached', timeout: 20000 });
     const opts = await select.locator('option').allInnerTexts();
-    check('select habilitado: «uso general» con el contratista activo + la empresa registrada', await select.isEnabled() && opts[0].startsWith('Sin empresa específica / uso general · ') && opts.includes(CO), opts.slice(0, 4).join(' | '));
-    check('ayuda: explica uso general, Personal / contactos y Responsable de compras', /Uso general» es el personal del contratista activo.*Personal \/ contactos.*Responsable de compras/s.test(await f.getByTestId('company-help').innerText()));
+    check('select habilitado: «Sin empresa específica / uso general» sola, la organización como opción propia y la empresa registrada', await select.isEnabled()
+      && opts[0] === 'Sin empresa específica / uso general' && opts[1] === `${ORG.name} ${U2 ? '(contratista activo)' : '(contratista activo · requiere U2)'}` && opts.includes(CO)
+      && await select.locator(`option[value="${ORG.id}"]`).evaluate(o => o.disabled) === !U2, opts.slice(0, 4).join(' | '));
+    const help = await f.getByTestId('company-help').innerText();
+    check(U2 ? 'ayuda (U2): la organización, uso general, Personal / contactos y Responsable de compras' : 'ayuda (sin U2): explica que falta la migración U2 para elegir la organización',
+      U2 ? help.includes(ORG.name) && /Personal \/ contactos.*Sin empresa específica \/ uso general.*Responsable de compras/s.test(help) : /migración U2/.test(help), help.slice(0, 300));
 
     // ── Alta con empresa
     await f.getByLabel('Nombre completo').fill(NEW.name);
@@ -155,6 +160,40 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     await page.waitForFunction(n => [...(document.querySelector('select[aria-label="Responsable de compras"]')?.options || [])].some(o => o.text.includes(n)), NEW.name, { timeout: 20000 });
     check('Responsable de compras: vuelve a ofrecerla en uso general', true);
 
+    // ── U2: la organización (contratista activo) como opción propia
+    if (U2) {
+      await goUsers(); await openForm();
+      await selectUser(NEW.email);
+      await select.selectOption(ORG.id);
+      await page.getByRole('button', { name: 'Guardar usuario' }).click();
+      await confirmPanel.waitFor();
+      const st3 = await confirmSave();
+      const sent3 = JSON.parse(String(writes[writes.length - 1].body).split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]);
+      await waitMsg('ok');
+      const u3 = await userBy(NEW.email);
+      check(`U2: elegir ${ORG.name}: 200, company = id de la organización y kind organization`, st3 === 200 && sent3.company === ORG.id && u3?.company?.kind === 'organization' && u3.company.id === ORG.id,
+        `${st3} ${JSON.stringify(sent3.company)} ${JSON.stringify(u3?.company)}`);
+      await openMatrix();
+      const row3 = page.locator(`[data-testid="user-row"][data-email="${NEW.email}"]`);
+      await row3.waitFor({ timeout: 20000 });
+      check('U2: la matriz muestra la organización en «Puesto / Empresa»', (await row3.innerText()).toUpperCase().includes(ORG.name.toUpperCase()));
+      await page.locator('nav button').filter({ hasText: /^.{0,4}Contratista$/ }).click();
+      await page.getByRole('button', { name: /Matriz de contratistas/ }).first().click();
+      const orow = page.locator('[data-testid="contractor-row"]').filter({ hasText: ORG.name }).first();
+      await orow.waitFor({ timeout: 20000 });
+      await orow.getByRole('button', { name: 'Personal' }).click();
+      const odlg = page.getByRole('dialog', { name: 'Personal del contratista' });
+      await odlg.getByTestId('contractor-personnel').waitFor({ timeout: 20000 });
+      const onote = await odlg.getByTestId('contractor-personnel-note').innerText();
+      check(`U2: Contratista · Personal de ${ORG.name} lista a la persona y explica el uso general`, (await odlg.innerText()).includes(NEW.name)
+        && /^Personas asignadas a .+ en Usuarios y roles .*Sin empresa específica \/ uso general/s.test(onote), onote.slice(0, 250));
+      await shot(page, 'company-organization');
+      await odlg.getByRole('button', { name: 'Cerrar personal' }).click();
+      await page.locator('nav button').filter({ hasText: /Gestión del Contratista$/ }).click();
+      await page.waitForFunction(n => [...(document.querySelector('select[aria-label="Responsable de compras"]')?.options || [])].some(o => o.text.includes(n)), NEW.name, { timeout: 20000 });
+      check(`U2: Responsable de compras ofrece a la persona asignada a ${ORG.name}`, true);
+    }
+
     // ── Propia cuenta: select bloqueado
     await goUsers(); await openForm();
     await selectUser('qa.admin.a@supplyflow.invalid');
@@ -169,7 +208,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     await shot(page, 'company-mobile');
     await page.setViewportSize({ width: 1440, height: 1000 });
 
-    check('solo se escribió con POST /api/v1/users[/{id}] desde la UI', writes.length === 2 && blocked.length === 0, `${writes.map(w => w.path).join(', ')} | bloqueadas: ${blocked.join(', ')}`);
+    check('solo se escribió con POST /api/v1/users[/{id}] desde la UI', writes.length === (U2 ? 3 : 2) && blocked.length === 0, `${writes.map(w => w.path).join(', ')} | bloqueadas: ${blocked.join(', ')}`);
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 300));
   } catch (e) {
     check('la prueba terminó sin excepción', false, String(e && e.stack || e).slice(0, 600));

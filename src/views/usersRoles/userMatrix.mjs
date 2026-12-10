@@ -22,8 +22,8 @@ export function matrixBadge(users = [], en = false) {
 }
 
 /**
- * Second line of "Puesto / Empresa": the person's company (U1, 10 dic 2026: a company registered in Contratista; null = «uso general»,
- * personnel of the active contractor) and phone. An inactive company is marked.
+ * Second line of "Puesto / Empresa": the person's company (U1, 10 dic 2026: a company registered in Contratista; with U2 also the
+ * organization itself, e.g. GRUPO GEREZ; null = «uso general») and phone. An inactive company is marked.
  */
 export function companyLine(u, en = false) {
   const c = u?.company;

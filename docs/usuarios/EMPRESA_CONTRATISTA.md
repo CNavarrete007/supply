@@ -1,4 +1,4 @@
-# Usuarios y roles · «Empresa / contratista» de cada persona (migración U1, 10 dic 2026)
+# Usuarios y roles · «Empresa / contratista» de cada persona (migraciones U1 y U2, 10 dic 2026)
 
 ## Para qué
 
@@ -6,26 +6,49 @@ Petición del usuario: en la ficha de usuario, «Empresa / contratista» solo of
 contratistas aún no existe en MariaDB», aunque las empresas ya se registran desde **Contratista** (tabla `contractor_companies`,
 migración C1). El usuario autorizó la migración U1 («Autorizo U1»).
 
+Después, con U1 aplicada, el usuario pidió que **GRUPO GEREZ** (la organización de la sesión, es decir, el contratista activo, que
+Contratista muestra en su matriz) fuera **una opción propia** y no el texto añadido por defecto a «Sin empresa específica / uso
+general». Eso necesita distinguir en la base «sin empresa» de «personal de la organización»: el usuario eligió la **migración U2**
+(«Migración U2 (Recomendado)»).
+
 Ahora:
 
-- La ficha (tarjeta **Usuarios**) lista «Sin empresa específica / uso general · *contratista activo*» y las empresas registradas
-  en Contratista, y **guarda** la asignación en MariaDB con motivo, tu contraseña y bitácora (mismo «Guardar usuario»).
-- La **matriz de usuarios** muestra la empresa de cada persona en «Puesto / Empresa» y la búsqueda la encuentra.
-- En **Contratista → Personal / contactos**, cada empresa registrada lista a las personas asignadas; el contratista activo lista
-  a las de «uso general» (y a su responsable).
-- En **Gestión del Contratista → Responsable de compras** ya no aparece quien está asignado a otra empresa; el servidor también
-  lo rechaza (`422 BUYER_UNAVAILABLE`).
+- La ficha (tarjeta **Usuarios**) lista «Sin empresa específica / uso general», **GRUPO GEREZ (contratista activo)** (con U2) y las
+  empresas registradas en Contratista, y **guarda** la asignación en MariaDB con motivo, tu contraseña y bitácora (mismo «Guardar
+  usuario»). Sin U2, GRUPO GEREZ aparece bloqueada con «requiere U2» y la ayuda lo explica.
+- La **matriz de usuarios** muestra la empresa de cada persona en «Puesto / Empresa» (GRUPO GEREZ, una empresa o «Uso general») y
+  la búsqueda la encuentra.
+- En **Contratista → Personal / contactos**, cada empresa registrada lista a las personas asignadas. El contratista activo lista,
+  con U2, a las personas asignadas a GRUPO GEREZ y a su responsable (la nota indica cuántas siguen en «uso general»); sin U2, a las
+  de «uso general» y a su responsable.
+- En **Gestión del Contratista → Responsable de compras** ya no aparece quien está asignado a otra empresa (sí GRUPO GEREZ y uso
+  general); el servidor también lo rechaza (`422 BUYER_UNAVAILABLE`).
 
 ## Qué significa cada opción
 
+Con **U1 y U2**:
+
 | Opción | Se guarda como | Efecto |
 |---|---|---|
-| **Sin empresa específica / uso general** | `people.contractor_company_id = NULL` | Personal del **contratista activo** (la organización de la sesión): aparece en su «Personal / contactos» y puede ser «Responsable de compras». Es el valor de todas las personas al aplicar U1. |
-| **Una empresa registrada en Contratista** | `people.contractor_company_id = contractor_companies.id` | Personal de **esa empresa**: aparece en su «Personal / contactos» (con conteos en la matriz de Contratista) y deja de ofrecerse como «Responsable de compras» del contratista activo. |
+| **Sin empresa específica / uso general** | `contractor_company_id = NULL`, `contractor_is_organization = 0` | La persona no pertenece a ninguna empresa: no aparece en el «Personal / contactos» de ninguna, y **sí** puede ser «Responsable de compras» del contratista activo. Es el valor de todas las personas al aplicar U2. |
+| **GRUPO GEREZ (contratista activo)** | `contractor_company_id = NULL`, `contractor_is_organization = 1` | Personal de **la organización de la sesión**: aparece en su «Personal / contactos» (y en sus conteos de la matriz de Contratista) y puede ser «Responsable de compras». La ficha envía el `public_id` de la organización. |
+| **Una empresa registrada en Contratista** | `contractor_company_id = contractor_companies.id`, `contractor_is_organization = 0` | Personal de **esa empresa**: aparece en su «Personal / contactos» (con conteos en la matriz de Contratista) y deja de ofrecerse como «Responsable de compras» del contratista activo. |
+
+La regla CHECK `ck_people_contractor_assignment` impide en la base que una persona tenga a la vez la organización y una empresa.
+
+Solo con **U1** (antes de U2) existen las dos opciones de abajo, y «uso general» significa a la vez «sin empresa» y «personal del
+contratista activo»:
+
+| Opción | Se guarda como | Efecto |
+|---|---|---|
+| **Sin empresa específica / uso general** | `people.contractor_company_id = NULL` | Personal del **contratista activo**: aparece en su «Personal / contactos» y puede ser «Responsable de compras». |
+| **Una empresa registrada en Contratista** | `people.contractor_company_id = contractor_companies.id` | Como arriba. |
 
 El «contratista activo» sigue siendo siempre la organización de la sesión: asignar una persona a una empresa **no** cambia la
 empresa de los documentos, sus permisos ni su rol. Una empresa inactiva no se puede elegir (si la persona ya la tenía, se
-conserva). Nada se crea en `organizations`.
+conserva). Nada se crea en `organizations` ni en `contractor_companies`: GRUPO GEREZ no se duplica como empresa registrada. El
+selector usa el nombre registrado de la organización (`organizations.legal_name`, p. ej. «GRUPO GEREZ»); Contratista la muestra
+con su identidad visible («Trámites Aduanales Gerez S.C») y el nombre registrado debajo.
 
 ## La migración U1
 
@@ -62,29 +85,120 @@ Solo **con U1 aplicada**, `useradmin-db-tools provision` concede 2 permisos más
 Total: **46 = 26 de tabla + 20 de columna**. Sin U1 el contrato sigue en 44 (`provision` no los concede y `verify` no los exige).
 Las demás cuentas no cambian (la cuenta API ya lee todo el esquema; `mgmtwrite` ya lee `people`).
 
+## La migración U2 (exige U1)
+
+`migrations/manual/U2_people_contractor_organization.sql` (una sola sentencia, SHA-256 LF
+`c7ab2a684cbf63e7a53ff8eef5f5c8fdb132b700b370e007b54f327e925821bb`):
+
+```sql
+ALTER TABLE people
+  ADD COLUMN contractor_is_organization BOOLEAN NOT NULL DEFAULT FALSE AFTER contractor_company_id,
+  ADD CONSTRAINT ck_people_contractor_assignment
+    CHECK (contractor_is_organization IN (0, 1) AND (contractor_is_organization = 0 OR contractor_company_id IS NULL));
+```
+
+- Exige **U1** (y por tanto C1) y 78 tablas. Resultado: **78 tablas / 261 llaves / 58 CHECK** (una regla más; mismas llaves e
+  índices).
+- Todas las personas quedan con 0 («Sin empresa específica / uso general»): **nadie queda asignado a GRUPO GEREZ hasta que lo
+  hagas en la ficha**. Las asignadas a una empresa la conservan.
+- La aplica **`docker/supply-u2/u2.py`** (overlay `compose.supply-u2.yml`, perfil `u2-tools`, sin red): `inspect | apply | verify`.
+  `apply` comprueba la huella del archivo, que sea una sola sentencia, toma un candado, y después exige: mismas filas de `people`
+  (huella de sus 12 columnas previas), mismas tablas, llaves, índices y permisos, exactamente +1 CHECK y todos los valores en 0.
+  Repetirlo responde `ALREADY_APPLIED`.
+- `accounts.py`, `restore.sh` y `dump_inspect.py` (INT03) reconocen una base o un respaldo con U2 (78/261/58; U2 sin U1 es error).
+
+### Permisos SQL: `useradmin` 46 → 47
+
+Solo **con U2 aplicada**, `useradmin-db-tools provision` concede 1 permiso más (`UserWriteRepository::U2_COLUMN_GRANTS`):
+
+| Privilegio | Columna | Para qué |
+|---|---|---|
+| `UPDATE` por columna | `people.contractor_is_organization` | Asignar la persona a GRUPO GEREZ o quitarla (cada cambio de empresa escribe ambas columnas) |
+
+Total: **47 = 26 de tabla + 21 de columna**. Sin U2 el contrato sigue en 46 (o 44 sin U1). El nombre de la organización lo lee
+la cuenta API: `useradmin` **no** recibe `SELECT` sobre `organizations`.
+
 ## Servidor
 
 | Método | Ruta | Respuesta |
 |---|---|---|
-| `GET` | `/api/v1/users/companies` | `{enabled, code, migration, missing_grants, active_contractor{id,name,status}, items[{id,name,tax_identifier,status,people}]}` — `code`: `OK`, `C1_MIGRATION_REQUIRED`, `U1_MIGRATION_REQUIRED` o `USERADMIN_GRANTS_INCOMPLETE`. Solo Master Admin. |
-| `GET` | `/api/v1/users` | Cada usuario trae `company` (`null` = uso general, o `{id,name,status}`) y la lista `companies`: `U1_APPLIED`, `U1_PENDING`, `C1_PENDING` o `UNAVAILABLE`. |
-| `POST` | `/api/v1/users[/{id}]` | Campo opcional `company` en el JSON `payload`: **ausente o `null` = sin cambio**, `""` = uso general, UUID = empresa registrada. La pantalla solo lo envía cuando cambia. |
-| `GET` | `/api/v1/contractors` | `personnel_by_company: true` con U1; conteos de personal por empresa. |
-| `GET` | `/api/v1/contractors/{id}/personnel` | Personal de la empresa (o del contratista activo) y `by_company`. |
-| `GET` | `/api/v1/contractor-management/validation-setup` | `buyers` sin las personas asignadas a otra empresa; `buyers_by_company`. |
+| `GET` | `/api/v1/users/companies` | `{enabled, code, migration, organization_option{enabled,code,migration}, missing_grants, active_contractor{id,name,status,people}, items[{id,name,tax_identifier,status,people}]}` — `code`: `OK`, `C1_MIGRATION_REQUIRED`, `U1_MIGRATION_REQUIRED` o `USERADMIN_GRANTS_INCOMPLETE`; `organization_option.code`: además `U2_MIGRATION_REQUIRED` (`migration` `U2_APPLIED`/`U2_PENDING`). Solo Master Admin. |
+| `GET` | `/api/v1/users` | Cada usuario trae `company` (`null` = uso general, o `{id,name,status,kind}` con `kind` `organization` o `company`) y la lista `companies`: `U1_APPLIED`, `U1_PENDING`, `C1_PENDING` o `UNAVAILABLE`. |
+| `POST` | `/api/v1/users[/{id}]` | Campo opcional `company` en el JSON `payload`: **ausente o `null` = sin cambio**, `""` = uso general, `public_id` de la organización = GRUPO GEREZ (U2), UUID de `contractor_companies` = empresa registrada. La pantalla solo lo envía cuando cambia. |
+| `GET` | `/api/v1/contractors` | `personnel_by_company: true` con U1 y `personnel_by_organization: true` con U2; conteos de personal por empresa (con U2 la organización solo cuenta a sus asignados). |
+| `GET` | `/api/v1/contractors/{id}/personnel` | Personal de la empresa (o del contratista activo), `by_company`, `by_organization` y, con U2 en la organización, `general_use` (cuántas personas siguen en «uso general»). |
+| `GET` | `/api/v1/contractor-management/validation-setup` | `buyers` sin las personas asignadas a otra empresa (incluye GRUPO GEREZ y uso general); `buyers_by_company`. |
 
 | Caso al guardar | Respuesta |
 |---|---|
 | Formato inválido | `422 INVALID_USER` (`field: company`) |
 | Empresa inexistente o de otra organización / inactiva | `422 COMPANY_UNKNOWN` / `422 COMPANY_INACTIVE` (`field: company`) |
 | Base sin U1 | `409 U1_MIGRATION_REQUIRED` (`field: company`); el resto de la ficha se sigue guardando si no se envía `company` |
-| `useradmin` sin los 2 permisos U1 | `409 COMPANY_ASSIGNMENT_UNAVAILABLE`; el resto de la ficha se sigue guardando. La respuesta marca la empresa como `{"status":"unreadable"}` (nunca la confunde con «uso general») |
+| Elegir GRUPO GEREZ en una base sin U2 | `409 U2_MIGRATION_REQUIRED` (`field: company`), sin cambios |
+| `useradmin` sin los 2 permisos U1 o, con U2, sin el suyo | `409 COMPANY_ASSIGNMENT_UNAVAILABLE`; el resto de la ficha se sigue guardando. Sin los de U1 la respuesta marca la empresa como `{"status":"unreadable"}` (nunca la confunde con «uso general») |
 | Tu propia cuenta | `409 SELF_NOT_ALLOWED` (tu empresa la cambia otro Master Admin) |
 | Responsable de compras asignado a otra empresa | `422 BUYER_UNAVAILABLE` (`field: buyer_id`) en Gestión del Contratista |
 
-Bitácora: `users.create` registra `company` (`{id, name}` o `null`) y `users.update` el antes/después de `company`, con el motivo.
+Bitácora: `users.create` registra `company` (`{id, name, kind}` o `null`) y `users.update` el antes/después de `company`, con
+el motivo.
 
-## Activación en tu PC (autorizada: migración U1 una sola vez + ampliar `useradmin`)
+## Activación de U2 en tu PC (autorizada: migración U2 una sola vez + ampliar `useradmin`; requiere U1 ya aplicada)
+
+En **PowerShell** desde `C:\Dev\supply`, con la aplicación en marcha. **No** hace falta recrear la API.
+
+1. **Código:** `git pull origin claude/sharp-hawking-rmk7kl`.
+2. **Variables, overlays y respaldo** (en la **misma ventana** donde harás los pasos 3 a 5; si `docker` responde
+   `unknown flag: --profile`, `$compose` está vacío: repite este paso).
+   ```powershell
+   cd C:\Dev\supply
+   $root = 'C:\Dev\supply'
+   $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR = 'C:\Dev\supply-docker-private'
+   $priv = $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR
+   $files = @('docker-compose.yml','compose.supply-db.yml','compose.supply-dev.yml','compose.supply-auth.yml',
+              'compose.supply-reqwrite.yml','compose.supply-recovery.yml','compose.supply-dbadmin.yml')
+   foreach ($o in 'catalogwrite','useradmin','mgmtwrite','quotewrite','servicewrite','powrite','receptionwrite','invoicewrite') {
+     if (Test-Path -LiteralPath (Join-Path $priv "secrets\$o-db-password.txt") -PathType Leaf) { $files += "compose.supply-$o.yml" }
+   }
+   $compose = @('compose','-p','supply','--project-directory',$root)
+   foreach ($f in $files) { $compose += @('-f', (Join-Path $root $f)) }
+   $compose += @('-f', (Join-Path $root 'compose.supply-u2.yml'))
+   & docker.exe @compose --profile dev config --quiet; if ($LASTEXITCODE) { throw 'Compose inválido' }
+   $backup = Join-Path $priv ("backups\antes-u2-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".sql")
+   & docker.exe @compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/root_password) mariadb-dump -uroot --single-transaction --routines --triggers --events --default-character-set=utf8mb4 --result-file=/tmp/antes-u2.sql supplyflow_dev'
+   & docker.exe cp supply-db-1:/tmp/antes-u2.sql $backup
+   & docker.exe @compose exec -T db rm -f /tmp/antes-u2.sql
+   Get-Item $backup | Select-Object Name, Length
+   ```
+   El respaldo debe pesar varios MB; si es 0 o hay error, **detenerse**.
+3. **Inspeccionar sin cambiar nada:** debe responder `"result": "PASS"` y `"status": "U2_PENDING"`. Si dice `U1_REQUIRED`,
+   aplica antes U1 (sección siguiente); si dice `WRONG_SCHEMA_*` o `PEOPLE_CONTRACTOR_ORGANIZATION_UNEXPECTED`, **detenerse** y avisar.
+   ```powershell
+   & docker.exe @compose --profile u2-tools run --rm u2-db-tools inspect
+   ```
+4. **Aplicar U2 (UNA vez) y verificar:** `apply` → `"status": "U2_APPLIED"` (en `before`/`after`: mismas personas, tablas y
+   llaves; `checks` +1); `verify` → `"status": "U2_VERIFIED"`. Si `apply` falla, **no repetir**: avisar con la salida. El
+   respaldo del paso 2 permite volver al estado anterior.
+   ```powershell
+   & docker.exe @compose --profile u2-tools run --rm u2-db-tools apply
+   & docker.exe @compose --profile u2-tools run --rm u2-db-tools verify
+   ```
+5. **Ampliar `useradmin` (46 → 47):** el primer `verify` debe responder `PRIVILEGES_INCOMPLETE`; `provision` y el segundo
+   `verify`, `"result": "PASS"`, `"grants": 26`, `"column_grants": 21`, `"total": 47`, `"u2_people_contractor_organization": true`.
+   Si dice `SQL_CREDENTIAL_MISMATCH` o `UNEXPECTED_*`, **detenerse**.
+   ```powershell
+   & docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools verify
+   & docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools provision
+   & docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools verify
+   ```
+6. **Comprobar:** con tu sesión de Master Admin abre `http://localhost:8080/api/v1/users/companies`: `"code":"OK"` y
+   `"organization_option":{"enabled":true,"code":"OK","migration":"U2_APPLIED"}`. Recarga con **Ctrl+F5**.
+7. **Asignar al personal de GRUPO GEREZ:** tras U2 todas las personas están en «uso general», así que el «Personal / contactos» de
+   GRUPO GEREZ solo muestra a su responsable hasta que, en Usuarios y roles → Usuarios, elijas «GRUPO GEREZ (contratista activo)»
+   en la ficha de cada persona y guardes.
+
+Para restaurar un respaldo **anterior** a U2: `restore.sh` lo restaura como 78/261/57; después repite los pasos 3 a 5.
+
+## Activación de U1 en tu PC (autorizada: migración U1 una sola vez + ampliar `useradmin`)
 
 En **PowerShell** desde `C:\Dev\supply`, con la aplicación en marcha. **No** hace falta recrear la API.
 
@@ -144,12 +258,26 @@ Para restaurar un respaldo **anterior** a U1: `restore.sh` lo restaura como 78/2
 ## Uso
 
 1. Usuarios y roles → **Usuarios**. Elige a la persona (o captura una nueva).
-2. En «Empresa / contratista» elige la empresa registrada en Contratista, o «Sin empresa específica / uso general».
+2. En «Empresa / contratista» elige **GRUPO GEREZ (contratista activo)**, una empresa registrada en Contratista o «Sin empresa
+   específica / uso general».
 3. **Guardar usuario** → motivo y tu contraseña → «Confirmar y guardar». El resumen lista «empresa / contratista».
-4. La matriz muestra la empresa; Contratista → la empresa → **Personal** lista a la persona; en Gestión del Contratista deja de
-   aparecer como «Responsable de compras».
+4. La matriz muestra la empresa; Contratista → la empresa (o GRUPO GEREZ) → **Personal** lista a la persona. Asignada a otra
+   empresa, deja de aparecer como «Responsable de compras» en Gestión del Contratista; con GRUPO GEREZ o uso general sí aparece.
 
-## Pruebas (sandbox sintético: 78 tablas, C1 y U1 aplicadas con `u1.py`)
+## Pruebas de U2 (sandbox sintético: 78 tablas, C1, U1 y U2 aplicadas con las herramientas)
+
+| Prueba | Resultado |
+|---|---|
+| `docker/supply-u2/u2.py`: `inspect` U2_PENDING → `apply` U2_APPLIED (people sin cambios, CHECK 57 → 58, llaves 261, índices y permisos iguales) → `verify` U2_VERIFIED → `apply` otra vez ALREADY_APPLIED; retirada en el sandbox y aplicada de nuevo | PASS |
+| `accounts.py verify` (INT03) con U2 | `CONTRACT_77_52_VERIFIED_WITH_C1_WITH_U1_WITH_U2` |
+| Aprovisionamiento `useradmin`: con U2 → `verify` PRIVILEGES_INCOMPLETE → `provision` 26/21 = 47 → `verify` PASS; sin U2 → PASS 46 | PASS |
+| `tests/user_company_http_check.py` **con U2**: además de lo de U1, `organization_option` OK; asignar GRUPO GEREZ (kind `organization`), matriz y catálogo +1; Personal de la organización la lista y el de la empresa no; Responsable de compras la acepta; misma organización sin cambio; la regla CHECK rechaza organización + empresa por SQL directo; sin el permiso U2 → `USERADMIN_GRANTS_INCOMPLETE` y 409; de la organización a una empresa; alta directa con la organización y eliminación lógica; uso general fuera del Personal de la organización (`general_use`) | 46/46 |
+| La misma prueba **sin U2**: `organization_option` `U2_MIGRATION_REQUIRED`; elegir la organización → `409 U2_MIGRATION_REQUIRED` sin cambios; todo lo de U1 | 36/36 |
+| `tests/frontend/user_company_ui_e2e.cjs` con U2: opciones «Sin empresa específica / uso general» (sin sufijo), «GRUPO GEREZ (contratista activo)» y empresas; elegir la organización desde la ficha (payload con su id), matriz, Personal de la organización en Contratista con la nota de uso general, Responsable de compras | 23/23 |
+| La misma prueba sin U2: la organización aparece deshabilitada «requiere U2» y la ayuda lo explica | 19/19 |
+| Regresivo con U2: roles 58/58, contrato 26/26, alta/edición 65/65, bloquear/activar/eliminar 42/42, acceso 34/34, bitácora 24/24, Contratista HTTP 20/20 y 21/21, Gestión HTTP 36/36, INT03 16/16, auditoría de clases 0 problemas, UI 60/18/31/19/14, Contratista UI 29/29, unitarias 512/0 y build | PASS |
+
+## Pruebas de U1 (sandbox sintético: 78 tablas, C1 y U1 aplicadas con `u1.py`)
 
 | Prueba | Resultado |
 |---|---|
@@ -166,6 +294,10 @@ Para restaurar un respaldo **anterior** a U1: `restore.sh` lo restaura como 78/2
 
 ## Limitaciones
 
+- Tras aplicar U2 **nadie** queda asignado a GRUPO GEREZ: su «Personal / contactos» muestra solo a su responsable hasta que
+  asignes a cada persona en la ficha. La nota del diálogo indica cuántas siguen en «uso general».
+- Una persona sin usuario del sistema (solo ficha en `people`) no se puede asignar a GRUPO GEREZ desde la pantalla; con U2 deja de
+  aparecer en el Personal de GRUPO GEREZ (se cuenta en «uso general»), salvo que sea su responsable.
 - La empresa de la persona **no** cambia el contratista de los documentos (sigue siendo la organización de la sesión) ni sus
   permisos; solo organiza el personal y excluye a esa persona como «Responsable de compras» del contratista activo.
 - No se cambia la empresa desde Contratista: se asigna en la ficha del usuario. Desactivar o eliminar empresas sigue bloqueado.

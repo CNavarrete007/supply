@@ -7,6 +7,8 @@
 #    roles.name y roles.description). Igual: «provision» UNA vez tras actualizar el código. Guía: docs/usuarios/ROLES.md.
 #  - Empresa / contratista (10 dic 2026, +2 = 46, SOLO con la migración U1): SELECT contractor_companies y UPDATE de
 #    people.contractor_company_id. «provision» UNA vez después de aplicar U1. Guía: docs/usuarios/EMPRESA_CONTRATISTA.md.
+#  - La organización como opción propia (10 dic 2026, +1 = 47, SOLO con la migración U2): UPDATE de
+#    people.contractor_is_organization. «provision» UNA vez después de aplicar U2.
 # Requiere ${SUPPLYFLOW_LOCAL_PRIVATE_DIR}/secrets/useradmin-db-password.txt (64 hex) y aprovisionar con:
 #   docker compose ... -f compose.supply-useradmin.yml --profile useradmin-tools run --rm useradmin-db-tools provision
 services:

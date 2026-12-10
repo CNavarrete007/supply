@@ -3,8 +3,9 @@
 // multipart «payload» + «photo», con la contraseña del administrador (reautenticación), motivo e Idempotency-Key.
 // La contraseña que se escribe aquí es TEMPORAL: la persona la cambia en su primer inicio de sesión (vence a las 72 h).
 // Nunca se guarda en el navegador ni se muestra en mensajes.
-// Empresa / contratista (U1, 10 dic 2026): «uso general» ('') = personal del contratista activo (la organización de la sesión);
-// una empresa registrada en Contratista se guarda en people.contractor_company_id. Solo se envía cuando cambia.
+// Empresa / contratista (U1, 10 dic 2026): «uso general» ('') = sin empresa específica; una empresa registrada en Contratista se
+// guarda en people.contractor_company_id. Con U2 la organización (contratista activo, p. ej. GRUPO GEREZ) es una opción propia: su
+// valor es el public_id de la organización (people.contractor_is_organization). Solo se envía cuando cambia.
 import { DOC_PERMISSIONS, functionsOf, effectivePermissions, isMaster, MASTER, statusKind } from './model.mjs';
 
 export const FUNCTIONS = [
@@ -49,22 +50,32 @@ export function fromUser(u, roles = [], fn = null) {
 
 /**
  * «Empresa / contratista» control of the form, from GET /users/companies (catalog), the `companies` state of GET /users and the
- * user being edited. { enabled, reason, options:[{id,name,disabled}], active } — options are the companies registered in
- * Contratista (inactive ones disabled unless it is the person's current company); «uso general» is always the '' option.
+ * user being edited. { enabled, reason, options:[{id,name,disabled,kind,reason?}], active, organization } — the first option is
+ * the organization itself (active contractor, kind 'organization'; disabled with its reason until the U2 migration is applied),
+ * then the companies registered in Contratista (inactive ones disabled unless it is the person's current company);
+ * «Sin empresa específica / uso general» is always the '' option.
  */
 export function companyControl(catalog, listState, editing = null, me = null, en = false) {
   const m = (es, e) => (en ? e : es);
   const current = editing?.company?.id || '';
-  const options = (catalog?.items || []).map(c => ({ id: c.id, name: c.status === 'active' ? c.name : `${c.name} ${m('(inactiva)', '(inactive)')}`, disabled: c.status !== 'active' && c.id !== current }));
-  const active = catalog?.active_contractor?.name || '';
-  const off = reason => ({ enabled: false, reason, options, active });
+  const org = catalog?.active_contractor || null;
+  const opt = catalog?.organization_option || null;
+  const orgReason = !org ? '' : opt?.enabled ? ''
+    : opt?.code === 'U2_MIGRATION_REQUIRED' || !opt ? m(`Para elegir ${org.name} (la organización, contratista activo) como opción propia falta aplicar una sola vez la migración U2 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md).`, `Choosing ${org.name} (the organization, active contractor) as its own option requires applying the U2 migration once on this computer.`)
+      : m('La cuenta useradmin aún no tiene el permiso de la migración U2: ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 'The useradmin account lacks the U2 permission: run «useradmin-db-tools provision» once.');
+  const orgOption = org ? [{ id: org.id, kind: 'organization', disabled: !!orgReason && org.id !== current, reason: orgReason,
+    name: `${org.name} ${opt?.enabled ? m('(contratista activo)', '(active contractor)') : m('(contratista activo · requiere U2)', '(active contractor · requires U2)')}` }] : [];
+  const options = [...orgOption, ...(catalog?.items || []).map(c => ({ id: c.id, kind: 'company', name: c.status === 'active' ? c.name : `${c.name} ${m('(inactiva)', '(inactive)')}`, disabled: c.status !== 'active' && c.id !== current }))];
+  const active = org?.name || '';
+  const organization = org ? { id: org.id, name: org.name, enabled: !orgReason, reason: orgReason } : null;
+  const off = reason => ({ enabled: false, reason, options, active, organization });
   if (!catalog) return off(m('No se pudo consultar el catálogo de empresas de Contratista; la empresa no se puede cambiar ahora.', 'The Contratista company catalog could not be read; the company cannot be changed now.'));
   if (catalog.code === 'C1_MIGRATION_REQUIRED') return off(m('Contratista aún no registra empresas en MariaDB (migración C1): solo aplica el uso general.', 'Contratista does not register companies in MariaDB yet (C1 migration): only general use applies.'));
   if (catalog.code === 'U1_MIGRATION_REQUIRED') return off(m('Para asignar una empresa registrada en Contratista falta aplicar una sola vez la migración U1 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). Mientras tanto la persona queda en uso general.', 'Assigning a company registered in Contratista requires applying the U1 migration once on this computer. Meanwhile the person stays in general use.'));
   if (!catalog.enabled) return off(m('La cuenta useradmin aún no tiene los 2 permisos de la migración U1: ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 'The useradmin account lacks the 2 U1 permissions: run «useradmin-db-tools provision» once.'));
   if (listState && listState !== 'U1_APPLIED') return off(m('No se pudo leer la empresa registrada de cada usuario; recarga la página antes de cambiarla.', 'The registered company of each user could not be read; reload the page before changing it.'));
   if (editing && me && editing.id === me.public_id) return off(m('Tu propia empresa la cambia otro Master Admin.', 'Another Master Admin changes your own company.'));
-  return { enabled: true, reason: '', options, active };
+  return { enabled: true, reason: '', options, active, organization };
 }
 
 export const credentialActive = u => u?.credential_state === 'local_validated';
@@ -129,7 +140,7 @@ export function validateUser(f, { users = [], editing = null, original = null, m
     const opt = company.options.find(o => o.id === f.company);
     if (!company.enabled) errors.company = company.reason;
     else if (f.company && !opt) errors.company = m('La empresa elegida ya no está registrada en Contratista. Recarga la página.', 'The chosen company is no longer registered in Contratista. Reload the page.');
-    else if (opt?.disabled) errors.company = m('La empresa elegida está inactiva en Contratista: elige otra o «uso general».', 'The chosen company is inactive in Contratista: choose another or general use.');
+    else if (opt?.disabled) errors.company = opt.reason || m('La empresa elegida está inactiva en Contratista: elige otra o «uso general».', 'The chosen company is inactive in Contratista: choose another or general use.');
   }
   if (!f.role) errors.role = m('Selecciona el rol de acceso.', 'Select the access role.');
   else if (roles.length && !roles.some(r => r.code === f.role)) errors.role = m('El rol seleccionado no existe en MariaDB.', 'The selected role does not exist in MariaDB.');

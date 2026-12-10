@@ -42,7 +42,8 @@ final class UserDirectoryController extends BaseController
 
     /**
      * «Empresa / contratista» de cada usuario (U1, 10 dic 2026), leída con la cuenta API: la cuenta de sesiones no tiene SELECT
-     * sobre `contractor_companies`. `company` es null para «uso general» (personal del contratista activo). `companies` indica si
+     * sobre `contractor_companies`. `company` es null para «Sin empresa específica / uso general»; con U2 la organización misma
+     * (contratista activo) llega como `kind: 'organization'` y una empresa registrada como `kind: 'company'`. `companies` indica si
      * la columna existe (`U1_APPLIED`), si falta la migración (`U1_PENDING`/`C1_PENDING`) o si la consulta falló (`UNAVAILABLE`):
      * en ese caso la ficha no permite cambiar la empresa, para no confundir «sin dato» con «uso general».
      * @return array{0:list<array<string,mixed>>,1:string}
@@ -52,7 +53,7 @@ final class UserDirectoryController extends BaseController
         try {
             $repo = new UserCompanyRepository();
             $state = $repo->state();
-            $map = $state['u1'] ? $repo->byUser($org, array_map(static fn ($i) => (string) $i['id'], $items)) : [];
+            $map = $state['u1'] ? $repo->byUser($org, array_map(static fn ($i) => (string) $i['id'], $items), $state['u2']) : [];
             $code = $state['u1'] ? 'U1_APPLIED' : ($state['c1'] ? 'U1_PENDING' : 'C1_PENDING');
         } catch (Throwable) {
             [$map, $code] = [[], 'UNAVAILABLE'];

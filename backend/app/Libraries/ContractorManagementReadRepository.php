@@ -55,7 +55,8 @@ final class ContractorManagementReadRepository
     /**
      * Requisitions to validate (selector) and purchasing managers (active personnel of the contractor = session
      * organization, the "Contratista → Personal / contactos" list). With U1 (10 dec 2026) people assigned to another
-     * registered company are excluded: only «uso general» personnel of the active contractor can be the buyer.
+     * registered company are excluded: only «uso general» personnel of the active contractor can be the buyer (with U2, also
+     * the people assigned to the organization itself: both have no registered company).
      */
     public function setup(int $org): array
     {

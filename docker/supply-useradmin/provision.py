@@ -15,8 +15,11 @@ requires the exact set (any unexpected privilege is rejected).
  - Empresa / contratista (U1, 10 dic 2026, +2 = 46, ONLY when the U1 migration is applied — column people.contractor_company_id):
    SELECT on contractor_companies (validate the company chosen in the user's record) and column-level UPDATE of
    people.contractor_company_id (assign it or return the person to «uso general»). Without U1 the contract stays at 44.
+ - Organización como opción propia (U2, 10 dic 2026, +1 = 47, ONLY when the U2 migration is applied — column
+   people.contractor_is_organization, requires U1): column-level UPDATE of people.contractor_is_organization (assign the person to
+   the session organization —the active contractor, e.g. GRUPO GEREZ— or clear it). Without U2 the contract stays at 46 (44).
 It does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep their 77/52 contract).
-Re-running `provision` on an account with the previous contract (18, 38 or 44) only adds what is missing.
+Re-running `provision` on an account with the previous contract (18, 38, 44 or 46) only adds what is missing.
 Usage (profile useradmin-tools): provision | verify
 """
 from __future__ import annotations
@@ -71,8 +74,13 @@ UPDATE_COLUMNS = {t: set().union(*(s.get(t, set()) for s in _COLUMN_SETS)) for t
 EXPECTED = {(table, privilege) for privilege, tables in
             [('SELECT', SELECT_TABLES), ('INSERT', INSERT_TABLES), ('UPDATE', UPDATE_TABLES), ('DELETE', DELETE_TABLES)] for table in tables}
 EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in UPDATE_COLUMNS.items() for column in columns}
+# La organización (contratista activo) como opción propia (U2, 10 dic 2026): solo si la migración U2 está aplicada (exige U1).
+U2_UPDATE_COLUMNS = {
+    'people': {'contractor_is_organization'},
+}
 U1_EXPECTED = {(table, 'SELECT') for table in U1_SELECT_TABLES}
 U1_EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in U1_UPDATE_COLUMNS.items() for column in columns}
+U2_EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in U2_UPDATE_COLUMNS.items() for column in columns}
 
 class Blocked(Exception):
     pass
@@ -87,7 +95,7 @@ def query(conn, sql, args=None):
         return cursor.fetchall()
 
 def main():
-    report = {'kit': 'SupplyFlow User admin v4', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
+    report = {'kit': 'SupplyFlow User admin v5', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
               'result': 'FAIL', 'time_utc': datetime.now(timezone.utc).isoformat()}
     conn = None
     try:
@@ -104,8 +112,10 @@ def main():
         require(int(query(conn, "SELECT COUNT(*) AS n FROM supplyflow_dev.roles WHERE code='master_admin'")[0]['n']) >= 1, 'MASTER_ADMIN_ROLE_MISSING')
         u1 = int(query(conn, "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'", (DB,))[0]['n']) == 1
         require(not u1 or int(schema) == 78, 'U1_WITHOUT_C1')
+        u2 = int(query(conn, "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s AND TABLE_NAME='people' AND COLUMN_NAME='contractor_is_organization'", (DB,))[0]['n']) == 1
+        require(not u2 or u1, 'U2_WITHOUT_U1')
         expected = EXPECTED | (U1_EXPECTED if u1 else set())
-        expected_cols = EXPECTED_COLUMNS | (U1_EXPECTED_COLUMNS if u1 else set())
+        expected_cols = EXPECTED_COLUMNS | (U1_EXPECTED_COLUMNS if u1 else set()) | (U2_EXPECTED_COLUMNS if u2 else set())
         locked = query(conn, 'SELECT GET_LOCK(%s,10) AS got', (LOCK_NAME,))[0]['got']
         require(locked == 1, 'PROVISION_LOCKED')
         exists = query(conn, 'SELECT Host FROM mysql.global_priv WHERE User=%s', (USER,))
@@ -136,7 +146,7 @@ def main():
         current, current_cols = privileges()
         require(current == expected and current_cols == expected_cols, 'PRIVILEGES_INCOMPLETE')
         report.update(result='PASS', status='USERADMIN_PROVISIONED', account=USER, grants=len(expected), column_grants=len(expected_cols),
-                      total=len(expected) + len(expected_cols), u1_people_contractor_company=u1,
+                      total=len(expected) + len(expected_cols), u1_people_contractor_company=u1, u2_people_contractor_organization=u2,
                       database=DB, source_rows_changed=False, account_status='EXISTING_VERIFIED' if exists else 'CREATED')
     except Blocked as error:
         report.update(error_code=str(error))

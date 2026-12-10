@@ -21,6 +21,7 @@ test('insignia, empresa y acceso', () => {
   assert.equal(companyLine(C), 'Uso general');
   assert.equal(companyLine({ ...B, company: { id: 'x', name: 'Empresa A S.A.', status: 'active' } }), 'Empresa A S.A. · 8331658967');
   assert.equal(companyLine({ ...C, company: { id: 'x', name: 'Empresa I', status: 'inactive' } }), 'Empresa I (inactiva)');
+  assert.equal(companyLine({ ...B, company: { id: 'o', name: 'GRUPO GEREZ', status: 'active', kind: 'organization' } }), 'GRUPO GEREZ · 8331658967', 'U2: la organización como opción propia');
   assert.equal(companyLine({ ...C, company: null }, true), 'General use');
   assert.equal(accessPill(A).text, 'Acceso habilitado');
   assert.equal(accessPill(C).text, 'Sin acceso al sistema');

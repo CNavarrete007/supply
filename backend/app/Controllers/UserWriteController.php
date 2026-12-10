@@ -39,7 +39,7 @@ final class UserWriteController extends BaseController
     private function writeError(Throwable $e): ResponseInterface
     {
         if ($e instanceof UserAccessConflict) {
-            $field = ['COMPANY_UNKNOWN' => 'company', 'COMPANY_INACTIVE' => 'company', 'COMPANY_ASSIGNMENT_UNAVAILABLE' => 'company', 'U1_MIGRATION_REQUIRED' => 'company',
+            $field = ['COMPANY_UNKNOWN' => 'company', 'COMPANY_INACTIVE' => 'company', 'COMPANY_ASSIGNMENT_UNAVAILABLE' => 'company', 'U1_MIGRATION_REQUIRED' => 'company', 'U2_MIGRATION_REQUIRED' => 'company',
                 'EMAIL_TAKEN' => 'email', 'ROLE_UNKNOWN' => 'role', 'PASSWORD_REQUIRED' => 'password', 'PASSWORD_NOT_ALLOWED' => 'password',
                 'EXTERNAL_IDENTITY' => 'password', 'DISTINCT_PERSON_REQUIRED' => 'distinct_person', 'PHOTO_IN_OTHER_MODULE' => 'photo'][$e->errorCode] ?? null;
             return $this->fail($e->status, $e->errorCode, $e->getMessage(), ($field ? ['field' => $field] : []) + $e->extra);
@@ -80,6 +80,21 @@ final class UserWriteController extends BaseController
     }
 
     /** Validación común de la escritura; devuelve [input, photo|null, key] o una respuesta de error. */
+    /**
+     * Writer with the session organization (active contractor) read through the API account: the U2 option «GRUPO GEREZ» is
+     * the organization's public_id, and useradmin has no SELECT on organizations. If it cannot be read the option is simply not
+     * recognized (a UUID that is not a registered company → 422 COMPANY_UNKNOWN) and an assigned person shows as unreadable.
+     */
+    private function writer(): UserWriteRepository
+    {
+        try {
+            $organization = (new UserCompanyRepository())->organization((int) $this->actor['organization_id']);
+        } catch (Throwable) {
+            $organization = null;
+        }
+        return (new UserWriteRepository())->withOrganization($organization);
+    }
+
     private function prepare(bool $authorized = false): array|ResponseInterface
     {
         if (! $authorized && ($denied = $this->authorize())) {
@@ -154,7 +169,7 @@ final class UserWriteController extends BaseController
         }
         [$in, $photo, $key] = $p;
         try {
-            $out = (new UserWriteRepository())->create((int) $this->actor['organization_id'], (int) $this->actor['id'], $in, $photo, $key);
+            $out = $this->writer()->create((int) $this->actor['organization_id'], (int) $this->actor['id'], $in, $photo, $key);
             return $this->reply($out['replayed'] ? 200 : 201, $out);
         } catch (Throwable $e) {
             return $this->writeError($e);
@@ -179,7 +194,7 @@ final class UserWriteController extends BaseController
         }
         [$in, $photo, $key] = $p;
         try {
-            $out = (new UserWriteRepository())->update((int) $this->actor['organization_id'], (int) $this->actor['id'], $id, (int) $m[1], $in, $photo, $key);
+            $out = $this->writer()->update((int) $this->actor['organization_id'], (int) $this->actor['id'], $id, (int) $m[1], $in, $photo, $key);
             return $this->reply(200, $out);
         } catch (Throwable $e) {
             return $this->writeError($e);
@@ -244,7 +259,7 @@ final class UserWriteController extends BaseController
             return $h;
         };
         try {
-            $out = (new UserWriteRepository())->lifecycle($org, (int) $this->actor['id'], $id, (int) $m[1], $in, strtolower($key), $history);
+            $out = $this->writer()->lifecycle($org, (int) $this->actor['id'], $id, (int) $m[1], $in, strtolower($key), $history);
             return $this->reply(200, $out);
         } catch (Throwable $e) {
             return $this->writeError($e);
@@ -252,8 +267,9 @@ final class UserWriteController extends BaseController
     }
 
     /**
-     * «Empresa / contratista» (U1): el contratista activo (organización de la sesión, «uso general»), las empresas registradas en
-     * Contratista y si la asignación se puede guardar: C1 (tabla), U1 (columna) y los 2 permisos U1 de la cuenta useradmin.
+     * «Empresa / contratista» (U1/U2): el contratista activo (organización de la sesión), las empresas registradas en Contratista
+     * y si la asignación se puede guardar: C1 (tabla), U1 (columna) y los 2 permisos U1 de la cuenta useradmin. `organization_option`
+     * indica si la organización se puede elegir como opción propia (U2 aplicada y, con ella, su permiso) o si falta la migración U2.
      */
     public function companies(): ResponseInterface
     {
@@ -281,7 +297,9 @@ final class UserWriteController extends BaseController
                 $code = $r ? json_decode((string) $r->getBody(), true)['error']['code'] : 'USERADMIN_UNAVAILABLE';
             }
         }
+        $option = ! $state['u1'] ? $code : (! $state['u2'] ? 'U2_MIGRATION_REQUIRED' : $code);
         return $this->reply(200, ['enabled' => $code === 'OK', 'code' => $code, 'migration' => $state['u1'] ? 'U1_APPLIED' : ($state['c1'] ? 'U1_PENDING' : 'C1_PENDING'),
+            'organization_option' => ['enabled' => $option === 'OK', 'code' => $option, 'migration' => $state['u2'] ? 'U2_APPLIED' : 'U2_PENDING'],
             'missing_grants' => $missing, 'active_contractor' => $catalog['active_contractor'], 'items' => $catalog['items']]);
     }
 

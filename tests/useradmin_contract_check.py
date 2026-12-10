@@ -4,7 +4,8 @@
  - base (gestión de acceso, 18) = UserAccessRepository::GRANTS + COLUMN_GRANTS = BASE_* de provision.py;
  - escritura (alta/edición de usuarios, +20 = 38) = UserWriteRepository::WRITE_GRANTS + WRITE_COLUMN_GRANTS = WRITE_* de provision.py;
  - roles (guardar/editar/eliminar roles, 10 dic 2026, +6 = 44) = RoleWriteRepository::ROLE_GRANTS + ROLE_COLUMN_GRANTS = ROLE_* de provision.py;
- - empresa / contratista (U1, 10 dic 2026, +2 = 46, solo con la migración U1) = UserWriteRepository::U1_GRANTS + U1_COLUMN_GRANTS = U1_* de provision.py.
+ - empresa / contratista (U1, 10 dic 2026, +2 = 46, solo con la migración U1) = UserWriteRepository::U1_GRANTS + U1_COLUMN_GRANTS = U1_* de provision.py;
+ - la organización como opción propia (U2, 10 dic 2026, +1 = 47, solo con la migración U2) = UserWriteRepository::U2_COLUMN_GRANTS = U2_* de provision.py.
 Además: sin UPDATE de tabla en users/people/roles/permissions, sin DELETE en users/people/files/permissions, UPDATE por columna solo en
 users/people/auth_sessions/roles (en roles solo nombre y descripción) y ningún permiso fuera de SELECT/INSERT/UPDATE/DELETE. Estático.
 Uso: python3 tests/useradmin_contract_check.py
@@ -16,8 +17,8 @@ prov = {}
 for node in ast.parse(open(os.path.join(ROOT, 'docker', 'supply-useradmin', 'provision.py'), encoding='utf8').read()).body:
     if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
         name = node.targets[0].id
-        if re.fullmatch(r'(BASE|WRITE|ROLE|U1)_(SELECT|INSERT|UPDATE|DELETE)_TABLES', name): prov[name] = set(ast.literal_eval(node.value))
-        if re.fullmatch(r'(BASE|WRITE|ROLE|U1)_UPDATE_COLUMNS', name): prov[name] = {k: set(v) for k, v in ast.literal_eval(node.value).items()}
+        if re.fullmatch(r'(BASE|WRITE|ROLE|U1|U2)_(SELECT|INSERT|UPDATE|DELETE)_TABLES', name): prov[name] = set(ast.literal_eval(node.value))
+        if re.fullmatch(r'(BASE|WRITE|ROLE|U1|U2)_UPDATE_COLUMNS', name): prov[name] = {k: set(v) for k, v in ast.literal_eval(node.value).items()}
 
 def tables(kind):
     return {(t, p) for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') for t in prov.get(f'{kind}_{p}_TABLES', set())}
@@ -66,7 +67,15 @@ check('provision.py U1: SELECT contractor_companies + UPDATE people.contractor_c
       u1_t == {('contractor_companies', 'SELECT')} and u1_c == {('people', 'contractor_company_id')} and not (u1_t & all_t) and not (u1_c & all_c)
       and len(all_t | u1_t) == 26 and len(all_c | u1_c) == 20, f'{sorted(u1_t)} {sorted(u1_c)}')
 check('UserWriteRepository U1_GRANTS/U1_COLUMN_GRANTS = U1 de provision.py', pu_t == u1_t and pu_c == u1_c, f'{sorted(u1_t ^ pu_t)} {sorted(u1_c ^ pu_c)}')
+u2_t, u2_c = tables('U2'), columns('U2')
+_, pu2_c = php_grants('UserWriteRepository.php', 'U2_GRANTS', 'U2_COLUMN_GRANTS')
+check('provision.py U2: solo UPDATE people.contractor_is_organization (+1 = 47: 26 tabla + 21 columna)',
+      not u2_t and u2_c == {('people', 'contractor_is_organization')} and not (u2_c & (all_c | u1_c)) and len(all_c | u1_c | u2_c) == 21,
+      f'{sorted(u2_t)} {sorted(u2_c)}')
+check('UserWriteRepository U2_COLUMN_GRANTS = U2 de provision.py', pu2_c == u2_c, f'{sorted(u2_c ^ pu2_c)}')
 prov_src = open(os.path.join(ROOT, 'docker', 'supply-useradmin', 'provision.py'), encoding='utf8').read()
+check('provision.py concede y exige el permiso U2 SOLO si existe people.contractor_is_organization (exige U1; sin U2 sigue en 46)',
+      "COLUMN_NAME='contractor_is_organization'" in prov_src and 'U2_EXPECTED_COLUMNS if u2 else set()' in prov_src and "'U2_WITHOUT_U1'" in prov_src)
 check('provision.py concede y exige los permisos U1 SOLO si existe people.contractor_company_id (sin U1 sigue en 44)',
       "COLUMN_NAME='contractor_company_id'" in prov_src and 'U1_EXPECTED if u1 else set()' in prov_src and 'U1_EXPECTED_COLUMNS if u1 else set()' in prov_src)
 php_input = open(os.path.join(ROOT, 'backend', 'app', 'Libraries', 'UserWriteInput.php'), encoding='utf8').read()

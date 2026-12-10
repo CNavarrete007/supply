@@ -153,9 +153,34 @@ const CAT = { enabled: true, code: 'OK', active_contractor: { id: 'org', name: '
 test('empresa: catálogo habilitado, opciones y empresa inactiva', () => {
   const c = companyControl(CAT, 'U1_APPLIED', B, A);
   assert.equal(c.enabled, true); assert.equal(c.active, 'Grupo Gerez');
-  assert.deepEqual(c.options.map(o => [o.id, o.disabled]), [[CA, false], [CB, false], [CI, true]]);
-  assert.match(c.options[2].name, /\(inactiva\)$/);
-  assert.equal(companyControl(CAT, 'U1_APPLIED', { ...B, company: { id: CI } }, A).options[2].disabled, false, 'la empresa actual inactiva se puede conservar');
+  assert.deepEqual(c.options.map(o => [o.id, o.disabled]), [['org', true], [CA, false], [CB, false], [CI, true]], 'sin U2 la organización aparece bloqueada');
+  assert.match(c.options[3].name, /\(inactiva\)$/);
+  assert.equal(companyControl(CAT, 'U1_APPLIED', { ...B, company: { id: CI } }, A).options[3].disabled, false, 'la empresa actual inactiva se puede conservar');
+});
+
+// U2 (10 dic 2026): la organización (contratista activo) como opción propia.
+const CATU2 = { ...CAT, organization_option: { enabled: true, code: 'OK', migration: 'U2_APPLIED' } };
+test('empresa U2: la organización es la primera opción, con su nombre, y se puede elegir', () => {
+  const c = companyControl(CATU2, 'U1_APPLIED', B, A);
+  assert.deepEqual(c.options[0], { id: 'org', kind: 'organization', disabled: false, reason: '', name: 'Grupo Gerez (contratista activo)' });
+  assert.deepEqual(c.organization, { id: 'org', name: 'Grupo Gerez', enabled: true, reason: '' });
+  assert.deepEqual(c.options.slice(1).map(o => o.kind), ['company', 'company', 'company']);
+  const o = fromUser({ ...B, company: { id: 'org', name: 'Grupo Gerez', status: 'active', kind: 'organization' } }, ROLES);
+  assert.equal(o.company, 'org', 'asignada a la organización');
+  assert.equal(validateUser({ ...fromUser(B, ROLES), company: 'org' }, { users: USERS, editing: B, original: fromUser(B, ROLES), roles: ROLES, company: c }).ok, true);
+  assert.equal(userPayload({ ...fromUser(B, ROLES), company: 'org' }, { reason: 'Motivo de prueba suficiente', actorPassword: 'x' }, false, fromUser(B, ROLES)).company, 'org');
+  assert.equal(userPayload({ ...o, company: '' }, { reason: 'Motivo de prueba suficiente', actorPassword: 'x' }, false, o).company, '', 'de la organización a uso general');
+});
+
+test('empresa U2: sin la migración o sin su permiso la organización no se puede elegir (y se explica)', () => {
+  const pre = companyControl({ ...CAT, organization_option: { enabled: false, code: 'U2_MIGRATION_REQUIRED', migration: 'U2_PENDING' } }, 'U1_APPLIED', B, A);
+  assert.equal(pre.enabled, true, 'las empresas registradas siguen disponibles');
+  assert.equal(pre.options[0].disabled, true); assert.match(pre.options[0].name, /requiere U2/); assert.match(pre.organization.reason, /migración U2/);
+  const r = validateUser({ ...fromUser(B, ROLES), company: 'org' }, { users: USERS, editing: B, original: fromUser(B, ROLES), roles: ROLES, company: pre });
+  assert.match(r.errors.company, /migración U2/);
+  const grants = companyControl({ ...CAT, organization_option: { enabled: false, code: 'USERADMIN_GRANTS_INCOMPLETE', migration: 'U2_APPLIED' } }, 'U1_APPLIED', B, A);
+  assert.match(grants.options[0].reason, /useradmin-db-tools provision/);
+  assert.equal(companyControl(CAT, 'U1_APPLIED', { ...B, company: { id: 'org', kind: 'organization' } }, A).options[0].disabled, false, 'la asignación actual se conserva');
 });
 
 test('empresa: estados que impiden cambiarla', () => {

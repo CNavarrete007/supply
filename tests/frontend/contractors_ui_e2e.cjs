@@ -87,7 +87,14 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     check('Personal consulta MariaDB (200)', (await pr).status() === 200);
     const st = page.getByTestId('contractor-personnel'); await st.waitFor();
     const stt = low(await st.innerText());
-    check('Personal: personas de la organización con roles y acceso', staffApi.items.every(p => stt.includes(p.name.toLowerCase())) && stt.includes('con acceso') && await st.locator('tbody tr').count() === Math.max(1, staffApi.total), stt.slice(0, 300));
+    if (staffApi.by_organization && !staffApi.items.some(p => p.access_enabled)) {
+      // U2: la organización solo lista a sus asignados (y su responsable); la nota informa cuántas personas siguen en «uso general».
+      const note = await page.getByTestId('contractor-personnel-note').innerText();
+      check('Personal (U2): solo las personas asignadas a la organización; la nota explica el uso general', staffApi.items.every(p => stt.includes(p.name.toLowerCase()))
+        && await st.locator('tbody tr').count() === Math.max(1, staffApi.total) && (!staffApi.general_use || note.includes(`${staffApi.general_use} persona(s) en «Sin empresa específica / uso general»`)), note.slice(0, 300));
+    } else {
+      check('Personal: personas de la organización con roles y acceso', staffApi.items.every(p => stt.includes(p.name.toLowerCase())) && stt.includes('con acceso') && await st.locator('tbody tr').count() === Math.max(1, staffApi.total), stt.slice(0, 300));
+    }
     check('Personal: sin contraseñas ni identificadores internos', !/password|hash/i.test(JSON.stringify(staffApi)));
     await shot(page, 'contractors_personnel');
     await page.getByRole('button', { name: 'Cerrar personal' }).click();

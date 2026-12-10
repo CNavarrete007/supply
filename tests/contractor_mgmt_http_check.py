@@ -41,7 +41,13 @@ try:
     check('validación más reciente presente solo si hay validaciones', all((r['last_review'] is None) == (r['review_count'] == 0) for r in reqs) and d['summary']['with_review'] == sum(1 for r in reqs if r['review_count']))
     staff = get(f"/api/v1/contractors/{d['contractor']['id']}/personnel") if d['contractor'] else {'items': []}
     active = {p['id'] for p in staff['items'] if p['active']}
-    check('responsables = personal activo del contratista (Contratista → Personal)', {b['id'] for b in buyers} == active and d['summary']['buyers'] == len(buyers))
+    if staff.get('by_organization'):
+        # U2: «Personal / contactos» de la organización lista solo a sus asignados; Responsable de compras también acepta «uso general».
+        assigned = {p['id'] for p in staff['items'] if p['active'] and p['access_enabled'] and p.get('user_status') == 'active'}
+        check('responsables (U2) = asignados a la organización con acceso + personal en «uso general» (Contratista → Personal lo informa)',
+              assigned <= {b['id'] for b in buyers} and isinstance(staff.get('general_use'), int) and d['summary']['buyers'] == len(buyers))
+    else:
+        check('responsables = personal activo del contratista (Contratista → Personal)', {b['id'] for b in buyers} == active and d['summary']['buyers'] == len(buyers))
     check('sin contraseñas, logins ni ids internos', not re.search(r'password|hash|login|"db_id"|buyer_user_id|person_id', json.dumps(d), re.I))
     with_rev = [r for r in reqs if r['review_count']]
     if with_rev:
