@@ -179,7 +179,8 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     try { // cierre: sin rol ni usuario sintético
       const r = (await apiRoles())[CODE];
       if (userId) {
-        const all = (await json(await page.request.get(UI + '/api/v1/users?page=1'))).items || [];
+        let all = [];
+        for (let n = 1; n <= 100; n++) { const p = await json(await page.request.get(UI + `/api/v1/users?page=${n}`)); all = all.concat(p.items || []); if (!(p.items || []).length || all.length >= (p.total || 0)) break; }
         const x = all.find(y => y.id === userId);
         if (x) await page.request.post(`${UI}/api/v1/users/${x.id}/status`, { headers: { 'X-SF-CSRF': await csrf(), 'Idempotency-Key': crypto.randomUUID(), 'If-Match': `"${x.version}"` }, data: { action: 'delete', reason: 'Cierre de la prueba sintética de roles.', actor_password: PASSWORD, confirm_email: x.email } });
       }

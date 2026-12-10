@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
-import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest } from './usersRoles/api';
-import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone } from './usersRoles/userForm.mjs';
+import { allUsers, listRoles, userFunctions, userCompanies, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest } from './usersRoles/api';
+import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone, companyControl } from './usersRoles/userForm.mjs';
 import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from './usersRoles/roleForm.mjs';
 import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from './usersRoles/userMatrix.mjs';
 import {
@@ -44,6 +44,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const [users, setUsers] = useState({ status: 'loading', error: null, items: [], total: 0 });
   const [roles, setRoles] = useState({ status: 'loading', error: null, items: [] });
   const [fns, setFns] = useState({ status: 'loading', error: null, items: [] });
+  const [companies, setCompanies] = useState({ status: 'loading', data: null }); // GET /users/companies (U1)
   useEffect(() => {
     const c = new AbortController();
     setUsers(x => ({ ...x, status: 'loading', error: null }));
@@ -56,6 +57,8 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
     setFns(x => ({ ...x, status: 'loading', error: null }));
     userFunctions(c.signal).then(r => { if (!c.signal.aborted) setFns({ status: 'ready', error: null, items: r.items || [] }); })
       .catch(e => { if (!c.signal.aborted) setFns({ status: 'error', error: e, items: [] }); });
+    userCompanies(c.signal).then(r => { if (!c.signal.aborted) setCompanies({ status: 'ready', data: r }); })
+      .catch(() => { if (!c.signal.aborted) setCompanies({ status: 'error', data: null }); });
     return () => c.abort();
   }, [revision]);
   const fnById = useMemo(() => new Map(fns.items.map(f => [f.id, f])), [fns.items]);
@@ -93,7 +96,8 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   useEffect(() => { setSaveMsg(null); }, [selectedId]);
   useEffect(() => { if (!form.photo) { setPhotoPreview(''); return undefined; } const u = URL.createObjectURL(form.photo); setPhotoPreview(u); return () => URL.revokeObjectURL(u); }, [form.photo]);
   const storedPhoto = sel?.photo && form.photoStored && !form.removePhoto && !form.photo ? photoUrl(sel.id, sel.version) : '';
-  const fv = useMemo(() => validateUser(form, { users: users.items, editing: sel, original, me, activeAdmins: summary.activeAdmins, roles: roles.items }, en), [form, users.items, sel, original, me, summary.activeAdmins, roles.items, en]);
+  const company = useMemo(() => (companies.status === 'loading' ? null : companyControl(companies.data, users.status === 'ready' ? users.companies : null, sel, me, en)), [companies, users.status, users.companies, sel, me, en]);
+  const fv = useMemo(() => validateUser(form, { users: users.items, editing: sel, original, me, activeAdmins: summary.activeAdmins, roles: roles.items, company }, en), [form, users.items, sel, original, me, summary.activeAdmins, roles.items, company, en]);
   const needDistinct = grantsMasterAdmin(form, sel);
   const setF = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaveMsg(null); };
   const setNested = (group, k, v) => { setForm(f => ({ ...f, [group]: { ...f[group], [k]: v } })); setSaveMsg(null); };
@@ -113,7 +117,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
     if (busy || !confirm) return;
     const problem = confirmProblem(confirm, needDistinct, en);
     if (problem) { setSaveMsg({ kind: 'error', text: problem }); return; }
-    const payload = userPayload(form, confirm, needDistinct);
+    const payload = userPayload(form, confirm, needDistinct, original);
     const photo = form.photo || null;
     const sig = JSON.stringify([sel?.id || '', sel?.version || 0, { ...payload, actor_password: '' }, photo ? [photo.name, photo.size, photo.lastModified] : null, form.password]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: crypto.randomUUID ? crypto.randomUUID() : newKeyFallback() };
@@ -383,8 +387,15 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
             {lbl(tx('Puesto de trabajo', 'Job title'), true, 'position', <input type="text" aria-label={tx('Puesto de trabajo', 'Job title')} value={form.position} maxLength={255} placeholder={tx('Ej. Gerente de Compras', 'E.g. Purchasing Manager')} onChange={e => setF('position', e.target.value)} className={ctl('position')} />)}
             {lbl(tx('Teléfono', 'Phone'), false, 'phone', <input type="tel" aria-label={tx('Teléfono', 'Phone')} value={form.phone} maxLength={80} placeholder={tx('Ej. +52 833 000 0000', 'E.g. +52 833 000 0000')} onChange={e => setF('phone', e.target.value)} className={ctl('phone')} />)}
           </div>
-          {lbl(tx('Empresa / contratista', 'Company / contractor'), false, 'company', <select aria-label={tx('Empresa / contratista', 'Company / contractor')} value={form.company} onChange={e => setF('company', e.target.value)} className={ctl('company')}><option value="">{tx('Sin empresa específica / uso general', 'No specific company / general use')}</option></select>,
-            tx('La asignación permite filtrar compradores por el contratista activo. El catálogo de contratistas aún no existe en MariaDB, por lo que hoy solo aplica el uso general.', 'The assignment lets buyers be filtered by the active contractor. The contractor catalog does not exist in MariaDB yet, so only general use applies today.'))}
+          {lbl(tx('Empresa / contratista', 'Company / contractor'), false, 'company', <select aria-label={tx('Empresa / contratista', 'Company / contractor')} data-testid="company-select" value={form.company} disabled={locked || !company?.enabled} onChange={e => setF('company', e.target.value)} className={ctl('company')}>
+              <option value="">{tx('Sin empresa específica / uso general', 'No specific company / general use')}{company?.active ? ` · ${company.active}` : ''}</option>
+              {(company?.options || []).map(o => <option key={o.id} value={o.id} disabled={o.disabled}>{o.name}</option>)}
+              {sel?.company?.id && !(company?.options || []).some(o => o.id === sel.company.id) && <option value={sel.company.id}>{sel.company.name || tx('Empresa registrada', 'Registered company')}</option>}
+            </select>,
+            <span data-testid="company-help">{company === null ? tx('Consultando las empresas registradas en Contratista…', 'Loading the companies registered in Contratista…')
+              : company.enabled ? tx(`«Uso general» es el personal del contratista activo${company.active ? ` (${company.active})` : ''}. Con una empresa registrada en Contratista, la persona aparece en el «Personal / contactos» de esa empresa y deja de ofrecerse como «Responsable de compras» del contratista activo.`,
+                `General use is the staff of the active contractor${company.active ? ` (${company.active})` : ''}. With a company registered in Contratista, the person appears in that company's staff and is no longer offered as purchasing manager of the active contractor.`)
+              : company.reason}</span>)}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {lbl(tx('Rol de acceso', 'Access role'), true, 'role', <select aria-label={tx('Rol de acceso', 'Access role')} value={form.role} onChange={e => setF('role', e.target.value)} className={ctl('role')}><option value="">{tx('Selecciona un rol', 'Select a role')}</option>{roles.items.map(r => <option key={r.code} value={r.code}>{r.name}</option>)}</select>)}
             {lbl(tx('Estatus', 'Status'), false, 'status', <select aria-label={tx('Estatus', 'Status')} value={form.status} onChange={e => setF('status', e.target.value)} className={ctl('status')}>{STATUSES.map(([v, es, e2]) => <option key={v} value={v}>{en ? e2 : es}</option>)}</select>)}

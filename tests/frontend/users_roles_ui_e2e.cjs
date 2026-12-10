@@ -31,7 +31,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.locator('button[type=submit]').click();
     await page.locator('nav button').first().waitFor({ timeout: 20000 });
     const api = async p => (await page.request.get(UI + p)).json();
-    const users = (await api('/api/v1/users?page=1')).items;
+    let users = []; // todas las páginas (50 por página)
+    for (let n = 1; n <= 100; n++) { const p = await api(`/api/v1/users?page=${n}`); users = users.concat(p.items || []); if (!(p.items || []).length || users.length >= (p.total || 0)) break; }
     const roles = (await api('/api/v1/roles')).items;
     const buyer = users.find(u => u.email === 'qa.buyer@supplyflow.invalid');
 

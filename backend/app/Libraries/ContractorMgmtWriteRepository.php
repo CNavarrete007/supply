@@ -228,12 +228,19 @@ final class ContractorMgmtWriteRepository
     }
 
     /** Purchasing manager: active personnel of the organization with an active SupplyFlow user with access. */
+    /**
+     * Responsable de compras: personal activo, con usuario activo, del contratista activo (la organización). Con U1
+     * (`people.contractor_company_id`, 10 dic 2026) se excluye a quien está asignado a otra empresa registrada en Contratista.
+     */
     private function buyer(int $org, string $personPublic): array
     {
+        $u1 = (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='supplyflow_dev' AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")['n'] ?? 0) === 1;
         $b = $this->one("SELECT p.display_name AS name,p.email,p.phone,p.position_title AS position,u.id AS user_id FROM people p JOIN users u ON u.person_id=p.id AND u.organization_id=p.organization_id
-            WHERE p.organization_id=? AND p.public_id=? AND p.active=1 AND u.status_code='active' AND u.access_enabled=1", [$org, $personPublic]);
+            WHERE p.organization_id=? AND p.public_id=? AND p.active=1 AND u.status_code='active' AND u.access_enabled=1" . ($u1 ? ' AND p.contractor_company_id IS NULL' : ''), [$org, $personPublic]);
         if (! $b) {
-            throw new MgmtConflict('BUYER_UNAVAILABLE', 'El responsable de compras debe ser personal activo con usuario activo en SupplyFlow.', 422, 'buyer_id');
+            throw new MgmtConflict('BUYER_UNAVAILABLE', $u1
+                ? 'El responsable de compras debe ser personal activo del contratista activo (uso general), con usuario activo en SupplyFlow; no puede estar asignado a otra empresa.'
+                : 'El responsable de compras debe ser personal activo con usuario activo en SupplyFlow.', 422, 'buyer_id');
         }
         return $b;
     }

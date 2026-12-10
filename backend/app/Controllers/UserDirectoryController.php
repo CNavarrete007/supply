@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\SupplyAuthRepository;
 use App\Libraries\UserActivityReadRepository;
+use App\Libraries\UserCompanyRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
 
@@ -32,10 +33,35 @@ final class UserDirectoryController extends BaseController
                 return $this->deny(422, 'INVALID_PAGE');
             }
             $list = $repo->users($user['organization_id'], 50, ($page - 1) * 50);
-            return $this->response->setJSON(['items' => $list['items'], 'total' => $list['total'], 'page' => $page, 'page_size' => 50]);
+            [$items, $companies] = $this->withCompanies((int) $user['organization_id'], $list['items']);
+            return $this->response->setJSON(['items' => $items, 'total' => $list['total'], 'page' => $page, 'page_size' => 50, 'companies' => $companies]);
         } catch (Throwable) {
             return $this->deny(503, 'USERS_UNAVAILABLE');
         }
+    }
+
+    /**
+     * «Empresa / contratista» de cada usuario (U1, 10 dic 2026), leída con la cuenta API: la cuenta de sesiones no tiene SELECT
+     * sobre `contractor_companies`. `company` es null para «uso general» (personal del contratista activo). `companies` indica si
+     * la columna existe (`U1_APPLIED`), si falta la migración (`U1_PENDING`/`C1_PENDING`) o si la consulta falló (`UNAVAILABLE`):
+     * en ese caso la ficha no permite cambiar la empresa, para no confundir «sin dato» con «uso general».
+     * @return array{0:list<array<string,mixed>>,1:string}
+     */
+    private function withCompanies(int $org, array $items): array
+    {
+        try {
+            $repo = new UserCompanyRepository();
+            $state = $repo->state();
+            $map = $state['u1'] ? $repo->byUser($org, array_map(static fn ($i) => (string) $i['id'], $items)) : [];
+            $code = $state['u1'] ? 'U1_APPLIED' : ($state['c1'] ? 'U1_PENDING' : 'C1_PENDING');
+        } catch (Throwable) {
+            [$map, $code] = [[], 'UNAVAILABLE'];
+        }
+        foreach ($items as &$i) {
+            $i['company'] = $map[(string) $i['id']] ?? null;
+        }
+        unset($i);
+        return [$items, $code];
     }
 
     /** Same guard as users(): valid session + Master Admin (users.read). Returns null when allowed. */

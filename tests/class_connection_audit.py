@@ -161,6 +161,7 @@ def grants():
         cols = {(t, 'UPDATE') for t in (v.get('UPDATE_COLUMNS') or {})}  # UPDATE por columna (useradmin, mgmtwrite, quotewrite)
         cols |= {(t, 'UPDATE') for k in v if k.endswith('_UPDATE_COLUMNS') for t in v[k]}  # contratos por etapas (useradmin: BASE_ + WRITE_)
         cols |= {(t, p) for t, ps in (v.get('OPTIONAL_GRANTS') or {}).items() for p in ps}  # tablas de una migración aparte (C1)
+        cols |= {(t, p) for k in v for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') if k.endswith(f'_{p}_TABLES') for t in v[k]}  # por etapas u opcionales (useradmin: U1_SELECT_TABLES)
         return {(t, p) for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') for t in v.get(p + '_TABLES', ())} | cols
     acc = literal_sets(os.path.join(d, 'supply-int03', 'accounts.py'))
     return {

@@ -1,0 +1,42 @@
+# U1 · Usuarios y roles (empresa contratista de cada persona: people.contractor_company_id → contractor_companies): SOLO la
+# herramienta de migración, en el perfil u1-tools. Exige C1 aplicada. No cambia los servicios (db, api, frontend, web), sus
+# volúmenes ni las cuentas. Uso, con respaldo previo (docs/usuarios/EMPRESA_CONTRATISTA.md):
+#   docker compose ... -f compose.supply-u1.yml --profile u1-tools run --rm u1-db-tools inspect | apply | verify
+services:
+  u1-db-tools:
+    profiles: ["u1-tools"]
+    build:
+      context: ./docker/supply-dev/db-provision
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/u1/u1.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: UTC
+    volumes:
+      - type: volume
+        source: supplyflow_db_socket
+        target: /run/mysqld
+        read_only: true
+      - type: bind
+        source: ./docker/supply-u1
+        target: /u1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/manual
+        target: /migrations
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets
+        target: /run/supply-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m

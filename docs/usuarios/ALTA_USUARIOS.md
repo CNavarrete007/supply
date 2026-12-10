@@ -67,7 +67,8 @@ volver a escribir. La contraseña nunca forma parte de la huella guardada en `id
   (`docs/usuarios/ROLES.md`; la cuenta `useradmin` pasa a 44 permisos).
 - **Los módulos todavía no evalúan los permisos por documento ni las funciones declaradas** (`permissions_enforced: false`):
   quedan registrados, pero Cotizaciones, Órdenes de Compra, etc. siguen exigiendo Master Admin.
-- No vincula empresa / contratista (el campo queda en «Sin empresa específica / uso general»).
+- La empresa / contratista se guarda **desde el 10 dic 2026** con la migración U1 (campo `company`; sin U1 el select queda en
+  «Sin empresa específica / uso general»): `docs/usuarios/EMPRESA_CONTRATISTA.md`; la cuenta `useradmin` pasa a 46 permisos.
 - No sirve las fotografías importadas del Apps Script (solo las guardadas en SupplyFlow).
 - No envía correos: la contraseña temporal se entrega en persona o por un canal seguro.
 

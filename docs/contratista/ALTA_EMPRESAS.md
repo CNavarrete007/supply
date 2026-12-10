@@ -29,7 +29,9 @@ sigue siendo su fila de `organizations` y se edita igual que antes (`docs/contra
   ya no muestra el aviso amarillo: sin EDITAR registra la empresa, valida con las mismas reglas antes de enviar y, si la respuesta se
   pierde, «Guardar contratista» repite la misma operación con la misma clave. El selector de estatus queda deshabilitado (las nuevas se
   registran activas).
-- **Sigue pendiente:** cambiar el estatus, activar otra empresa para documentos, eliminar empresas y administrar su personal.
+- **Sigue pendiente:** cambiar el estatus, activar otra empresa para documentos y eliminar empresas.
+- **Personal de cada empresa (10 dic 2026, migración U1):** se asigna en Usuarios y roles → ficha del usuario («Empresa /
+  contratista»); «Personal / contactos» de cada empresa lista a esas personas: `docs/usuarios/EMPRESA_CONTRATISTA.md`.
 
 ## Migración C1 (una sola vez, con respaldo y tu autorización)
 

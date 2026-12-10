@@ -12,8 +12,11 @@ requires the exact set (any unexpected privilege is rejected).
  - Roles (10 dic 2026, +6 = 44): save, edit and delete roles authorized by the user — roles INSERT/DELETE, column-level UPDATE of
    roles (name, description; never code, is_system, legacy_id or organization_id) and role_permissions INSERT/DELETE (the role's
    configuration as fixed `section.*` / `role.*` codes). No UPDATE of permissions, no DELETE on users/people/files/permissions.
+ - Empresa / contratista (U1, 10 dic 2026, +2 = 46, ONLY when the U1 migration is applied — column people.contractor_company_id):
+   SELECT on contractor_companies (validate the company chosen in the user's record) and column-level UPDATE of
+   people.contractor_company_id (assign it or return the person to «uso general»). Without U1 the contract stays at 44.
 It does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep their 77/52 contract).
-Re-running `provision` on an account with the previous contract (18 or 38) only adds what is missing.
+Re-running `provision` on an account with the previous contract (18, 38 or 44) only adds what is missing.
 Usage (profile useradmin-tools): provision | verify
 """
 from __future__ import annotations
@@ -54,6 +57,11 @@ ROLE_DELETE_TABLES = {'roles', 'role_permissions'}
 ROLE_UPDATE_COLUMNS = {
     'roles': {'name', 'description'},
 }
+# Empresa / contratista de la persona (U1, 10 dic 2026): solo si la migración U1 está aplicada.
+U1_SELECT_TABLES = {'contractor_companies'}
+U1_UPDATE_COLUMNS = {
+    'people': {'contractor_company_id'},
+}
 SELECT_TABLES = BASE_SELECT_TABLES | WRITE_SELECT_TABLES
 INSERT_TABLES = BASE_INSERT_TABLES | WRITE_INSERT_TABLES | ROLE_INSERT_TABLES
 UPDATE_TABLES = BASE_UPDATE_TABLES
@@ -63,6 +71,8 @@ UPDATE_COLUMNS = {t: set().union(*(s.get(t, set()) for s in _COLUMN_SETS)) for t
 EXPECTED = {(table, privilege) for privilege, tables in
             [('SELECT', SELECT_TABLES), ('INSERT', INSERT_TABLES), ('UPDATE', UPDATE_TABLES), ('DELETE', DELETE_TABLES)] for table in tables}
 EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in UPDATE_COLUMNS.items() for column in columns}
+U1_EXPECTED = {(table, 'SELECT') for table in U1_SELECT_TABLES}
+U1_EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in U1_UPDATE_COLUMNS.items() for column in columns}
 
 class Blocked(Exception):
     pass
@@ -77,7 +87,7 @@ def query(conn, sql, args=None):
         return cursor.fetchall()
 
 def main():
-    report = {'kit': 'SupplyFlow User admin v3', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
+    report = {'kit': 'SupplyFlow User admin v4', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
               'result': 'FAIL', 'time_utc': datetime.now(timezone.utc).isoformat()}
     conn = None
     try:
@@ -92,6 +102,10 @@ def main():
         schema = query(conn, "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=%s AND table_type='BASE TABLE'", (DB,))[0]['n']
         require(int(schema) in TABLES_EXPECTED, 'WRONG_SCHEMA')
         require(int(query(conn, "SELECT COUNT(*) AS n FROM supplyflow_dev.roles WHERE code='master_admin'")[0]['n']) >= 1, 'MASTER_ADMIN_ROLE_MISSING')
+        u1 = int(query(conn, "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'", (DB,))[0]['n']) == 1
+        require(not u1 or int(schema) == 78, 'U1_WITHOUT_C1')
+        expected = EXPECTED | (U1_EXPECTED if u1 else set())
+        expected_cols = EXPECTED_COLUMNS | (U1_EXPECTED_COLUMNS if u1 else set())
         locked = query(conn, 'SELECT GET_LOCK(%s,10) AS got', (LOCK_NAME,))[0]['got']
         require(locked == 1, 'PROVISION_LOCKED')
         exists = query(conn, 'SELECT Host FROM mysql.global_priv WHERE User=%s', (USER,))
@@ -110,18 +124,19 @@ def main():
             require(all(r['TABLE_SCHEMA'] == DB and r['IS_GRANTABLE'] == 'NO' for r in rows + cols), 'OTHER_DB_PRIVILEGES_FORBIDDEN')
             actual = {(r['TABLE_NAME'], r['PRIVILEGE_TYPE']) for r in rows}
             actual_cols = {(r['TABLE_NAME'], r['COLUMN_NAME'], r['PRIVILEGE_TYPE']) for r in cols}
-            require(actual <= EXPECTED, 'UNEXPECTED_TABLE_PRIVILEGES')
-            require(actual_cols <= EXPECTED_COLUMNS, 'UNEXPECTED_COLUMN_PRIVILEGES')
+            require(actual <= expected, 'UNEXPECTED_TABLE_PRIVILEGES')
+            require(actual_cols <= expected_cols, 'UNEXPECTED_COLUMN_PRIVILEGES')
             return actual, actual_cols
         current, current_cols = privileges()
         if report['action'] == 'provision':
-            for table, priv in sorted(EXPECTED - current):
+            for table, priv in sorted(expected - current):
                 query(conn, f'GRANT {priv} ON `{DB}`.`{table}` TO %s@%s', (USER, HOST))
-            for table, column, priv in sorted(EXPECTED_COLUMNS - current_cols):
+            for table, column, priv in sorted(expected_cols - current_cols):
                 query(conn, f'GRANT {priv} (`{column}`) ON `{DB}`.`{table}` TO %s@%s', (USER, HOST))
         current, current_cols = privileges()
-        require(current == EXPECTED and current_cols == EXPECTED_COLUMNS, 'PRIVILEGES_INCOMPLETE')
-        report.update(result='PASS', status='USERADMIN_PROVISIONED', account=USER, grants=len(EXPECTED), column_grants=len(EXPECTED_COLUMNS),
+        require(current == expected and current_cols == expected_cols, 'PRIVILEGES_INCOMPLETE')
+        report.update(result='PASS', status='USERADMIN_PROVISIONED', account=USER, grants=len(expected), column_grants=len(expected_cols),
+                      total=len(expected) + len(expected_cols), u1_people_contractor_company=u1,
                       database=DB, source_rows_changed=False, account_status='EXISTING_VERIFIED' if exists else 'CREATED')
     except Blocked as error:
         report.update(error_code=str(error))

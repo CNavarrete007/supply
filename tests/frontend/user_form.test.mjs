@@ -144,3 +144,48 @@ test('mensajes del guardado sin contraseñas', () => {
   assert.match(done, /Usuario registrado en MariaDB/); assert.match(done, /Contraseña temporal registrada/);
   assert.match(saveDone({ action: 'update', name: 'V', version: 3, sessions_revoked: 2, replayed: true }), /versión 3.*2 sesión.*no se duplicó/);
 });
+
+// Empresa / contratista (U1, 10 dic 2026).
+import { companyControl } from '../../src/views/usersRoles/userForm.mjs';
+const CA = '11111111-1111-4111-8111-111111111111'; const CB = '22222222-2222-4222-8222-222222222222'; const CI = '33333333-3333-4333-8333-333333333333';
+const CAT = { enabled: true, code: 'OK', active_contractor: { id: 'org', name: 'Grupo Gerez' }, items: [{ id: CA, name: 'Empresa A', status: 'active', people: 1 }, { id: CB, name: 'Empresa B', status: 'active', people: 0 }, { id: CI, name: 'Empresa I', status: 'inactive', people: 0 }] };
+
+test('empresa: catálogo habilitado, opciones y empresa inactiva', () => {
+  const c = companyControl(CAT, 'U1_APPLIED', B, A);
+  assert.equal(c.enabled, true); assert.equal(c.active, 'Grupo Gerez');
+  assert.deepEqual(c.options.map(o => [o.id, o.disabled]), [[CA, false], [CB, false], [CI, true]]);
+  assert.match(c.options[2].name, /\(inactiva\)$/);
+  assert.equal(companyControl(CAT, 'U1_APPLIED', { ...B, company: { id: CI } }, A).options[2].disabled, false, 'la empresa actual inactiva se puede conservar');
+});
+
+test('empresa: estados que impiden cambiarla', () => {
+  assert.match(companyControl({ ...CAT, enabled: false, code: 'U1_MIGRATION_REQUIRED' }, 'U1_PENDING', B, A).reason, /migración U1/);
+  assert.match(companyControl({ ...CAT, enabled: false, code: 'C1_MIGRATION_REQUIRED', items: [] }, 'C1_PENDING', B, A).reason, /migración C1/);
+  assert.match(companyControl({ ...CAT, enabled: false, code: 'USERADMIN_GRANTS_INCOMPLETE' }, 'U1_APPLIED', B, A).reason, /useradmin-db-tools provision/);
+  assert.equal(companyControl(null, 'U1_APPLIED', B, A).enabled, false, 'sin catálogo');
+  assert.match(companyControl(CAT, 'UNAVAILABLE', B, A).reason, /recarga/, 'no se leyó la empresa de cada usuario');
+  assert.match(companyControl(CAT, 'U1_APPLIED', { ...A, id: 'me' }, { public_id: 'me' }).reason, /otro Master Admin/, 'propia cuenta');
+  assert.equal(companyControl(CAT, 'U1_APPLIED', null, A).enabled, true, 'alta');
+});
+
+test('empresa: carga, cambios, validación y payload (solo se envía si cambia)', () => {
+  const o = fromUser({ ...B, company: { id: CA, name: 'Empresa A', status: 'active' } }, ROLES);
+  assert.equal(o.company, CA); assert.equal(fromUser(B, ROLES).company, '', 'sin empresa = uso general');
+  assert.deepEqual(changedFields({ ...o, company: CB }, o), ['empresa / contratista']);
+  assert.deepEqual(changedFields({ ...o, company: '' }, o), ['empresa / contratista']);
+  const ctl = companyControl(CAT, 'U1_APPLIED', B, A);
+  assert.equal(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, roles: ROLES, company: ctl }).ok, true);
+  assert.match(validateUser({ ...o, company: CI }, { users: USERS, editing: B, original: o, roles: ROLES, company: ctl }).errors.company, /inactiva/);
+  assert.match(validateUser({ ...o, company: '44444444-4444-4444-8444-444444444444' }, { users: USERS, editing: B, original: o, roles: ROLES, company: ctl }).errors.company, /ya no está registrada/);
+  const off = companyControl({ ...CAT, enabled: false, code: 'U1_MIGRATION_REQUIRED' }, 'U1_PENDING', B, A);
+  assert.match(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, roles: ROLES, company: off }).errors.company, /migración U1/);
+  assert.equal(validateUser(o, { users: USERS, editing: B, original: o, roles: ROLES, company: off }).errors.company, undefined, 'sin cambio no se valida');
+  const me = { public_id: 'b' };
+  assert.match(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, me, roles: ROLES }).errors.self, /solo puedes cambiar nombre/, 'propia cuenta');
+  const conf = { reason: 'Asignación de empresa', password: 'x' };
+  assert.equal('company' in userPayload(o, conf, false, o), false, 'sin cambio no se envía');
+  assert.equal(userPayload({ ...o, company: CB }, conf, false, o).company, CB);
+  assert.equal(userPayload({ ...o, company: '' }, conf, false, o).company, '', 'volver a uso general');
+  assert.equal('company' in userPayload({ ...ok }, conf, false, null), false, 'alta en uso general: no se envía');
+  assert.equal(userPayload({ ...ok, company: CA }, conf, false, null).company, CA);
+});

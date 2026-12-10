@@ -34,7 +34,7 @@ final class UserWriteInput
     public const LIFECYCLE = ['block', 'activate', 'delete'];
     public const PHOTO_MAX = 2 * 1024 * 1024;
     public const PASSWORD_MIN = 8;
-    private const KEYS = ['name', 'email', 'position', 'phone', 'role', 'status', 'access', 'password', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
+    private const KEYS = ['name', 'email', 'position', 'phone', 'company', 'role', 'status', 'access', 'password', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
 
     /** Todos los códigos administrados desde la ficha: código => descripción. */
     public static function managedPermissions(): array
@@ -117,6 +117,12 @@ final class UserWriteInput
                 throw new InvalidArgumentException('phone');
             }
         }
+        // Empresa / contratista (U1, 10 dic 2026): ausente = no cambia; '' = «uso general» (sin empresa específica);
+        // el public_id (UUID) de una empresa registrada en Contratista (contractor_companies).
+        $company = $j['company'] ?? null;
+        if ($company !== null && (! is_string($company) || ($company !== '' && ! preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D', $company = strtolower(trim($company)))))) {
+            throw new InvalidArgumentException('company');
+        }
         $role = $j['role'] ?? null;
         if (! is_string($role) || ! preg_match('/^[a-z0-9][a-z0-9_.-]{0,63}$/D', $role)) {
             throw new InvalidArgumentException('role');
@@ -150,7 +156,7 @@ final class UserWriteInput
         }
         $reason = self::text($j['reason'] ?? null, 'reason', 10, 500);
         return [
-            'name' => $name, 'email' => $email, 'normalized_email' => mb_strtolower($email, 'UTF-8'), 'position' => $position, 'phone' => $phone,
+            'name' => $name, 'email' => $email, 'normalized_email' => mb_strtolower($email, 'UTF-8'), 'position' => $position, 'phone' => $phone, 'company' => $company,
             'role' => $role, 'status' => $j['status'], 'access' => $j['access'], 'password' => $password, 'functions' => $functions, 'perms' => $perms,
             'remove_photo' => (bool) ($j['remove_photo'] ?? false), 'actor_password' => $actor, 'reason' => $reason, 'distinct_person' => (bool) ($j['distinct_person'] ?? false),
         ];
@@ -232,6 +238,7 @@ final class UserWriteInput
             'email' => 'Correo inválido (ej. nombre@grupogerez.com).',
             'position' => 'Indica el puesto de trabajo (máximo 255 caracteres).',
             'phone' => 'Teléfono inválido (7 a 15 dígitos; se permiten +, espacios, guiones y paréntesis).',
+            'company' => 'Selecciona una empresa / contratista registrada o «uso general».',
             'role' => 'Selecciona el rol de acceso.',
             'status' => 'Selecciona el estatus.',
             'access' => 'Indica si la persona tendrá acceso al sistema.',

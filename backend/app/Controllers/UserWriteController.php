@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Libraries\SupplyAuthRepository;
 use App\Libraries\UserAccessConflict;
 use App\Libraries\UserActivityReadRepository;
+use App\Libraries\UserCompanyRepository;
 use App\Libraries\UserWriteInput;
 use App\Libraries\UserWriteRepository;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -20,6 +21,8 @@ use Throwable;
  *  - POST api/v1/users                   alta: multipart «payload» (JSON) + «photo» opcional (PNG/JPG/WebP ≤ 2 MB).
  *  - POST api/v1/users/{id}              actualización: igual, con If-Match "row_version".
  *  - GET  api/v1/users/{id}/photo        fotografía privada (Master Admin, o la propia persona), verificada por SHA-256.
+ *  - GET  api/v1/users/companies         «Empresa / contratista» de la ficha (U1, 10 dic 2026): contratista activo, empresas
+ *                                        registradas en Contratista y si la asignación se puede guardar (migración y 2 permisos).
  *  - POST api/v1/users/{id}/status       BLOQUEAR / ACTIVAR / ELIMINAR desde la matriz (autorizado el 9 dic 2026): JSON
  *                                        {action, reason, actor_password, confirm_email}, con If-Match. ELIMINAR es lógico y solo
  *                                        procede sin historial (comprobado en todas las llaves foráneas con la cuenta API).
@@ -36,7 +39,8 @@ final class UserWriteController extends BaseController
     private function writeError(Throwable $e): ResponseInterface
     {
         if ($e instanceof UserAccessConflict) {
-            $field = ['EMAIL_TAKEN' => 'email', 'ROLE_UNKNOWN' => 'role', 'PASSWORD_REQUIRED' => 'password', 'PASSWORD_NOT_ALLOWED' => 'password',
+            $field = ['COMPANY_UNKNOWN' => 'company', 'COMPANY_INACTIVE' => 'company', 'COMPANY_ASSIGNMENT_UNAVAILABLE' => 'company', 'U1_MIGRATION_REQUIRED' => 'company',
+                'EMAIL_TAKEN' => 'email', 'ROLE_UNKNOWN' => 'role', 'PASSWORD_REQUIRED' => 'password', 'PASSWORD_NOT_ALLOWED' => 'password',
                 'EXTERNAL_IDENTITY' => 'password', 'DISTINCT_PERSON_REQUIRED' => 'distinct_person', 'PHOTO_IN_OTHER_MODULE' => 'photo'][$e->errorCode] ?? null;
             return $this->fail($e->status, $e->errorCode, $e->getMessage(), ($field ? ['field' => $field] : []) + $e->extra);
         }
@@ -245,6 +249,40 @@ final class UserWriteController extends BaseController
         } catch (Throwable $e) {
             return $this->writeError($e);
         }
+    }
+
+    /**
+     * «Empresa / contratista» (U1): el contratista activo (organización de la sesión, «uso general»), las empresas registradas en
+     * Contratista y si la asignación se puede guardar: C1 (tabla), U1 (columna) y los 2 permisos U1 de la cuenta useradmin.
+     */
+    public function companies(): ResponseInterface
+    {
+        if ($denied = $this->authorize()) {
+            return $denied;
+        }
+        if ($this->request->getGet() !== []) {
+            return $this->fail(422, 'INVALID_REQUEST', 'Parámetros no admitidos.');
+        }
+        try {
+            $repo = new UserCompanyRepository();
+            $state = $repo->state();
+            $catalog = $repo->catalog((int) $this->actor['organization_id'], $state);
+        } catch (Throwable) {
+            return $this->fail(503, 'COMPANIES_UNAVAILABLE', 'No se pudo consultar el catálogo de empresas.');
+        }
+        $missing = [];
+        $code = ! $state['c1'] ? 'C1_MIGRATION_REQUIRED' : (! $state['u1'] ? 'U1_MIGRATION_REQUIRED' : 'OK');
+        if ($code === 'OK') {
+            try {
+                $missing = (new UserWriteRepository())->companyMissingGrants();
+                $code = $missing ? 'USERADMIN_GRANTS_INCOMPLETE' : 'OK';
+            } catch (Throwable $e) {
+                $r = $this->accountError($e);
+                $code = $r ? json_decode((string) $r->getBody(), true)['error']['code'] : 'USERADMIN_UNAVAILABLE';
+            }
+        }
+        return $this->reply(200, ['enabled' => $code === 'OK', 'code' => $code, 'migration' => $state['u1'] ? 'U1_APPLIED' : ($state['c1'] ? 'U1_PENDING' : 'C1_PENDING'),
+            'missing_grants' => $missing, 'active_contractor' => $catalog['active_contractor'], 'items' => $catalog['items']]);
     }
 
     /** Fotografía privada: Master Admin ve la de cualquier usuario de su organización; cualquier otra sesión, solo la propia. */

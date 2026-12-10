@@ -21,8 +21,15 @@ export function matrixBadge(users = [], en = false) {
   return en ? `${active} active · ${users.length} staff` : `${active} activos · ${users.length} operativos`;
 }
 
-/** Second line of "Puesto / Empresa": company (no contractor catalog yet → general use) and phone. */
-export const companyLine = (u, en = false) => [en ? 'General use' : 'Uso general', clean(u?.phone)].filter(Boolean).join(' · ');
+/**
+ * Second line of "Puesto / Empresa": the person's company (U1, 10 dic 2026: a company registered in Contratista; null = «uso general»,
+ * personnel of the active contractor) and phone. An inactive company is marked.
+ */
+export function companyLine(u, en = false) {
+  const c = u?.company;
+  const name = c?.name ? `${clean(c.name)}${c.status && c.status !== 'active' ? (en ? ' (inactive)' : ' (inactiva)') : ''}` : (en ? 'General use' : 'Uso general');
+  return [name, clean(u?.phone)].filter(Boolean).join(' · ');
+}
 
 /** Access pill of "Rol / Acceso". */
 export function accessPill(u, en = false) {

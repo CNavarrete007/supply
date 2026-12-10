@@ -17,6 +17,7 @@ $routes->get('api/v1/users/access-status', 'UserAccessController::status');
 $routes->post('api/v1/users/(:segment)/access', 'UserAccessController::access/$1');
 // Usuarios y roles · alta y actualización (9 dic 2026): ficha, credencial temporal, rol, permisos y fotografía (cuenta useradmin, 38 permisos).
 $routes->get('api/v1/users/write-status', 'UserWriteController::status');
+$routes->get('api/v1/users/companies', 'UserWriteController::companies');
 $routes->post('api/v1/users', 'UserWriteController::create');
 $routes->post('api/v1/users/(:segment)', 'UserWriteController::update/$1');
 $routes->post('api/v1/users/(:segment)/status', 'UserWriteController::lifecycle/$1');

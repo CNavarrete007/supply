@@ -11,16 +11,22 @@ async function getJson(path, signal) {
   return body;
 }
 
-/** Every page of /users (fixed 50 per page on the server). */
+/**
+ * Every page of /users (fixed 50 per page on the server). `companies` = whether each user's company could be read
+ * (U1_APPLIED, U1_PENDING, C1_PENDING or UNAVAILABLE; the worst state of all pages).
+ */
 export async function allUsers(signal, onProgress) {
-  let page = 1, items = [], total = 0;
+  let page = 1, items = [], total = 0, companies = 'U1_APPLIED';
   do {
     const r = await getJson(`/api/v1/users?page=${page}`, signal);
     total = Number(r.total) || 0; items = items.concat(r.items || []); page += 1;
+    if (r.companies !== 'U1_APPLIED') companies = r.companies || 'UNAVAILABLE';
     if (onProgress) onProgress(items, total);
   } while (items.length < total && page <= 200 && !signal?.aborted);
-  return { items, total };
+  return { items, total, companies };
 }
+/** «Empresa / contratista» (U1): active contractor, companies registered in Contratista and whether the assignment can be saved. */
+export const userCompanies = signal => getJson('/api/v1/users/companies', signal);
 export const listRoles = signal => getJson('/api/v1/roles', signal);
 /** Session user (public id and roles), used to prevent self-lockout in the user form. */
 export const authMe = signal => getJson('/api/v1/auth/me', signal);

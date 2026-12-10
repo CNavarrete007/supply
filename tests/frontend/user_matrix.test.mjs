@@ -19,6 +19,9 @@ test('insignia, empresa y acceso', () => {
   assert.equal(matrixBadge([A], true), '1 active · 1 staff');
   assert.equal(companyLine(B), 'Uso general · 8331658967');
   assert.equal(companyLine(C), 'Uso general');
+  assert.equal(companyLine({ ...B, company: { id: 'x', name: 'Empresa A S.A.', status: 'active' } }), 'Empresa A S.A. · 8331658967');
+  assert.equal(companyLine({ ...C, company: { id: 'x', name: 'Empresa I', status: 'inactive' } }), 'Empresa I (inactiva)');
+  assert.equal(companyLine({ ...C, company: null }, true), 'General use');
   assert.equal(accessPill(A).text, 'Acceso habilitado');
   assert.equal(accessPill(C).text, 'Sin acceso al sistema');
   assert.equal(accessPill({ ...C, access_enabled: true, credential_state: 'reset_required' }).text, 'Credencial pendiente');

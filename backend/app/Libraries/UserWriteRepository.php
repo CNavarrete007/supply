@@ -27,6 +27,11 @@ use Throwable;
  * no aparece en las listas ni se puede editar, activar ni consultar su fotografía.
  * No borra archivos y no toca roles ni role_permissions (el catálogo de roles sigue de consulta).
  * El servidor aún NO evalúa estos permisos en los demás módulos (todos exigen Master Admin): se registran para su uso posterior.
+ *
+ * EMPRESA / CONTRATISTA (U1, autorizada el 10 dic 2026): con la migración U1 (people.contractor_company_id → contractor_companies)
+ * la ficha asigna a la persona una empresa registrada en Contratista o «uso general» (NULL). Usa 2 permisos propios
+ * (U1_GRANTS + U1_COLUMN_GRANTS: SELECT contractor_companies, UPDATE people.contractor_company_id) que solo se exigen para
+ * CAMBIAR la empresa: sin U1, o sin esos 2 permisos, el resto de la ficha se guarda igual y un cambio de empresa se rechaza.
  */
 final class UserWriteRepository
 {
@@ -38,6 +43,13 @@ final class UserWriteRepository
     public const WRITE_COLUMN_GRANTS = [
         'users' => ['login_email', 'normalized_login_email', 'status_code'],
         'people' => ['display_name', 'position_title', 'email', 'phone', 'active', 'photo_file_id', 'updated_at'],
+    ];
+    /** Empresa / contratista de la persona (U1): permisos que se conceden solo cuando la migración está aplicada. */
+    public const U1_GRANTS = [
+        'SELECT' => ['contractor_companies'],
+    ];
+    public const U1_COLUMN_GRANTS = [
+        'people' => ['contractor_company_id'],
     ];
     /** Almacenamiento privado de las fotografías del personal (volumen writable de la API). */
     public const STORAGE = 'supplyflow_user_photo_v1';
@@ -98,6 +110,92 @@ final class UserWriteRepository
     public function missingGrants(): array
     {
         return UserAccessRepository::missingFor($this->db, self::grants(), self::columnGrants());
+    }
+
+    /** Whether U1 is applied (people.contractor_company_id). useradmin sees the column through its SELECT on people. */
+    public function u1Applied(): bool
+    {
+        return (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")['n'] ?? 0) === 1;
+    }
+
+    /** The 2 U1 grants still missing (empty when complete). */
+    public function companyMissingGrants(): array
+    {
+        return UserAccessRepository::missingFor($this->db, self::U1_GRANTS, self::U1_COLUMN_GRANTS);
+    }
+
+    private ?string $companyMode = null;
+
+    /** 'absent' (sin U1), 'grants' (U1 sin los 2 permisos) o 'enabled'. */
+    private function companyMode(): string
+    {
+        return $this->companyMode ??= ! $this->u1Applied() ? 'absent' : ($this->companyMissingGrants() ? 'grants' : 'enabled');
+    }
+
+    /** Current company of a person (null = uso general); only readable with U1. */
+    private function personCompany(int $org, int $person): ?int
+    {
+        if ($this->companyMode() === 'absent') {
+            return null;
+        }
+        $id = $this->one('SELECT contractor_company_id AS c FROM people WHERE id=? AND organization_id=?', [$person, $org])['c'] ?? null;
+        return $id === null ? null : (int) $id;
+    }
+
+    /**
+     * {id, name, status} of a registered company of the organization, or null («uso general»). Requires the U1 grants: without
+     * them a person WITH company is reported as {id:null,name:null,status:'unreadable'}, never as «uso general».
+     */
+    private function companyById(int $org, ?int $id): ?array
+    {
+        if ($id === null) {
+            return null;
+        }
+        if ($this->companyMode() !== 'enabled') {
+            return ['id' => null, 'name' => null, 'status' => 'unreadable'];
+        }
+        $c = $this->one('SELECT public_id,legal_name,status_code FROM contractor_companies WHERE id=? AND organization_id=?', [$id, $org]);
+        return $c ? ['id' => (string) $c['public_id'], 'name' => (string) $c['legal_name'], 'status' => (string) $c['status_code']] : null;
+    }
+
+    /**
+     * Resolve the requested company. $want: null = sin cambio; '' = uso general; UUID = empresa registrada.
+     * @return array{changed:bool,id:?int,company:?array}
+     */
+    private function companyTarget(int $org, ?string $want, ?int $current): array
+    {
+        $keep = ['changed' => false, 'id' => $current, 'company' => $this->companyById($org, $current)];
+        if ($want === null) {
+            return $keep;
+        }
+        $mode = $this->companyMode();
+        if ($want === '') {
+            if ($current === null) {
+                return $keep;
+            }
+            if ($mode !== 'enabled') {
+                throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo cambiar la empresa: la cuenta useradmin no tiene los 2 permisos de la migración U1. Ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 409);
+            }
+            return ['changed' => true, 'id' => null, 'company' => null];
+        }
+        if ($mode === 'absent') {
+            throw new UserAccessConflict('U1_MIGRATION_REQUIRED', 'Asignar una empresa requiere aplicar una sola vez la migración U1 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). No se guardó nada.', 409);
+        }
+        if ($mode !== 'enabled') {
+            throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo asignar la empresa: la cuenta useradmin no tiene los 2 permisos de la migración U1. Ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 409);
+        }
+        $c = $this->one('SELECT id,public_id,legal_name,status_code FROM contractor_companies WHERE organization_id=? AND public_id=? LOCK IN SHARE MODE', [$org, $want]);
+        if (! $c) {
+            throw new UserAccessConflict('COMPANY_UNKNOWN', 'La empresa / contratista elegida no existe en esta organización. Recarga la ficha.', 422);
+        }
+        $id = (int) $c['id'];
+        if ($id === $current) {
+            return $keep;
+        }
+        if ($c['status_code'] !== 'active') {
+            throw new UserAccessConflict('COMPANY_INACTIVE', 'La empresa / contratista elegida está inactiva: no se le pueden asignar personas.', 422);
+        }
+        return ['changed' => true, 'id' => $id, 'company' => ['id' => (string) $c['public_id'], 'name' => (string) $c['legal_name'], 'status' => (string) $c['status_code']]];
     }
 
     // ---------------------------------------------------------------- utilidades SQL
@@ -402,6 +500,7 @@ final class UserWriteRepository
             'access_enabled' => (bool) $r['access_enabled'], 'credential_state' => (string) $r['credential_state'], 'credential_set' => (bool) $r['credential_set'], 'photo' => (bool) $r['has_photo'],
             'roles' => array_column($roles, 'name'), 'role_codes' => array_column($roles, 'code'), 'permission_overrides' => $over,
             'temporary_password_expires_at' => $r['credential_state'] === 'reset_required' && $r['credential_set'] ? $r['temp_expires'] : null,
+            'company' => $this->companyById($org, $this->personCompany($org, (int) $this->one('SELECT person_id FROM users WHERE id=? AND organization_id=?', [$user, $org])['person_id'])),
         ];
     }
 
@@ -429,10 +528,12 @@ final class UserWriteRepository
                 throw new UserAccessConflict('DISTINCT_PERSON_REQUIRED', 'Confirma que el nuevo Master Admin es una persona distinta de ti (revisión independiente).', 422);
             }
             $this->emailFree($in['normalized_email'], null);
+            $co = $this->companyTarget($org, $in['company'], null);
             $now = self::now();
             $file = $photo ? $this->storePhoto($org, $actor, $photo, $now) : null;
             $personId = $this->insert('people', ['organization_id' => $org, 'public_id' => self::uuid(), 'display_name' => $in['name'], 'position_title' => $in['position'],
-                'email' => $in['email'], 'phone' => $in['phone'], 'active' => $in['status'] === 'inactive' ? 0 : 1, 'created_at' => $now, 'updated_at' => $now, 'photo_file_id' => $file['id'] ?? null]);
+                'email' => $in['email'], 'phone' => $in['phone'], 'active' => $in['status'] === 'inactive' ? 0 : 1, 'created_at' => $now, 'updated_at' => $now, 'photo_file_id' => $file['id'] ?? null]
+                + ($co['changed'] ? ['contractor_company_id' => $co['id']] : []));
             $public = self::uuid();
             try {
                 $userId = $this->insert('users', ['organization_id' => $org, 'person_id' => $personId, 'public_id' => $public, 'login_email' => $in['email'],
@@ -451,7 +552,8 @@ final class UserWriteRepository
             $out = $this->present($org, $userId);
             // Bitácora (tarjeta 5): un campo por valor, sin contraseñas; la fotografía se identifica por su huella en `files`.
             $this->audit($org, $actor, $userId, 'users.create', [
-                'reason' => $in['reason'], 'name' => $in['name'], 'email' => $in['email'], 'position' => $in['position'], 'phone' => $in['phone'], 'role' => $role['code'],
+                'reason' => $in['reason'], 'name' => $in['name'], 'email' => $in['email'], 'position' => $in['position'], 'phone' => $in['phone'],
+                'company' => $co['company'] ? ['id' => $co['company']['id'], 'name' => $co['company']['name']] : null, 'role' => $role['code'],
                 'status' => $in['status'], 'access_enabled' => $in['access'], 'temporary_credential' => $in['password'] !== null, 'permissions' => $desired,
                 'photo_file' => $file['public_id'] ?? null, 'master_admin_distinct_person' => $role['code'] === 'master_admin' ? $in['distinct_person'] : null, 'user' => $public,
             ]);
@@ -507,12 +609,17 @@ final class UserWriteRepository
             $statusChanged = $wasActiveKind !== $in['status'];
             $accessBefore = (int) $u['access_enabled'] === 1;
             $photoChanged = ($photo && $photo['sha256'] !== $u['photo_sha']) || (! $photo && $in['remove_photo'] && $u['photo_file_id'] !== null);
+            $companyBefore = $this->personCompany($org, (int) $u['person_id']);
+            $co = $this->companyTarget($org, $in['company'], $companyBefore);
             $changed = [];
             foreach ([['name', $in['name'], $u['display_name']], ['email', $in['email'], $u['login_email']], ['position', $in['position'], $u['position_title']],
                 ['phone', $in['phone'], $u['phone']]] as [$k, $new, $old]) {
                 if ((string) $new !== (string) $old) {
                     $changed[] = $k;
                 }
+            }
+            if ($co['changed']) {
+                $changed[] = 'company';
             }
             if ($roleChanged) {
                 $changed[] = 'role';
@@ -536,7 +643,7 @@ final class UserWriteRepository
                 throw new UserAccessConflict('NO_CHANGES', 'No hay cambios que guardar.', 409);
             }
             if ($self && array_diff($changed, ['name', 'position', 'phone', 'photo']) !== []) {
-                throw new UserAccessConflict('SELF_NOT_ALLOWED', 'En tu propia cuenta solo puedes cambiar nombre, puesto, teléfono y fotografía: rol, estatus, acceso, correo, contraseña y permisos los cambia otro Master Admin.');
+                throw new UserAccessConflict('SELF_NOT_ALLOWED', 'En tu propia cuenta solo puedes cambiar nombre, puesto, teléfono y fotografía: empresa, rol, estatus, acceso, correo, contraseña y permisos los cambia otro Master Admin.');
             }
             if ($u['credential_state'] === 'external' && $in['password'] !== null) {
                 throw new UserAccessConflict('EXTERNAL_IDENTITY', 'El usuario se autentica con un proveedor externo; su contraseña no se administra aquí.');
@@ -619,6 +726,9 @@ final class UserWriteRepository
                 $file = $photo ? $this->storePhoto($org, $actor, $photo, $now) : null;
                 $pset['photo_file_id'] = $file['id'] ?? null;
             }
+            if ($co['changed']) {
+                $pset['contractor_company_id'] = $co['id'];
+            }
             if ($pset) {
                 $pset['updated_at'] = $now;
                 $pcols = '';
@@ -648,6 +758,10 @@ final class UserWriteRepository
                 if ($b !== $a && ($k !== 'photo_file' || $photoChanged)) {
                     $diff[$k] = ['before' => $b, 'after' => $a];
                 }
+            }
+            if ($co['changed']) {
+                $name = static fn (?array $c) => $c ? ['id' => $c['id'], 'name' => $c['name']] : null;
+                $diff['company'] = ['before' => $name($this->companyById($org, $companyBefore)), 'after' => $name($co['company'])];
             }
             if ((int) $personActive !== (int) $out['person_active']) {
                 $diff['person_active'] = ['before' => (bool) $personActive, 'after' => $out['person_active']];

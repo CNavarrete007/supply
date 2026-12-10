@@ -33,6 +33,9 @@ FKS_EXPECTED = 256
 # C1 (3 dic 2026, migrations/manual/C1_contractor_companies.sql): migración opcional posterior que agrega 1 tabla, 4 llaves y 2 CHECK.
 # Una base con C1 aplicada se acepta con 78/260/57; las cuentas de este contrato no cambian (la API lee todo el esquema).
 C1_TABLE, C1_FKS, C1_CHECKS = 'contractor_companies', 4, 2
+# U1 (10 dic 2026, migrations/manual/U1_people_contractor_company.sql): people.contractor_company_id + 1 llave (exige C1).
+# Se acepta con 78/261/57; las cuentas de este contrato no cambian.
+U1_FKS = 1
 DOCKER = Path('/docker')
 SECRETS = Path('/run/supply-secrets')
 SOCKET = '/run/mysqld/mysqld.sock'
@@ -131,7 +134,9 @@ def schema_state(db: Db) -> dict:
         for t in ('organizations', 'users', 'clients', 'requisitions', 'requisition_items', 'files'):
             counts[t] = int(db.scalar(f'SELECT COUNT(*) FROM `{DB}`.`{t}`') or 0)
     c1 = bool(db.scalar('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s', (DB, C1_TABLE)))
+    u1 = bool(db.scalar("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'", (DB,)))
     return {'version': db.scalar('SELECT VERSION()'), 'tables': tables, 'r3_tables': r3, 'r3c1_hf2_check': hf2, 'c1_contractor_companies': c1,
+            'u1_people_contractor_company': u1,
             'table_checks': table_checks, 'foreign_keys': foreign_keys, 'row_counts': counts}
 
 
@@ -227,7 +232,9 @@ def main() -> int:
             report['result'] = 'PASS'
         else:
             c1 = int(schema['c1_contractor_companies'])
-            tables, checks, fks = TABLES_EXPECTED + c1, CHECKS_EXPECTED + C1_CHECKS * c1, FKS_EXPECTED + C1_FKS * c1
+            u1 = int(schema['u1_people_contractor_company'])
+            require(c1 or not u1, 'U1_WITHOUT_C1')
+            tables, checks, fks = TABLES_EXPECTED + c1, CHECKS_EXPECTED + C1_CHECKS * c1, FKS_EXPECTED + C1_FKS * c1 + U1_FKS * u1
             require(schema['tables'] == tables, f"SCHEMA_TABLES_{schema['tables']}_NOT_{tables}")
             require(all(schema['r3_tables'].values()), 'R3_TABLES_MISSING')
             require(schema['r3c1_hf2_check'], 'R3C1_HF2_CHECK_MISSING')
@@ -237,7 +244,7 @@ def main() -> int:
                 report['provision'] = provision(db, spec_all)
                 db.rows('FLUSH PRIVILEGES')
             report['accounts'] = verify_exact(db, spec_all)
-            report['status'] = 'CONTRACT_77_52_VERIFIED' + ('_WITH_C1' if c1 else '')
+            report['status'] = 'CONTRACT_77_52_VERIFIED' + ('_WITH_C1' if c1 else '') + ('_WITH_U1' if u1 else '')
             report['result'] = 'PASS'
     except Blocked as exc:
         report['error'] = str(exc)

@@ -33,7 +33,10 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
   const api = async p => (await page.request.get(UI + p)).json();
-  const userBy = async email => ((await api('/api/v1/users?page=1')).items || []).find(u => u.email === email);
+  const userBy = async email => { // todas las páginas (50 por página)
+    for (let n = 1; n <= 100; n++) { const p = await api(`/api/v1/users?page=${n}`); const u = (p.items || []).find(x => x.email === email); if (u || !(p.items || []).length || n * 50 >= (p.total || 0)) return u; }
+    return undefined;
+  };
   const pngOf = async (color, size = 96) => Buffer.from((await page.evaluate(([c, s]) => {
     const cv = document.createElement('canvas'); cv.width = s; cv.height = s; const g = cv.getContext('2d');
     g.fillStyle = c; g.fillRect(0, 0, s, s); g.fillStyle = '#ffffff'; g.fillRect(s / 4, s / 4, s / 2, s / 2);

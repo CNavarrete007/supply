@@ -48,6 +48,9 @@ test('búsqueda por nombre, correo, rol, estatus y función (sin acentos)', () =
   assert.deepEqual(filterUsers(users, 'bloqueado', fn).map(u => u.id), ['d']);
   assert.deepEqual(filterUsers(users, 'CARLA@', fn).map(u => u.id), ['c']);
   assert.equal(filterUsers(users, '', fn).length, 4);
+  const withCo = users.map(u => (u.id === 'c' ? { ...u, company: { id: 'x', name: 'Constructora Norte S.A.', status: 'active' } } : u));
+  assert.deepEqual(filterUsers(withCo, 'constructora norte', fn).map(u => u.id), ['c'], 'empresa / contratista (U1)');
+  assert.deepEqual(filterUsers(withCo, 'uso general', fn).map(u => u.id), ['a', 'b', 'd']);
 });
 
 test('fechas UTC ↔ local, etiquetas y eventos críticos', () => {

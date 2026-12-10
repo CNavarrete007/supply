@@ -39,7 +39,11 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
   const fresh = async () => { const c = await request.newContext({ baseURL: UI }); anon.push(c); return c; };
   const csrfOf = async rc => (await (await rc.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
   const json = async r => r.json().catch(() => ({}));
-  const usersByEmail = async () => Object.fromEntries((((await json(await page.request.get(UI + '/api/v1/users?page=1'))).items) || []).map(u => [u.email.toLowerCase(), u]));
+  const usersByEmail = async () => { // todas las páginas (50 por página)
+    let all = [];
+    for (let n = 1; n <= 100; n++) { const p = await json(await page.request.get(UI + `/api/v1/users?page=${n}`)); all = all.concat(p.items || []); if (!(p.items || []).length || all.length >= (p.total || 0)) break; }
+    return Object.fromEntries(all.map(u => [u.email.toLowerCase(), u]));
+  };
   const createUser = async (u, extra = {}) => {
     const p = { name: u.name, email: u.email, position: 'Analista sintético', phone: '833 000 1234', role: 'buyer', status: 'active', access: false, password: '',
       functions: { buyer: false, preparer: false, authorizer: false }, perms: PERMS, remove_photo: false, actor_password: PASSWORD, reason: 'Alta sintética para la prueba de la matriz.', distinct_person: false, ...extra };

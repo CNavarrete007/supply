@@ -112,7 +112,7 @@ export function filterUsers(users = [], term = '', fnById = new Map(), en = fals
   if (!t) return users;
   return users.filter(u => {
     const f = functionsOf(fnById.get(u.id), u);
-    const words = [u.name, u.email, u.position, u.phone, ...(u.roles || []), STATUS_LABEL[statusKind(u)][en ? 1 : 0],
+    const words = [u.name, u.email, u.position, u.phone, u.company?.name || (en ? 'general use' : 'uso general'), ...(u.roles || []), STATUS_LABEL[statusKind(u)][en ? 1 : 0],
       f.buyer && (en ? 'buyer' : 'comprador'), f.preparer && (en ? 'prepared reviewed' : 'preparo reviso'), f.authorizer && (en ? 'authorized' : 'autorizo')];
     return fold(words.filter(Boolean).join(' ')).includes(t);
   });

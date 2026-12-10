@@ -54,7 +54,8 @@ final class ContractorManagementReadRepository
 
     /**
      * Requisitions to validate (selector) and purchasing managers (active personnel of the contractor = session
-     * organization, the "Contratista → Personal / contactos" list).
+     * organization, the "Contratista → Personal / contactos" list). With U1 (10 dec 2026) people assigned to another
+     * registered company are excluded: only «uso general» personnel of the active contractor can be the buyer.
      */
     public function setup(int $org): array
     {
@@ -91,14 +92,16 @@ final class ContractorManagementReadRepository
             }
         }
         unset($r);
-        $buyers = $this->rows(<<<'SQL'
+        $u1 = (int) ($this->rows("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")[0]['n'] ?? 0) === 1;
+        $byCompany = $u1 ? ' AND p.contractor_company_id IS NULL' : '';
+        $buyers = $this->rows(<<<SQL
             SELECT p.public_id AS id,p.display_name AS name,p.position_title AS position,p.email,
                    (u.id IS NOT NULL) AS has_user,(u.id IS NOT NULL AND u.access_enabled=1 AND u.status_code='active') AS with_access,
                    (SELECT GROUP_CONCAT(DISTINCT ro.name ORDER BY ro.name SEPARATOR ', ') FROM user_roles ur JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id
                       WHERE ur.organization_id=u.organization_id AND ur.user_id=u.id) AS roles,
                    (SELECT COUNT(*) FROM requisition_reviews rv WHERE rv.organization_id=p.organization_id AND rv.buyer_user_id=u.id) AS review_count
             FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.organization_id=p.organization_id
-            WHERE p.organization_id=? AND p.active=1
+            WHERE p.organization_id=? AND p.active=1{$byCompany}
             ORDER BY p.display_name,p.id
             LIMIT 500
             SQL, [$org]);
@@ -109,7 +112,7 @@ final class ContractorManagementReadRepository
         }
         unset($b);
         $o = $this->rows('SELECT public_id,legal_name FROM organizations WHERE id=?', [$org])[0] ?? null;
-        return ['requisitions' => $reqs, 'buyers' => $buyers, 'contractor' => $o ? ['id' => $o['public_id'], 'legal_name' => $o['legal_name']] : null,
+        return ['requisitions' => $reqs, 'buyers' => $buyers, 'contractor' => $o ? ['id' => $o['public_id'], 'legal_name' => $o['legal_name']] : null, 'buyers_by_company' => $u1,
             'summary' => ['requisitions' => count($reqs), 'with_review' => count(array_filter($reqs, static fn ($r) => $r['review_count'] > 0)), 'buyers' => count($buyers)]];
     }
 
