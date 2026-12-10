@@ -144,7 +144,41 @@ el motivo.
 
 ## Activación de U2 en tu PC (autorizada: migración U2 una sola vez + ampliar `useradmin`; requiere U1 ya aplicada)
 
-En **PowerShell** desde `C:\Dev\supply`, con la aplicación en marcha. **No** hace falta recrear la API.
+Si en la ficha la organización aparece como «GRUPO GEREZ (contratista activo · requiere U2)» y la ayuda dice «falta aplicar una
+sola vez la migración U2 en este equipo», la base de **ese** equipo todavía no tiene U2: el código ya está actualizado (ese aviso
+solo existe en el código nuevo) y falta este procedimiento. **No** hace falta recrear la API.
+
+### Opción recomendada: script `SupplyFlow-Activate-U2.ps1`
+
+Hace los pasos 2 a 5 de abajo con las mismas herramientas y se detiene ante cualquier resultado inesperado. En **PowerShell**
+desde `C:\Dev\supply`, con SupplyFlow en marcha, después de `git pull origin claude/sharp-hawking-rmk7kl`:
+
+```powershell
+cd C:\Dev\supply
+powershell -ExecutionPolicy Bypass -File .\SupplyFlow-Activate-U2.ps1
+```
+
+Esa fase (`Inspect`, predeterminada) **solo lee**: comprueba Docker, los archivos Compose, que existan los secretos de la base y de
+`useradmin` (sin mostrarlos) y que `db` esté en marcha; ejecuta `u2-db-tools inspect` y `useradmin-db-tools verify` e indica qué
+falta. Para activar:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\SupplyFlow-Activate-U2.ps1 -Phase Apply -Confirmar
+```
+
+| Paso de `Apply` | Se detiene (`[BLOCKED]`, código de salida 1) si… |
+|---|---|
+| Repite las comprobaciones de `Inspect` | falta `-Confirmar`, Docker o `db` no están en marcha, falta un archivo o secreto, `U1_REQUIRED` u otro estado de U2 |
+| Si U2 falta: respaldo `<privado>\backups\antes-u2-AAAAMMDD-HHMMSS.sql` (`mariadb-dump --single-transaction --hex-blob`, se comprueba que termina en «Dump completed») | el respaldo falla o queda incompleto — **no se aplica nada** |
+| `u2-db-tools apply` (una vez) y `verify` | `apply` no da `U2_APPLIED`: indica **no repetirlo** y el respaldo para volver |
+| `useradmin-db-tools verify` → `provision` → `verify` | el resultado no es `PASS` con 47 (`SQL_CREDENTIAL_MISMATCH`, `UNEXPECTED_*`, …) |
+
+Lo ya hecho no se repite: con U2 aplicada no se respalda ni se aplica otra vez, y con 47 permisos no se ejecuta `provision`. Al
+terminar (`[DONE]`) haz los pasos 6 y 7 de abajo. Si algo se detiene, comparte la salida (no contiene contraseñas).
+
+### Pasos manuales (equivalentes)
+
+En **PowerShell** desde `C:\Dev\supply`, con la aplicación en marcha.
 
 1. **Código:** `git pull origin claude/sharp-hawking-rmk7kl`.
 2. **Variables, overlays y respaldo** (en la **misma ventana** donde harás los pasos 3 a 5; si `docker` responde
@@ -269,13 +303,14 @@ Para restaurar un respaldo **anterior** a U1: `restore.sh` lo restaura como 78/2
 | Prueba | Resultado |
 |---|---|
 | `docker/supply-u2/u2.py`: `inspect` U2_PENDING → `apply` U2_APPLIED (people sin cambios, CHECK 57 → 58, llaves 261, índices y permisos iguales) → `verify` U2_VERIFIED → `apply` otra vez ALREADY_APPLIED; retirada en el sandbox y aplicada de nuevo | PASS |
+| `SupplyFlow-Activate-U2.ps1` en PowerShell 7 con `docker` simulado sobre la base sintética (sin U2, `useradmin` 46): `Inspect` informa U2 pendiente y 46; `Apply` sin `-Confirmar`, con respaldo fallido o con la base detenida se detiene sin cambios; `apply` fallido se detiene tras el respaldo sin tocar `useradmin`; `Apply` real → respaldo completo (2.5 MB, «Dump completed»), U2_APPLIED, U2_VERIFIED, `useradmin` 46 → 47; `Apply` repetido no respalda ni aplica otra vez. Después: HTTP 46/46, UI 23/23, Gestión 36/36, Contratista UI 29/29 | PASS |
 | `accounts.py verify` (INT03) con U2 | `CONTRACT_77_52_VERIFIED_WITH_C1_WITH_U1_WITH_U2` |
 | Aprovisionamiento `useradmin`: con U2 → `verify` PRIVILEGES_INCOMPLETE → `provision` 26/21 = 47 → `verify` PASS; sin U2 → PASS 46 | PASS |
 | `tests/user_company_http_check.py` **con U2**: además de lo de U1, `organization_option` OK; asignar GRUPO GEREZ (kind `organization`), matriz y catálogo +1; Personal de la organización la lista y el de la empresa no; Responsable de compras la acepta; misma organización sin cambio; la regla CHECK rechaza organización + empresa por SQL directo; sin el permiso U2 → `USERADMIN_GRANTS_INCOMPLETE` y 409; de la organización a una empresa; alta directa con la organización y eliminación lógica; uso general fuera del Personal de la organización (`general_use`) | 46/46 |
 | La misma prueba **sin U2**: `organization_option` `U2_MIGRATION_REQUIRED`; elegir la organización → `409 U2_MIGRATION_REQUIRED` sin cambios; todo lo de U1 | 36/36 |
 | `tests/frontend/user_company_ui_e2e.cjs` con U2: opciones «Sin empresa específica / uso general» (sin sufijo), «GRUPO GEREZ (contratista activo)» y empresas; elegir la organización desde la ficha (payload con su id), matriz, Personal de la organización en Contratista con la nota de uso general, Responsable de compras | 23/23 |
 | La misma prueba sin U2: la organización aparece deshabilitada «requiere U2» y la ayuda lo explica | 19/19 |
-| Regresivo con U2: roles 58/58, contrato 26/26, alta/edición 65/65, bloquear/activar/eliminar 42/42, acceso 34/34, bitácora 24/24, Contratista HTTP 20/20 y 21/21, Gestión HTTP 36/36, INT03 16/16, auditoría de clases 0 problemas, UI 60/18/31/19/14, Contratista UI 29/29, unitarias 512/0 y build | PASS |
+| Regresivo con U2: roles 58/58, contrato 26/26 (28/28 con las comprobaciones de `SupplyFlow-Activate-U2.ps1`), alta/edición 65/65, bloquear/activar/eliminar 42/42, acceso 34/34, bitácora 24/24, Contratista HTTP 20/20 y 21/21, Gestión HTTP 36/36, INT03 16/16, auditoría de clases 0 problemas, UI 60/18/31/19/14, Contratista UI 29/29, unitarias 512/0 y build | PASS |
 
 ## Pruebas de U1 (sandbox sintético: 78 tablas, C1 y U1 aplicadas con `u1.py`)
 

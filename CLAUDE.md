@@ -107,7 +107,7 @@ columna `people.contractor_is_organization BOOLEAN NOT NULL DEFAULT FALSE` + CHE
 tablas / 261 llaves / 58 CHECK**; mismas filas (huella de las 12 columnas previas de `people`), llaves, índices y permisos; todas las
 personas quedan en 0 («uso general»). `accounts.py`, `restore.sh` y `dump_inspect.py` aceptan 78/261/58 (U2 sin U1 es error). El código
 funciona con y sin U2 (sin U2 la opción de la organización aparece bloqueada «requiere U2»). Después, `useradmin-db-tools provision`
-una vez (46 → 47). No requiere recrear la API. Guía: `docs/usuarios/EMPRESA_CONTRATISTA.md`.
+una vez (46 → 47); o todo junto con `SupplyFlow-Activate-U2.ps1` (`Inspect` solo lee; `Apply -Confirmar` respalda, aplica U2 y amplía `useradmin`, sin repetir lo ya hecho). No requiere recrear la API. Guía: `docs/usuarios/EMPRESA_CONTRATISTA.md`.
 
 ### Precondiciones en Windows
 

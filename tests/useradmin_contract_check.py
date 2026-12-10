@@ -76,6 +76,14 @@ check('UserWriteRepository U2_COLUMN_GRANTS = U2 de provision.py', pu2_c == u2_c
 prov_src = open(os.path.join(ROOT, 'docker', 'supply-useradmin', 'provision.py'), encoding='utf8').read()
 check('provision.py concede y exige el permiso U2 SOLO si existe people.contractor_is_organization (exige U1; sin U2 sigue en 46)',
       "COLUMN_NAME='contractor_is_organization'" in prov_src and 'U2_EXPECTED_COLUMNS if u2 else set()' in prov_src and "'U2_WITHOUT_U1'" in prov_src)
+ps1 = open(os.path.join(ROOT, 'SupplyFlow-Activate-U2.ps1'), encoding='utf8').read()
+u2_src = open(os.path.join(ROOT, 'docker', 'supply-u2', 'u2.py'), encoding='utf8').read()
+check('SupplyFlow-Activate-U2.ps1: total esperado = base + escritura + roles + U1 + U2 de provision.py (47)',
+      f'$TotalU2 = {len(all_t | u1_t | u2_t) + len(all_c | u1_c | u2_c)}' in ps1 and ps1.isascii(), 'total distinto o caracteres no ASCII (PS 5.1)')
+check('SupplyFlow-Activate-U2.ps1: estados de u2.py, overlay U2, respaldo con fin comprobado y Apply solo con -Confirmar',
+      all(f"'{s}'" in u2_src and f"'{s}'" in ps1 for s in ('U2_PENDING', 'U2_APPLIED', 'U2_VERIFIED', 'ALREADY_APPLIED', 'U1_REQUIRED'))
+      and "'compose.supply-u2.yml'" in ps1 and 'Dump completed' in ps1 and 'if (-not $Confirmar)' in ps1
+      and ps1.index('$backup = New-Backup') > ps1.index('if (-not $Confirmar)') and ps1.index("'u2-db-tools' 'apply'") > ps1.index('$backup = New-Backup'))
 check('provision.py concede y exige los permisos U1 SOLO si existe people.contractor_company_id (sin U1 sigue en 44)',
       "COLUMN_NAME='contractor_company_id'" in prov_src and 'U1_EXPECTED if u1 else set()' in prov_src and 'U1_EXPECTED_COLUMNS if u1 else set()' in prov_src)
 php_input = open(os.path.join(ROOT, 'backend', 'app', 'Libraries', 'UserWriteInput.php'), encoding='utf8').read()
