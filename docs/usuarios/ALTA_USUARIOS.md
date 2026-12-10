@@ -167,10 +167,16 @@ antes de tocar nada (no borrar ni recrear el volumen).
 1. Usuarios y roles → **Usuarios**. Para una persona nueva deja «— Nueva captura —»; para actualizar, elige a la persona (o
    EDITAR en la matriz).
 2. Captura los datos. Con «Permitir acceso al sistema», escribe una contraseña temporal (mínimo 8, distinta del correo).
-3. **Guardar usuario** valida y abre **Confirmar el alta / la actualización**, que dice qué se guardará. Escribe el motivo y
-   **tu** contraseña. Si el usuario será Master Admin con acceso, confirma que es **otra persona**.
-4. **Confirmar y guardar.** Mensaje verde con el resultado (y el vencimiento de la temporal). Entrega la temporal por un canal
-   seguro: al entrar, la persona elegirá su contraseña.
+3. **Guardar usuario** valida y abre **«Paso final · Confirmar el alta / la actualización»**, que dice qué se guardará y que
+   **aún no se ha guardado**; el cursor queda en «Motivo». Escribe el motivo (mínimo 10 caracteres) y **tu** contraseña de
+   Master Admin. Si el usuario será Master Admin con acceso, confirma que es **otra persona**. Este panel **no** es un módulo
+   aparte: es la confirmación que el servidor exige en cada alta o cambio (reautenticación y motivo para la bitácora) y no se
+   puede omitir. Volver a pulsar «Guardar usuario» con el panel abierto solo recuerda este paso.
+4. **Confirmar y guardar.** Si falta algo o la contraseña no es correcta, el aviso aparece **dentro del panel**, justo arriba del
+   botón, y el cursor va al campo que hay que corregir (5 contraseñas equivocadas → espera 15 minutos). Al guardar, el panel se
+   cierra y aparece el mensaje verde con el resultado (y el vencimiento de la temporal). Entrega la temporal por un canal
+   seguro: al entrar, la persona elegirá su contraseña. Tras un **alta** el formulario queda limpio y bloqueado: pulsa
+   **Limpiar** para capturar a la siguiente persona.
 
 ## Pruebas (sandbox sintético, 78 tablas)
 

@@ -131,6 +131,15 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
     const nm = await page.getByTestId('user-confirm').innerText();
     check('alta válida: pide confirmación (motivo y tu contraseña) y no envía nada sin confirmar', nm.includes('Confirmar el alta') && nm.includes('Persona Sintética QA') && nm.includes('sin acceso al sistema') && writes.length === 0, nm);
+    // The panel is the last step of the save, not a separate module: it says so, takes the focus and keeps its messages inside.
+    const cp = page.getByTestId('user-confirm');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Motivo del alta o cambio de usuario', null, { timeout: 5000 }).catch(() => {});
+    check('panel: «Paso final», aviso de que aún no se guarda y foco en «Motivo»', /Paso final · Confirmar el alta/.test(nm) && /Aún no se ha guardado/.test(nm)
+      && await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Motivo del alta o cambio de usuario');
+    await page.getByRole('button', { name: /Guardar usuario/ }).click();
+    check('«Guardar usuario» con el panel abierto: indica el paso final dentro del panel y no envía nada', /Falta el paso final/.test(await cp.getByTestId('user-save-msg').innerText().catch(() => '')) && writes.length === 0);
+    await cp.getByRole('button', { name: 'Confirmar y guardar' }).click();
+    check('«Confirmar y guardar» sin motivo: el error sale dentro del panel y no envía nada', /Escribe el motivo/.test(await cp.getByTestId('user-save-msg').innerText().catch(() => '')) && writes.length === 0);
     await page.getByRole('button', { name: 'Eliminar fotografía' }).click();
     await form.getByRole('img', { name: 'Vista previa de la fotografía' }).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
     check('Eliminar fotografía vuelve a las iniciales', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 0);

@@ -140,7 +140,11 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     check('ELIMINAR sin historial (200): desaparece de la matriz y el aviso dice que el correo quedó libre', sDel === 200 && await row(U.fresh.email).count() === 0 && /correo quedó libre/.test(await page.getByTestId('matrix-msg').innerText())
       && delReq.body.action === 'delete' && delReq.body.confirm_email === U.fresh.email.toUpperCase());
     await page.getByLabel('Buscar usuarios').fill('');
-    const nBefore = Number(badgeBefore.match(/· (\d+)/)?.[1]); const nAfter = Number((await page.getByTestId('users-badge').innerText()).match(/· (\d+)/)?.[1]);
+    const nBefore = Number(badgeBefore.match(/· (\d+)/)?.[1]);
+    // The list reloads page by page (50 per page): wait until it settles instead of reading a partial count mid-reload.
+    const badgeN = async () => Number((await page.getByTestId('users-badge').innerText()).match(/· (\d+)/)?.[1]);
+    for (let i = 0; i < 40 && await badgeN() !== nBefore - 1; i++) await page.waitForTimeout(250);
+    const nAfter = await badgeN();
     check('el contador de la matriz baja en uno', nAfter === nBefore - 1, `${badgeBefore} → ${nAfter}`);
     check('/users ya no lo lista', !(await usersByEmail())[U.fresh.email]);
     await shot(page, 'eliminado');

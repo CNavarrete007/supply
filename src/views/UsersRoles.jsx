@@ -86,6 +86,12 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false); // tras un alta: formulario limpio y bloqueado hasta «Limpiar» o elegir un usuario
   const pending = useRef(null); // { sig, key } — misma clave al reintentar la misma operación
+  const confirmRef = useRef(null); const reasonRef = useRef(null); const adminPwRef = useRef(null);
+  // The confirmation panel is the last step of «Guardar usuario»: bring it into view and focus the first field still missing.
+  const focusConfirm = (c = confirm) => requestAnimationFrame(() => {
+    confirmRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    (c && c.reason.trim().length >= 10 && !c.password ? adminPwRef : reasonRef).current?.focus({ preventScroll: true });
+  });
   useEffect(() => { // load the selected user (update mode) or a clean form (new capture)
     const next = sel ? fromUser(sel, roles.items, fnById.get(sel.id)) : emptyUser();
     if (!sel && !next.role) next.role = '';
@@ -110,13 +116,20 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
     setTried(true);
     if (!fv.ok) { setConfirm(null); setSaveMsg({ kind: 'error', text: fv.first }); notify(tx('Usuario incompleto', 'Incomplete user'), fv.first, 'warning'); return; }
     if (ws && !ws.enabled) { setSaveMsg({ kind: 'error', text: tx('El guardado de usuarios no está habilitado en este equipo (ver el aviso de arriba). No se envió nada.', 'User saving is not enabled on this computer. Nothing was sent.') }); return; }
-    setSaveMsg(null); setConfirm(c => c || { reason: '', password: '', distinct: false });
+    if (confirm) { // already open: the save continues in the panel, not here
+      setSaveMsg({ kind: 'info', text: tx(`Falta el paso final: en «${sel ? 'Confirmar la actualización' : 'Confirmar el alta'}» escribe el motivo y tu contraseña de Master Admin y pulsa «Confirmar y guardar».`, 'Final step missing: type the reason and your Master Admin password in the confirmation panel and press «Confirm and save».') });
+      focusConfirm(); return;
+    }
+    setSaveMsg(null); setConfirm({ reason: '', password: '', distinct: false });
   };
+  const confirmOpen = !!confirm && !locked;
+  useEffect(() => { if (confirmOpen) focusConfirm(); }, [confirmOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveMsgEl = saveMsg ? <p role={saveMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-save-msg" data-kind={saveMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${saveMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : saveMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : saveMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{saveMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}<span>{saveMsg.text}</span></p> : null; // inside the confirmation panel while it is open, below the form otherwise
   const setC = (k, v) => { setConfirm(c => ({ ...c, [k]: v })); setSaveMsg(null); };
   const doSave = async () => {
     if (busy || !confirm) return;
     const problem = confirmProblem(confirm, needDistinct, en);
-    if (problem) { setSaveMsg({ kind: 'error', text: problem }); return; }
+    if (problem) { setSaveMsg({ kind: 'error', text: problem }); focusConfirm(); return; }
     const payload = userPayload(form, confirm, needDistinct, original);
     const photo = form.photo || null;
     const sig = JSON.stringify([sel?.id || '', sel?.version || 0, { ...payload, actor_password: '' }, photo ? [photo.name, photo.size, photo.lastModified] : null, form.password]);
@@ -144,6 +157,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
     const [tone, text] = saveError(res.status, er.code, er.message, en);
     setSaveMsg({ kind: tone === 'danger' ? 'error' : 'warn', text, field: er.field });
     notify(tx('No se guardó el usuario', 'User not saved'), text, 'warning');
+    if (er.code === 'REAUTH_FAILED') requestAnimationFrame(() => adminPwRef.current?.focus());
   };
 
   // ---------- Tab 2: matriz ----------
@@ -436,22 +450,24 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
 
       {fv.warnings.map(w => <p key={w} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{w}</p>)}
       {tried && fv.errors.self && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">{fv.errors.self}</p>}
-      {confirm && !locked && <div data-testid="user-confirm" className="p-4 sm:p-5 border-2 border-purple-300 rounded-2xl bg-purple-50/40 space-y-3">
-        <div><h4 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-purple-700" />{sel ? tx('Confirmar la actualización', 'Confirm the update') : tx('Confirmar el alta', 'Confirm the creation')}</h4>
-          <p className="text-[11px] text-slate-600 mt-0.5">{sel ? tx(`Se guardará en MariaDB: ${changedFields(form, original, en).join(', ')}.`, `Will be saved in MariaDB: ${changedFields(form, original, en).join(', ')}.`) : tx(`Se registrará a ${form.name} (${form.email}) con rol ${roles.items.find(r => r.code === form.role)?.name || form.role}${form.access ? ', acceso al sistema y contraseña temporal' : ', sin acceso al sistema'}.`, `${form.name} (${form.email}) will be recorded.`)}</p></div>
+      {confirmOpen && <div ref={confirmRef} data-testid="user-confirm" className="p-4 sm:p-5 border-2 border-purple-300 rounded-2xl bg-purple-50/40 space-y-3">
+        <div><h4 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-purple-700" />{tx('Paso final · ', 'Final step · ')}{sel ? tx('Confirmar la actualización', 'Confirm the update') : tx('Confirmar el alta', 'Confirm the creation')}</h4>
+          <p className="text-[11px] text-slate-600 mt-0.5">{sel ? tx(`Se guardará en MariaDB: ${changedFields(form, original, en).join(', ')}.`, `Will be saved in MariaDB: ${changedFields(form, original, en).join(', ')}.`) : tx(`Se registrará a ${form.name} (${form.email}) con rol ${roles.items.find(r => r.code === form.role)?.name || form.role}${form.access ? ', acceso al sistema y contraseña temporal' : ', sin acceso al sistema'}.`, `${form.name} (${form.email}) will be recorded.`)}</p>
+          <p className="text-[11px] text-purple-900 font-semibold mt-1">{tx('Aún no se ha guardado: escribe el motivo y tu contraseña de Master Admin y pulsa «Confirmar y guardar». El servidor exige esta confirmación en cada alta o cambio; sin ella no se guarda nada.', 'Not saved yet: type the reason and your Master Admin password and press «Confirm and save». The server requires this confirmation for every change.')}</p></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="block md:col-span-2"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the activity log)')} *</span>
-            <textarea aria-label={tx('Motivo del alta o cambio de usuario', 'Reason for the user change')} value={confirm.reason} maxLength={500} rows={2} onChange={e => setC('reason', e.target.value)} placeholder={tx('Ej. Alta de comprador de la planta Altamira autorizada por Dirección.', 'E.g. New buyer approved by management.')} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
+            <textarea ref={reasonRef} aria-label={tx('Motivo del alta o cambio de usuario', 'Reason for the user change')} value={confirm.reason} maxLength={500} rows={2} onChange={e => setC('reason', e.target.value)} placeholder={tx('Ej. Alta de comprador de la planta Altamira autorizada por Dirección.', 'E.g. New buyer approved by management.')} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
           <label className="block"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span>
-            <input type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para confirmar el guardado', 'Your password to confirm saving')} value={confirm.password} maxLength={1024} onChange={e => setC('password', e.target.value)} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
+            <input ref={adminPwRef} type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para confirmar el guardado', 'Your password to confirm saving')} value={confirm.password} maxLength={1024} onChange={e => setC('password', e.target.value)} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
           {needDistinct && <label className="flex items-start gap-2 text-[11px] text-slate-700 md:col-span-2"><input type="checkbox" checked={confirm.distinct} onChange={e => setC('distinct', e.target.checked)} aria-label={tx('Confirmo que el nuevo Master Admin es una persona distinta', 'I confirm the new Master Admin is a different person')} className="mt-0.5 w-4 h-4" />{tx('Confirmo que esta persona será Master Admin, es distinta de mí y revisará los cambios de forma independiente (nunca una segunda cuenta mía).', 'I confirm this person will be Master Admin, is different from me and will review changes independently.')}</label>}
         </div>
+        {saveMsg && saveMsgEl}
         <div className="flex flex-wrap gap-2 text-xs font-black">
           <button type="button" onClick={doSave} disabled={busy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl shadow-md disabled:opacity-60">{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Confirmar y guardar', 'Confirm and save')}</button>
           <button type="button" onClick={() => { setConfirm(null); pending.current = null; }} disabled={busy} className="px-4 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl">{tx('Cancelar', 'Cancel')}</button>
         </div>
       </div>}
-      {saveMsg && <p role={saveMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-save-msg" data-kind={saveMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${saveMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : saveMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : saveMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{saveMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}<span>{saveMsg.text}</span></p>}
+      {saveMsg && !confirmOpen && saveMsgEl}
       <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-black">
         <button type="button" onClick={saveUser} disabled={locked || busy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed"><Save className="w-3.5 h-3.5" />{tx('Guardar usuario', 'Save user')}</button>
         <button type="button" onClick={newCapture} className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"><span>🧹</span>{tx('Limpiar', 'Clear')}</button>
