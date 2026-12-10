@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
 import { allUsers, listRoles, userFunctions, userCompanies, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest } from './usersRoles/api';
-import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone, companyControl } from './usersRoles/userForm.mjs';
+import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, userPayload, saveError, saveDone, companyControl } from './usersRoles/userForm.mjs';
 import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from './usersRoles/roleForm.mjs';
 import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from './usersRoles/userMatrix.mjs';
 import {
@@ -48,7 +48,9 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   useEffect(() => {
     const c = new AbortController();
     setUsers(x => ({ ...x, status: 'loading', error: null }));
-    allUsers(c.signal, (items, total) => { if (!c.signal.aborted) setUsers(x => ({ ...x, items, total })); })
+    // Avance página por página solo en la primera carga: al recargar (después de guardar) se conserva la lista anterior
+    // hasta tener la nueva completa, para que el usuario seleccionado no desaparezca y la ficha no se vacíe a medio camino.
+    allUsers(c.signal, (items, total) => { if (!c.signal.aborted) setUsers(x => (x.items.length ? x : { ...x, items, total })); })
       .then(r => { if (!c.signal.aborted) setUsers({ status: 'ready', error: null, ...r }); })
       .catch(e => { if (!c.signal.aborted) setUsers(x => ({ ...x, status: 'error', error: e })); });
     setRoles(x => ({ ...x, status: 'loading', error: null }));
@@ -82,20 +84,17 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const photoRef = useRef(null);
   const [ws, setWs] = useState(null); // GET /users/write-status (cuenta useradmin con sus 38 permisos)
   useEffect(() => { const c = new AbortController(); writeStatus(c.signal).then(r => { if (!c.signal.aborted) setWs(r); }).catch(() => {}); return () => c.abort(); }, [revision]);
-  const [confirm, setConfirm] = useState(null); // { reason, password, distinct } — la contraseña solo vive en memoria
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false); // tras un alta: formulario limpio y bloqueado hasta «Limpiar» o elegir un usuario
   const pending = useRef(null); // { sig, key } — misma clave al reintentar la misma operación
-  const confirmRef = useRef(null); const reasonRef = useRef(null); const adminPwRef = useRef(null);
-  // The confirmation panel is the last step of «Guardar usuario»: bring it into view and focus the first field still missing.
-  const focusConfirm = (c = confirm) => requestAnimationFrame(() => {
-    confirmRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    (c && c.reason.trim().length >= 10 && !c.password ? adminPwRef : reasonRef).current?.focus({ preventScroll: true });
-  });
+  const savedVersion = useRef(null); // { id, version } tras actualizar: la ficha conserva lo guardado hasta que la lista traiga esa versión
   useEffect(() => { // load the selected user (update mode) or a clean form (new capture)
+    const w = savedVersion.current;
+    if (w && sel && w.id === sel.id && Number(sel.version) < Number(w.version)) return; // la lista aún trae la versión anterior
+    savedVersion.current = null;
     const next = sel ? fromUser(sel, roles.items, fnById.get(sel.id)) : emptyUser();
     if (!sel && !next.role) next.role = '';
-    setForm(next); setOriginal(sel ? next : null); setTried(false); setConfirm(null); pending.current = null;
+    setForm(next); setOriginal(sel ? next : null); setTried(false); pending.current = null;
     if (sel) setLocked(false);
     if (photoRef.current) photoRef.current.value = '';
   }, [selectedId, sel?.id, sel?.version, roles.items, fnById]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,58 +106,49 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const needDistinct = grantsMasterAdmin(form, sel);
   const setF = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaveMsg(null); };
   const setNested = (group, k, v) => { setForm(f => ({ ...f, [group]: { ...f[group], [k]: v } })); setSaveMsg(null); };
-  const newCapture = () => { setSelectedId(''); setForm(emptyUser()); setOriginal(null); setTried(false); setSaveMsg(null); setConfirm(null); setLocked(false); pending.current = null; if (photoRef.current) photoRef.current.value = ''; };
+  const newCapture = () => { setSelectedId(''); setForm(emptyUser()); setOriginal(null); setTried(false); setSaveMsg(null); setLocked(false); pending.current = null; if (photoRef.current) photoRef.current.value = ''; };
   const pickPhoto = file => { setForm(f => ({ ...f, photo: file || null, removePhoto: false })); setSaveMsg(null); };
   const removePhoto = () => { setForm(f => (f.photo ? { ...f, photo: null } : { ...f, removePhoto: f.photoStored })); setSaveMsg(null); if (photoRef.current) photoRef.current.value = ''; };
-  const saveUser = () => {
-    if (locked) return;
-    if (sel && !changedFields(form, original, en).length) { setTried(false); setConfirm(null); setSaveMsg({ kind: 'info', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
+  // «Guardar usuario» saves directly (10 dic 2026, authorized by the user): no confirmation panel, no administrator password and no
+  // reason. The server still requires the Master Admin session, CSRF, If-Match (updates) and Idempotency-Key, and records the save
+  // in the activity log with an automatic reason. A new Master Admin still needs the «different person» checkbox of the form.
+  const saveUser = async () => {
+    if (locked || busy) return;
+    if (sel && !changedFields(form, original, en).length) { setTried(false); setSaveMsg({ kind: 'info', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
     setTried(true);
-    if (!fv.ok) { setConfirm(null); setSaveMsg({ kind: 'error', text: fv.first }); notify(tx('Usuario incompleto', 'Incomplete user'), fv.first, 'warning'); return; }
+    if (!fv.ok) { setSaveMsg({ kind: 'error', text: fv.first }); notify(tx('Usuario incompleto', 'Incomplete user'), fv.first, 'warning'); return; }
     if (ws && !ws.enabled) { setSaveMsg({ kind: 'error', text: tx('El guardado de usuarios no está habilitado en este equipo (ver el aviso de arriba). No se envió nada.', 'User saving is not enabled on this computer. Nothing was sent.') }); return; }
-    if (confirm) { // already open: the save continues in the panel, not here
-      setSaveMsg({ kind: 'info', text: tx(`Falta el paso final: en «${sel ? 'Confirmar la actualización' : 'Confirmar el alta'}» escribe el motivo y tu contraseña de Master Admin y pulsa «Confirmar y guardar».`, 'Final step missing: type the reason and your Master Admin password in the confirmation panel and press «Confirm and save».') });
-      focusConfirm(); return;
-    }
-    setSaveMsg(null); setConfirm({ reason: '', password: '', distinct: false });
-  };
-  const confirmOpen = !!confirm && !locked;
-  useEffect(() => { if (confirmOpen) focusConfirm(); }, [confirmOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saveMsgEl = saveMsg ? <p role={saveMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-save-msg" data-kind={saveMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${saveMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : saveMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : saveMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{saveMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}<span>{saveMsg.text}</span></p> : null; // inside the confirmation panel while it is open, below the form otherwise
-  const setC = (k, v) => { setConfirm(c => ({ ...c, [k]: v })); setSaveMsg(null); };
-  const doSave = async () => {
-    if (busy || !confirm) return;
-    const problem = confirmProblem(confirm, needDistinct, en);
-    if (problem) { setSaveMsg({ kind: 'error', text: problem }); focusConfirm(); return; }
-    const payload = userPayload(form, confirm, needDistinct, original);
+    const payload = userPayload(form, needDistinct, original);
+    const fields = sel ? changedFields(form, original, en) : [];
     const photo = form.photo || null;
-    const sig = JSON.stringify([sel?.id || '', sel?.version || 0, { ...payload, actor_password: '' }, photo ? [photo.name, photo.size, photo.lastModified] : null, form.password]);
+    const sig = JSON.stringify([sel?.id || '', sel?.version || 0, payload, photo ? [photo.name, photo.size, photo.lastModified] : null, form.password]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: crypto.randomUUID ? crypto.randomUUID() : newKeyFallback() };
     setBusy(true); setSaveMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving in MariaDB…') });
     let res;
     try { res = await saveUserRequest({ id: sel?.id || '', version: sel?.version, key: pending.current.key, payload, photo }); }
     catch (e) { res = { ok: false, status: 0, data: { error: { message: e.message } } }; }
     finally { setBusy(false); }
-    setConfirm(c => (c ? { ...c, password: '' } : c)); // la contraseña del administrador nunca se conserva
     if (res.ok) {
       pending.current = null;
-      const out = res.data; const text = saveDone(out, en);
+      const out = res.data; const text = saveDone(out, en, fields);
       notify(out.action === 'create' ? tx('Usuario registrado', 'User recorded') : tx('Usuario actualizado', 'User updated'), text, 'success');
-      setConfirm(null); setTried(false);
+      setTried(false);
       if (out.action === 'create') { setSelectedId(''); setForm(emptyUser()); setOriginal(null); setLocked(true); if (photoRef.current) photoRef.current.value = ''; }
+      else if (sel && out.version) { savedVersion.current = { id: sel.id, version: out.version }; setOriginal(form); } // sin parpadeo con datos anteriores
       setSaveMsg({ kind: 'ok', text });
       setRevision(r => r + 1);
       if (out.id && out.id === me?.public_id) window.dispatchEvent(new Event('sf-session-user-changed')); // barra lateral: nombre y fotografía
       return;
     }
     const er = res.data?.error || {};
-    if (res.status && !['REAUTH_FAILED', 'TOO_MANY_ATTEMPTS'].includes(er.code)) pending.current = null;
+    if (res.status && !['IDEMPOTENCY_IN_PROGRESS'].includes(er.code)) pending.current = null; // sin respuesta: misma clave al reintentar
     if (er.code === 'STALE_VERSION') setRevision(r => r + 1);
     const [tone, text] = saveError(res.status, er.code, er.message, en);
     setSaveMsg({ kind: tone === 'danger' ? 'error' : 'warn', text, field: er.field });
     notify(tx('No se guardó el usuario', 'User not saved'), text, 'warning');
-    if (er.code === 'REAUTH_FAILED') requestAnimationFrame(() => adminPwRef.current?.focus());
   };
+
+  const saveMsgEl = saveMsg ? <p role={saveMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-save-msg" data-kind={saveMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${saveMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : saveMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : saveMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{saveMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}<span>{saveMsg.text}</span></p> : null;
 
   // ---------- Tab 2: matriz ----------
   const [term, setTerm] = useState('');
@@ -420,6 +410,11 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
             <label className="flex items-center gap-2.5 text-xs font-black text-slate-900"><input type="checkbox" checked={form.access} onChange={e => setF('access', e.target.checked)} aria-label={tx('Permitir acceso al sistema', 'Allow system access')} className="w-4 h-4 rounded border-slate-300 text-blue-600" />{tx('Permitir acceso al sistema', 'Allow system access')}</label>
             <p className="text-[10px] text-slate-500 pl-6">{tx('Desmárcalo para registrar a una persona operativa que no necesita iniciar sesión.', 'Uncheck it to register operational staff who do not need to sign in.')}{sel ? ` · ${accessText(sel)[0]}` : ''}</p>
           </div>
+          {needDistinct && <label data-testid="distinct-person" className={`flex items-start gap-2.5 p-4 rounded-2xl border text-xs text-slate-800 ${tried && fv.errors.distinct ? 'bg-rose-50 border-rose-300' : 'bg-purple-50/50 border-purple-200'}`}>
+            <input type="checkbox" checked={!!form.distinct} onChange={e => setF('distinct', e.target.checked)} aria-label={tx('Confirmo que esta persona es distinta de mí', 'I confirm this person is different from me')} className="mt-0.5 w-4 h-4 rounded border-slate-300 text-purple-600" />
+            <span><b>{tx('Confirmo que esta persona es distinta de mí', 'I confirm this person is different from me')}</b> {tx('y revisará los cambios de forma independiente: un nuevo Master Admin nunca es una segunda cuenta mía.', 'and will review changes independently: a new Master Admin is never a second account of mine.')}
+              {tried && fv.errors.distinct && <span role="alert" className="block mt-1 text-[10.5px] text-rose-600 font-semibold">{fv.errors.distinct}</span>}</span>
+          </label>}
           {lbl(tx('Contraseña', 'Password'), form.access && pwReq, 'password', <input type="password" aria-label={tx('Contraseña', 'Password')} value={form.password} maxLength={128} disabled={!form.access} autoComplete="new-password"
             placeholder={!form.access ? tx('Sin acceso al sistema: no requiere contraseña', 'No system access: no password required') : !pwReq ? tx('Déjala vacía para conservar la contraseña actual', 'Leave empty to keep the current password') : tx(`Mínimo ${PASSWORD_MIN} caracteres`, `Minimum ${PASSWORD_MIN} characters`)} onChange={e => setF('password', e.target.value)} className={ctl('password')} />,
             <>{form.access && tx('Es temporal: la persona deberá cambiarla en su primer inicio de sesión (vence en 72 horas). Entrégala por un canal seguro.', 'It is temporary: the person must change it at first sign-in (expires in 72 hours).')}{sel && <span className="block">{`${tx('Último acceso', 'Last access')}: ${localDateTime(sel.last_login_at) || tx('sin accesos registrados', 'no access recorded')}`}{sel.credential_state === 'reset_required' && sel.credential_set ? tx(' · contraseña temporal pendiente de cambio', ' · temporary password pending change') : ''}</span>}</>)}
@@ -450,26 +445,9 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
 
       {fv.warnings.map(w => <p key={w} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{w}</p>)}
       {tried && fv.errors.self && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">{fv.errors.self}</p>}
-      {confirmOpen && <div ref={confirmRef} data-testid="user-confirm" className="p-4 sm:p-5 border-2 border-purple-300 rounded-2xl bg-purple-50/40 space-y-3">
-        <div><h4 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-purple-700" />{tx('Paso final · ', 'Final step · ')}{sel ? tx('Confirmar la actualización', 'Confirm the update') : tx('Confirmar el alta', 'Confirm the creation')}</h4>
-          <p className="text-[11px] text-slate-600 mt-0.5">{sel ? tx(`Se guardará en MariaDB: ${changedFields(form, original, en).join(', ')}.`, `Will be saved in MariaDB: ${changedFields(form, original, en).join(', ')}.`) : tx(`Se registrará a ${form.name} (${form.email}) con rol ${roles.items.find(r => r.code === form.role)?.name || form.role}${form.access ? ', acceso al sistema y contraseña temporal' : ', sin acceso al sistema'}.`, `${form.name} (${form.email}) will be recorded.`)}</p>
-          <p className="text-[11px] text-purple-900 font-semibold mt-1">{tx('Aún no se ha guardado: escribe el motivo y tu contraseña de Master Admin y pulsa «Confirmar y guardar». El servidor exige esta confirmación en cada alta o cambio; sin ella no se guarda nada.', 'Not saved yet: type the reason and your Master Admin password and press «Confirm and save». The server requires this confirmation for every change.')}</p></div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <label className="block md:col-span-2"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the activity log)')} *</span>
-            <textarea ref={reasonRef} aria-label={tx('Motivo del alta o cambio de usuario', 'Reason for the user change')} value={confirm.reason} maxLength={500} rows={2} onChange={e => setC('reason', e.target.value)} placeholder={tx('Ej. Alta de comprador de la planta Altamira autorizada por Dirección.', 'E.g. New buyer approved by management.')} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
-          <label className="block"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span>
-            <input ref={adminPwRef} type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para confirmar el guardado', 'Your password to confirm saving')} value={confirm.password} maxLength={1024} onChange={e => setC('password', e.target.value)} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
-          {needDistinct && <label className="flex items-start gap-2 text-[11px] text-slate-700 md:col-span-2"><input type="checkbox" checked={confirm.distinct} onChange={e => setC('distinct', e.target.checked)} aria-label={tx('Confirmo que el nuevo Master Admin es una persona distinta', 'I confirm the new Master Admin is a different person')} className="mt-0.5 w-4 h-4" />{tx('Confirmo que esta persona será Master Admin, es distinta de mí y revisará los cambios de forma independiente (nunca una segunda cuenta mía).', 'I confirm this person will be Master Admin, is different from me and will review changes independently.')}</label>}
-        </div>
-        {saveMsg && saveMsgEl}
-        <div className="flex flex-wrap gap-2 text-xs font-black">
-          <button type="button" onClick={doSave} disabled={busy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl shadow-md disabled:opacity-60">{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Confirmar y guardar', 'Confirm and save')}</button>
-          <button type="button" onClick={() => { setConfirm(null); pending.current = null; }} disabled={busy} className="px-4 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl">{tx('Cancelar', 'Cancel')}</button>
-        </div>
-      </div>}
-      {saveMsg && !confirmOpen && saveMsgEl}
+      {saveMsgEl}
       <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-black">
-        <button type="button" onClick={saveUser} disabled={locked || busy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed"><Save className="w-3.5 h-3.5" />{tx('Guardar usuario', 'Save user')}</button>
+        <button type="button" onClick={saveUser} disabled={locked || busy} aria-label={tx('Guardar usuario', 'Save user')} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl shadow-md disabled:opacity-50 disabled:cursor-not-allowed">{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{busy ? tx('Guardando…', 'Saving…') : tx('Guardar usuario', 'Save user')}</button>
         <button type="button" onClick={newCapture} className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"><span>🧹</span>{tx('Limpiar', 'Clear')}</button>
         <button type="button" onClick={() => setTab(2)} className="inline-flex items-center gap-2 px-5 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl"><span>📋</span>{tx('Ver matriz', 'View matrix')}</button>
       </div>

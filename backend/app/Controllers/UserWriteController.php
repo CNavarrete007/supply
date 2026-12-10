@@ -26,8 +26,11 @@ use Throwable;
  *  - POST api/v1/users/{id}/status       BLOQUEAR / ACTIVAR / ELIMINAR desde la matriz (autorizado el 9 dic 2026): JSON
  *                                        {action, reason, actor_password, confirm_email}, con If-Match. ELIMINAR es lógico y solo
  *                                        procede sin historial (comprobado en todas las llaves foráneas con la cuenta API).
- * Escrituras con CSRF, Idempotency-Key, REAUTENTICACIÓN (contraseña del administrador, 5 fallos / 15 min compartidos con la
- * gestión de acceso) y motivo; bitácora sin contraseñas. La contraseña escrita es TEMPORAL (cambio obligatorio al entrar, 72 h).
+ * Escrituras con sesión Master Admin, CSRF, Idempotency-Key (e If-Match al actualizar) y bitácora sin contraseñas. Alta y
+ * actualización: GUARDADO DIRECTO (10 dic 2026, autorizado por el usuario): sin contraseña del administrador ni motivo
+ * obligatorios (motivo automático en la bitácora; si el cliente envía la contraseña, se verifica con el limitador de 5 fallos /
+ * 15 min). BLOQUEAR / ACTIVAR / ELIMINAR siguen exigiendo contraseña y motivo. La contraseña escrita para la persona es
+ * TEMPORAL (cambio obligatorio al entrar, 72 h).
  */
 final class UserWriteController extends BaseController
 {
@@ -35,6 +38,9 @@ final class UserWriteController extends BaseController
 
     private const MAX_BODY = 3 * 1024 * 1024;
     private const UUID = '/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D';
+    /** Motivo registrado en la bitácora cuando «Guardar usuario» se envía sin motivo escrito (guardado directo, 10 dic 2026). */
+    private const AUTO_REASON_CREATE = 'Alta desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).';
+    private const AUTO_REASON_UPDATE = 'Actualización desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).';
 
     private function writeError(Throwable $e): ResponseInterface
     {
@@ -144,7 +150,11 @@ final class UserWriteController extends BaseController
                 return $this->fail($e->getMessage() === 'photo_size' ? 413 : 422, $e->getMessage() === 'photo_size' ? 'PHOTO_TOO_LARGE' : 'INVALID_USER', UserWriteInput::message($e->getMessage()), ['field' => 'photo']);
             }
         }
-        // Reautenticación del administrador (mismo limitador que la gestión de acceso).
+        // Guardado directo (10 dic 2026): la sesión de Master Admin, CSRF, If-Match e Idempotency-Key autorizan el guardado; la
+        // contraseña del administrador ya no se pide. Si el cliente la envía, se verifica (mismo limitador que la gestión de acceso).
+        if ($in['actor_password'] === null) {
+            return [$in, $photo, strtolower($key)];
+        }
         try {
             if (! $this->reauthAllowed(null)) {
                 return $this->fail(429, 'TOO_MANY_ATTEMPTS', 'Demasiados intentos de confirmación. Espera 15 minutos.');
@@ -168,6 +178,7 @@ final class UserWriteController extends BaseController
             return $p;
         }
         [$in, $photo, $key] = $p;
+        $in['reason'] ??= self::AUTO_REASON_CREATE;
         try {
             $out = $this->writer()->create((int) $this->actor['organization_id'], (int) $this->actor['id'], $in, $photo, $key);
             return $this->reply($out['replayed'] ? 200 : 201, $out);
@@ -193,6 +204,7 @@ final class UserWriteController extends BaseController
             return $p;
         }
         [$in, $photo, $key] = $p;
+        $in['reason'] ??= self::AUTO_REASON_UPDATE;
         try {
             $out = $this->writer()->update((int) $this->actor['organization_id'], (int) $this->actor['id'], $id, (int) $m[1], $in, $photo, $key);
             return $this->reply(200, $out);

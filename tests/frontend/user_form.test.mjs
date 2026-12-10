@@ -81,7 +81,7 @@ test('cambios de una actualización (la contraseña solo se nombra)', () => {
 });
 
 // ---- Guardado habilitado (9 dic 2026): contraseña temporal, propia cuenta, carga útil y mensajes ----
-import { grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone, changedKeys } from '../../src/views/usersRoles/userForm.mjs';
+import { grantsMasterAdmin, userPayload, saveError, saveDone, changedKeys } from '../../src/views/usersRoles/userForm.mjs';
 
 test('contraseña temporal: misma regla que el servidor (credential_set)', () => {
   const pend = { ...B, credential_state: 'reset_required', credential_set: true, access_enabled: true };
@@ -118,20 +118,22 @@ test('carga de foto y funciones declaradas; las observadas no se envían como de
   assert.equal(f.photoStored, true);
   assert.deepEqual(f.functions, { buyer: true, preparer: true, authorizer: false });
   assert.deepEqual(f.observed, { buyer: true, preparer: false, authorizer: false });
-  const p = userPayload({ ...f, password: 'NoDebeIr123', access: false, removePhoto: true }, { reason: '  Alta   de prueba  sintética ', password: 'Admin-Pass', distinct: true }, false);
+  const p = userPayload({ ...f, password: 'NoDebeIr123', access: false, removePhoto: true, distinct: true }, false);
   assert.deepEqual(p.functions, { buyer: false, preparer: true, authorizer: false }, 'buyer observado: se conserva lo declarado (nada)');
   assert.equal(p.password, '', 'sin acceso no se envía contraseña');
-  assert.equal(p.remove_photo, true); assert.equal(p.reason, 'Alta de prueba sintética'); assert.equal(p.distinct_person, false);
-  assert.equal(p.actor_password, 'Admin-Pass');
-  assert.deepEqual(Object.keys(p).sort(), ['access', 'actor_password', 'distinct_person', 'email', 'functions', 'name', 'password', 'perms', 'phone', 'position', 'reason', 'remove_photo', 'role', 'status']);
-  assert.equal(userPayload({ ...f, photo: { type: 'image/png', size: 10 }, removePhoto: true }, { reason: 'x', password: 'y' }, true).remove_photo, false, 'una foto nueva reemplaza');
+  assert.equal(p.remove_photo, true); assert.equal(p.distinct_person, false, 'la casilla solo cuenta cuando se otorga Master Admin');
+  assert.deepEqual(Object.keys(p).sort(), ['access', 'distinct_person', 'email', 'functions', 'name', 'password', 'perms', 'phone', 'position', 'remove_photo', 'role', 'status'],
+    'guardado directo: sin contraseña del administrador ni motivo');
+  assert.equal(userPayload({ ...f, photo: { type: 'image/png', size: 10 }, removePhoto: true }, true).remove_photo, false, 'una foto nueva reemplaza');
+  assert.equal(userPayload({ ...f, distinct: true }, true).distinct_person, true);
 });
 
-test('confirmación: motivo, contraseña y persona distinta', () => {
-  assert.match(confirmProblem({ reason: 'corto', password: 'x' }, false), /motivo/);
-  assert.match(confirmProblem({ reason: 'Motivo suficiente', password: '' }, false), /contraseña/);
-  assert.match(confirmProblem({ reason: 'Motivo suficiente', password: 'x', distinct: false }, true), /persona distinta/);
-  assert.equal(confirmProblem({ reason: 'Motivo suficiente', password: 'x', distinct: true }, true), null);
+test('nuevo Master Admin: la casilla «persona distinta» de la ficha es obligatoria (sin panel de confirmación)', () => {
+  const nuevo = { ...emptyUser(), name: 'Admin Nuevo QA', email: 'admin.nuevo@supplyflow.invalid', position: 'Dirección', role: 'master_admin', password: 'Temporal-1234' };
+  assert.match(validateUser(nuevo, { users: USERS, roles: ROLES }).errors.distinct, /persona es distinta de mí/);
+  assert.equal(validateUser({ ...nuevo, distinct: true }, { users: USERS, roles: ROLES }).errors.distinct, undefined);
+  assert.equal(validateUser({ ...nuevo, role: 'buyer' }, { users: USERS, roles: ROLES }).errors.distinct, undefined, 'otro rol: no aplica');
+  assert.equal(validateUser({ ...nuevo, access: false, password: '' }, { users: USERS, roles: ROLES }).errors.distinct, undefined, 'sin acceso no otorga Master Admin');
 });
 
 test('mensajes del guardado sin contraseñas', () => {
@@ -143,6 +145,7 @@ test('mensajes del guardado sin contraseñas', () => {
   const done = saveDone({ action: 'create', name: 'Valeria', email: 'v@x.invalid', access_enabled: true, temporary_password_set: true, temporary_password_expires_at: '2026-12-12T20:00:00Z', sessions_revoked: 0 });
   assert.match(done, /Usuario registrado en MariaDB/); assert.match(done, /Contraseña temporal registrada/);
   assert.match(saveDone({ action: 'update', name: 'V', version: 3, sessions_revoked: 2, replayed: true }), /versión 3.*2 sesión.*no se duplicó/);
+  assert.match(saveDone({ action: 'update', name: 'V', version: 4 }, false, ['puesto', 'empresa / contratista']), /^Cambios guardados en MariaDB: V \(versión 4\): puesto, empresa \/ contratista\.$/, 'guardado directo: lista lo guardado');
 });
 
 // Empresa / contratista (U1, 10 dic 2026).
@@ -168,8 +171,8 @@ test('empresa U2: la organización es la primera opción, con su nombre, y se pu
   const o = fromUser({ ...B, company: { id: 'org', name: 'Grupo Gerez', status: 'active', kind: 'organization' } }, ROLES);
   assert.equal(o.company, 'org', 'asignada a la organización');
   assert.equal(validateUser({ ...fromUser(B, ROLES), company: 'org' }, { users: USERS, editing: B, original: fromUser(B, ROLES), roles: ROLES, company: c }).ok, true);
-  assert.equal(userPayload({ ...fromUser(B, ROLES), company: 'org' }, { reason: 'Motivo de prueba suficiente', actorPassword: 'x' }, false, fromUser(B, ROLES)).company, 'org');
-  assert.equal(userPayload({ ...o, company: '' }, { reason: 'Motivo de prueba suficiente', actorPassword: 'x' }, false, o).company, '', 'de la organización a uso general');
+  assert.equal(userPayload({ ...fromUser(B, ROLES), company: 'org' }, false, fromUser(B, ROLES)).company, 'org');
+  assert.equal(userPayload({ ...o, company: '' }, false, o).company, '', 'de la organización a uso general');
 });
 
 test('empresa U2: sin la migración o sin su permiso la organización no se puede elegir (y se explica)', () => {
@@ -207,10 +210,9 @@ test('empresa: carga, cambios, validación y payload (solo se envía si cambia)'
   assert.equal(validateUser(o, { users: USERS, editing: B, original: o, roles: ROLES, company: off }).errors.company, undefined, 'sin cambio no se valida');
   const me = { public_id: 'b' };
   assert.match(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, me, roles: ROLES }).errors.self, /solo puedes cambiar nombre/, 'propia cuenta');
-  const conf = { reason: 'Asignación de empresa', password: 'x' };
-  assert.equal('company' in userPayload(o, conf, false, o), false, 'sin cambio no se envía');
-  assert.equal(userPayload({ ...o, company: CB }, conf, false, o).company, CB);
-  assert.equal(userPayload({ ...o, company: '' }, conf, false, o).company, '', 'volver a uso general');
-  assert.equal('company' in userPayload({ ...ok }, conf, false, null), false, 'alta en uso general: no se envía');
-  assert.equal(userPayload({ ...ok, company: CA }, conf, false, null).company, CA);
+  assert.equal('company' in userPayload(o, false, o), false, 'sin cambio no se envía');
+  assert.equal(userPayload({ ...o, company: CB }, false, o).company, CB);
+  assert.equal(userPayload({ ...o, company: '' }, false, o).company, '', 'volver a uso general');
+  assert.equal('company' in userPayload({ ...ok }, false, null), false, 'alta en uso general: no se envía');
+  assert.equal(userPayload({ ...ok, company: CA }, false, null).company, CA);
 });

@@ -1,6 +1,6 @@
 // Usuarios y roles · E2E de ESCRITURA en la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
-// Recorre el flujo real del formulario «Usuarios»: alta con fotografía y contraseña temporal (panel de confirmación con
-// motivo y contraseña del administrador), bloqueo del formulario tras el alta, fotografía en la matriz, actualización con
+// Recorre el flujo real del formulario «Usuarios»: alta con fotografía y contraseña temporal (guardado directo con «Guardar
+// usuario»: sin panel, motivo ni contraseña del administrador; motivo automático en la bitácora), bloqueo del formulario tras el alta, fotografía en la matriz, actualización con
 // If-Match, «No hay cambios», fotografía propia en la barra lateral (y su retiro) y baja lógica del usuario sintético
 // (estatus Inactivo, sin acceso). Solo se permiten escrituras a POST /api/v1/users y POST /api/v1/users/{id}; cualquier
 // otra petición que no sea GET (salvo login/logout) se aborta y hace fallar la prueba. Crea un usuario QA-UI con correo
@@ -45,11 +45,9 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
   const msg = page.getByTestId('user-save-msg');
   const waitMsg = async kind => { await page.locator(`[data-testid="user-save-msg"][data-kind="${kind}"]`).waitFor({ timeout: 20000 }); return msg.innerText(); };
   const confirmPanel = page.getByTestId('user-confirm');
-  const confirmSave = async (reason, pw = PASSWORD) => {
-    await confirmPanel.getByLabel('Motivo del alta o cambio de usuario').fill(reason);
-    await confirmPanel.getByLabel('Tu contraseña para confirmar el guardado').fill(pw);
+  const saveNow = async () => {
     const resp = page.waitForResponse(r => r.request().method() === 'POST' && /\/api\/v1\/users/.test(r.url()), { timeout: 20000 });
-    await confirmPanel.getByRole('button', { name: 'Confirmar y guardar' }).click();
+    await page.getByRole('button', { name: 'Guardar usuario' }).click();
     return (await resp).status();
   };
   const selectUser = async email => {
@@ -94,23 +92,15 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     const photo1 = await pngOf('#2563eb');
     await f.getByLabel('Fotografía del personal').setInputFiles({ name: 'qa-ui.png', mimeType: 'image/png', buffer: photo1 });
     check('vista previa de la fotografía nueva', await page.locator('[data-testid="user-photo"][data-source="new"] img').count() === 1);
-    await page.getByRole('button', { name: 'Guardar usuario' }).click();
-    await confirmPanel.waitFor();
-    const ctext = await confirmPanel.innerText();
-    check('panel de confirmación del alta (nombre, correo, contraseña temporal) sin enviar nada', ctext.includes(NEW.name) && ctext.includes(NEW.email) && /contraseña temporal/.test(ctext) && writes.length === 0, ctext.slice(0, 200));
-    await confirmPanel.getByRole('button', { name: 'Confirmar y guardar' }).click();
-    check('confirmar sin motivo: error local sin POST', (await waitMsg('error')).length > 0 && writes.length === 0);
-    const stBad = await confirmSave('Alta de comprador sintético para la prueba UI.', 'contraseña-incorrecta-QA');
-    const badText = await waitMsg('error');
-    check('contraseña del administrador incorrecta: 403 y nada guardado', stBad === 403 && !(await userBy(NEW.email)), `${stBad} ${badText}`);
-    const keyBad = writes[0]?.headers['idempotency-key'];
-    const stOk = await confirmSave('Alta de comprador sintético para la prueba UI.');
+    const stOk = await saveNow();
     const okText = await waitMsg('ok');
     await shot(page, 'alta-guardada');
-    const req = writes[1] || { headers: {}, body: Buffer.alloc(0) };
+    const req = writes[0] || { headers: {}, body: Buffer.alloc(0) };
     const body = req.body.toString('latin1');
-    check('alta guardada (201) con mensaje de éxito', stOk === 201 && /registr/i.test(okText), `${stOk} ${okText}`);
-    check('petición multipart con CSRF, Idempotency-Key estable tras el 403 y fotografía', /multipart\/form-data/.test(req.headers['content-type'] || '') && !!req.headers['x-sf-csrf'] && req.headers['idempotency-key'] === keyBad && body.includes('name="photo"') && body.includes('name="payload"'),
+    check('alta guardada con un clic (201): sin panel de confirmación y con mensaje de éxito', stOk === 201 && /registr/i.test(okText) && await confirmPanel.count() === 0 && writes.length === 1, `${stOk} ${okText}`);
+    const sentAlta = JSON.parse(body.split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]);
+    check('el payload no lleva contraseña del administrador ni motivo', !('actor_password' in sentAlta) && !('reason' in sentAlta), Object.keys(sentAlta).join(','));
+    check('petición multipart con CSRF, Idempotency-Key y fotografía', /multipart\/form-data/.test(req.headers['content-type'] || '') && !!req.headers['x-sf-csrf'] && /^[0-9a-f-]{36}$/.test(req.headers['idempotency-key'] || '') && body.includes('name="photo"') && body.includes('name="payload"'),
       JSON.stringify({ ct: req.headers['content-type'], k: !!req.headers['idempotency-key'] }));
     check('URL sin contraseñas ni parámetros', writes.every(w => !w.path.includes('?')));
     check('formulario limpio y bloqueado tras el alta', await f.getByLabel('Nombre completo').isDisabled() && (await f.getByLabel('Nombre completo').inputValue()) === '' && await page.getByRole('button', { name: 'Guardar usuario' }).isDisabled());
@@ -146,25 +136,23 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     await selectUser(NEW.email);
     check('modo actualización con la fotografía registrada', await page.locator('[data-testid="user-photo"][data-source="stored"] img').count() === 1);
     await page.getByRole('button', { name: 'Guardar usuario' }).click();
-    check('sin cambios: aviso informativo, sin POST', (await waitMsg('info')).includes('No hay cambios') && writes.length === 2);
+    check('sin cambios: aviso informativo, sin POST', (await waitMsg('info')).includes('No hay cambios') && writes.length === 1);
     await f.getByLabel('Puesto de trabajo').fill('Comprador senior de prueba UI');
-    await page.getByRole('button', { name: 'Guardar usuario' }).click();
-    await confirmPanel.waitFor();
-    check('confirmación lista el campo cambiado', /puesto/i.test(await confirmPanel.innerText()));
-    const stUp = await confirmSave('Cambio de puesto del comprador sintético.');
+    const stUp = await saveNow();
     const upText = await waitMsg('ok');
+    check('el mensaje de éxito lista el campo guardado (puesto)', /: puesto\./.test(upText), upText);
     const upReq = writes[writes.length - 1];
     const after = await userBy(NEW.email);
     check('actualización guardada (200) con If-Match de la versión vista', stUp === 200 && upReq.headers['if-match'] === `"${created.version}"` && after.position === 'Comprador senior de prueba UI' && after.version > created.version,
       `${stUp} ${upReq.headers['if-match']} ${upText}`);
-    check('tras actualizar el formulario sigue en modo actualización y sin bloqueo', await f.getByLabel('Nombre completo').isEnabled() && (await f.getByLabel('Puesto de trabajo').inputValue()) === 'Comprador senior de prueba UI');
+    const nameOn = await f.getByLabel('Nombre completo').isEnabled(); const posNow = await f.getByLabel('Puesto de trabajo').inputValue();
+    check('tras actualizar el formulario sigue en modo actualización y sin bloqueo', nameOn && posNow === 'Comprador senior de prueba UI', `habilitado=${nameOn} puesto=${posNow}`);
 
     // ── Fotografía propia → barra lateral; luego retirarla
     await selectUser('qa.admin.a@supplyflow.invalid');
     const photo2 = await pngOf('#16a34a', 64);
     await f.getByLabel('Fotografía del personal').setInputFiles({ name: 'yo.png', mimeType: 'image/png', buffer: photo2 });
-    await page.getByRole('button', { name: 'Guardar usuario' }).click(); await confirmPanel.waitFor();
-    const stSelf = await confirmSave('Fotografía propia del administrador sintético.');
+    const stSelf = await saveNow();
     await waitMsg('ok');
     const badgeImg = page.getByTestId('session-user-photo'); await badgeImg.waitFor({ timeout: 20000 });
     await page.waitForFunction(el => el.complete && el.naturalWidth > 0, await badgeImg.elementHandle(), { timeout: 10000 }).catch(() => {});
@@ -173,8 +161,7 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     await selectUser('qa.admin.a@supplyflow.invalid');
     await page.getByRole('button', { name: 'Eliminar fotografía' }).click();
     check('aviso de retiro de la fotografía', await page.getByTestId('photo-remove-note').isVisible());
-    await page.getByRole('button', { name: 'Guardar usuario' }).click(); await confirmPanel.waitFor();
-    const stRm = await confirmSave('Retiro de la fotografía de prueba del administrador.');
+    const stRm = await saveNow();
     await waitMsg('ok');
     await page.getByTestId('session-user-photo').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     check('fotografía retirada: la barra lateral vuelve a iniciales', stRm === 200 && await page.getByTestId('session-user-photo').count() === 0 && (await userBy('qa.admin.a@supplyflow.invalid')).photo === false);
@@ -183,8 +170,7 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     await selectUser(NEW.email);
     await f.getByLabel('Estatus').selectOption('inactive');
     await f.getByLabel('Permitir acceso al sistema').uncheck();
-    await page.getByRole('button', { name: 'Guardar usuario' }).click(); await confirmPanel.waitFor();
-    const stOff = await confirmSave('Baja del comprador sintético al terminar la prueba UI.');
+    const stOff = await saveNow();
     await waitMsg('ok');
     const off = await userBy(NEW.email);
     check('usuario sintético inactivo y sin acceso', stOff === 200 && off.status === 'inactive' && !off.access_enabled, JSON.stringify({ s: off.status, a: off.access_enabled }));
@@ -193,7 +179,7 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     const ev = await api('/api/v1/audit-events?page=1&page_size=50&module=users');
     const evs = (ev.items || []).filter(e => /^users\.(create|update)$/.test(e.action) && e.subject_user_name === NEW.name);
     const raw = JSON.stringify(evs);
-    check('bitácora: alta y cambios registrados con motivo', evs.length === 3 && evs.some(e => e.action === 'users.create') && raw.includes('Alta de comprador sintético') && raw.includes('Comprador senior de prueba UI'), `n=${evs.length}`);
+    check('bitácora: alta y cambios registrados con motivo automático (guardado directo)', evs.length === 3 && evs.some(e => e.action === 'users.create') && raw.includes('Alta desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).') && raw.includes('Comprador senior de prueba UI'), `n=${evs.length}`);
     check('bitácora sin contraseñas ni hashes', !raw.includes(NEW.temp) && !raw.includes(PASSWORD) && !/argon2/i.test(raw));
 
     check('solo escrituras permitidas (POST /api/v1/users[/id])', blocked.length === 0, blocked.join(', '));

@@ -8,7 +8,17 @@ escritura para credenciales, rol, permisos y fotografía, para que guarde el reg
 Antes, **Guardar usuario** validaba el formulario y terminaba en «Registro no habilitado… no se guardó». Ahora la tarjeta
 **Usuarios** guarda en MariaDB el alta de una persona nueva y la actualización de una registrada: ficha, credencial, rol,
 permisos por documento, funciones operativas declaradas y fotografía. Todo pasa por el servidor con sesión de Master Admin,
-CSRF, reautenticación, motivo, idempotencia, versión y bitácora.
+CSRF, idempotencia, versión y bitácora.
+
+**Guardado directo (10 dic 2026).** Autorización del usuario: «Sigue apareciendo el modulo de "paso final" ese paso es
+innecesario, ya que no deja guardar ni dar de alta al usuario». Desde entonces **«Guardar usuario» guarda con un solo clic**:
+ya no aparece el panel «Paso final · Confirmar el alta / la actualización» ni se piden el motivo ni la contraseña del
+administrador para el alta o la actualización. La bitácora registra un motivo automático («Alta / Actualización desde la ficha
+de Usuarios y roles (guardado directo, sin motivo escrito)») con el antes/después de cada campo. El servidor sigue exigiendo la
+sesión de Master Admin, CSRF, `Idempotency-Key` e If-Match; si un cliente envía de todos modos la contraseña del administrador,
+se verifica igual (`403 REAUTH_FAILED` / `429 TOO_MANY_ATTEMPTS`). Siguen pidiendo motivo y contraseña **BLOQUEAR / ACTIVAR /
+ELIMINAR** de la matriz (`docs/usuarios/BLOQUEAR_ACTIVAR_ELIMINAR.md`) y guardar, editar o eliminar roles
+(`docs/usuarios/ROLES.md`).
 
 ## Qué se habilitó
 
@@ -36,8 +46,8 @@ CSRF, reautenticación, motivo, idempotencia, versión y bitácora.
 - **Estatus y acceso.** Activo / Inactivo / Bloqueado y «Permitir acceso al sistema». Inactivo marca a la persona como
   inactiva en `people`. Al cambiar correo, rol, contraseña, quitar el acceso o pasar a un estatus distinto de activo, se
   **cierran sus sesiones abiertas**.
-- **Bitácora** (módulo «Usuarios»): `users.create` y `users.update` con el motivo y el antes/después de cada campo cambiado.
-  Nunca contraseñas, hashes ni huellas.
+- **Bitácora** (módulo «Usuarios»): `users.create` y `users.update` con el motivo (el automático del guardado directo, o el
+  que envíe un cliente) y el antes/después de cada campo cambiado. Nunca contraseñas, hashes ni huellas.
 
 **Protecciones del servidor** (no dependen de la pantalla):
 
@@ -45,7 +55,7 @@ CSRF, reautenticación, motivo, idempotencia, versión y bitácora.
 |---|---|
 | Solo Master Admin (sesión del servidor) | `401 NOT_AUTHENTICATED` / `403 FORBIDDEN` |
 | CSRF, multipart, `Idempotency-Key`, sin parámetros en la URL | `403 CSRF_INVALID`, `415 MULTIPART_REQUIRED`, `422 IDEMPOTENCY_REQUIRED`, `422 INVALID_REQUEST` |
-| Contraseña del administrador (reautenticación) y motivo (10–500) | `403 REAUTH_FAILED`; 5 fallos → `429 TOO_MANY_ATTEMPTS` 15 min |
+| Contraseña del administrador y motivo: **opcionales** desde el guardado directo (sin motivo, uno automático en la bitácora); si se envía la contraseña se verifica; motivo enviado de 10–500 | `403 REAUTH_FAILED`; 5 fallos → `429 TOO_MANY_ATTEMPTS` 15 min; `422 INVALID_USER (reason)` |
 | Datos inválidos (con el campo) | `422 INVALID_USER` (`field`: name, email, position, phone, role, password, reason…) |
 | Correo ya usado (cualquier organización) / rol inexistente | `409 EMAIL_TAKEN` / `422 ROLE_UNKNOWN` |
 | Acceso sin contraseña cuando no hay credencial / contraseña sin acceso | `422 PASSWORD_REQUIRED` / `422 PASSWORD_NOT_ALLOWED` |
@@ -157,7 +167,7 @@ y `"account_status": "EXISTING_VERIFIED"`. Con el código del 10 dic 2026 en ade
 
 **Paso 5 · Comprobar.** Con tu sesión de Master Admin abre `http://localhost:8080/api/v1/users/write-status`: debe decir
 `"enabled":true`, `"code":"OK"`, `"expected_grants":38` y `"storage_writable":true`. Recarga Usuarios y roles con **Ctrl+F5**:
-el aviso desaparece y «Guardar usuario» abre el panel de confirmación (motivo + tu contraseña).
+el aviso desaparece y «Guardar usuario» guarda directamente.
 
 Si `write-status` dice `USER_PHOTO_STORAGE_UNAVAILABLE`, el volumen `supplyflow_api_writable` no admite escritura: avisar
 antes de tocar nada (no borrar ni recrear el volumen).
@@ -167,16 +177,14 @@ antes de tocar nada (no borrar ni recrear el volumen).
 1. Usuarios y roles → **Usuarios**. Para una persona nueva deja «— Nueva captura —»; para actualizar, elige a la persona (o
    EDITAR en la matriz).
 2. Captura los datos. Con «Permitir acceso al sistema», escribe una contraseña temporal (mínimo 8, distinta del correo).
-3. **Guardar usuario** valida y abre **«Paso final · Confirmar el alta / la actualización»**, que dice qué se guardará y que
-   **aún no se ha guardado**; el cursor queda en «Motivo». Escribe el motivo (mínimo 10 caracteres) y **tu** contraseña de
-   Master Admin. Si el usuario será Master Admin con acceso, confirma que es **otra persona**. Este panel **no** es un módulo
-   aparte: es la confirmación que el servidor exige en cada alta o cambio (reautenticación y motivo para la bitácora) y no se
-   puede omitir. Volver a pulsar «Guardar usuario» con el panel abierto solo recuerda este paso.
-4. **Confirmar y guardar.** Si falta algo o la contraseña no es correcta, el aviso aparece **dentro del panel**, justo arriba del
-   botón, y el cursor va al campo que hay que corregir (5 contraseñas equivocadas → espera 15 minutos). Al guardar, el panel se
-   cierra y aparece el mensaje verde con el resultado (y el vencimiento de la temporal). Entrega la temporal por un canal
-   seguro: al entrar, la persona elegirá su contraseña. Tras un **alta** el formulario queda limpio y bloqueado: pulsa
-   **Limpiar** para capturar a la siguiente persona.
+3. Si el usuario será **Master Admin con acceso**, marca en la ficha «Confirmo que esta persona es distinta de mí» (un nuevo
+   Master Admin debe ser otra persona; sin la casilla no se envía nada y el aviso aparece junto a ella).
+4. **Guardar usuario.** Guarda directamente en MariaDB (el botón muestra «Guardando…»); no hay panel de confirmación ni se
+   pide motivo o contraseña. Debajo del formulario aparece el mensaje verde con el resultado: en un alta, el vencimiento de la
+   temporal; en una actualización, la versión y los campos guardados (p. ej. «…: puesto.»). Si algo falta o el servidor no lo
+   acepta, el mensaje dice por qué y no se guarda. Entrega la temporal por un canal seguro: al entrar, la persona elegirá su
+   contraseña. Tras un **alta** el formulario queda limpio y bloqueado: pulsa **Limpiar** para capturar a la siguiente persona.
+   Tras una **actualización** la ficha conserva lo guardado y sigue en modo actualización.
 
 ## Pruebas (sandbox sintético, 78 tablas)
 
@@ -192,6 +200,10 @@ antes de tocar nada (no borrar ni recrear el volumen).
 | `tests/useradmin_contract_check.py` | Contrato PHP ↔ `provision.py` (18 base + 20 escritura = 38) | 15/15 |
 | `tests/class_connection_audit.py` | Mapa de clases: `UserWriteRepository` → cuenta `useradmin` dentro de su contrato | 0 problemas |
 | `node --test tests/frontend/*.test.mjs` | Unidades (incluye `user_form.test.mjs` 15) | 499/499 |
+| **Guardado directo (10 dic 2026)** · `tests/user_write_http_check.py` | Además de lo anterior: alta (201) y actualización (200) **sin** contraseña del administrador ni motivo, bitácora con los dos motivos automáticos, nuevo Master Admin sin la casilla de persona distinta → `422 DISTINCT_PERSON_REQUIRED`; una contraseña enviada se sigue verificando | 69/69 |
+| Guardado directo · `tests/frontend/user_write_ui_e2e.cjs` | Alta con un clic (un solo POST, sin panel, sin `actor_password`/`reason`), «No hay cambios» sin POST, actualización con If-Match y mensaje con los campos guardados, la ficha conserva lo guardado tras actualizar (sin volver un instante a los datos anteriores), bitácora con el motivo automático | 29/29 (tres corridas) |
+| Guardado directo · `user_access_ui_e2e.cjs` · `user_company_ui_e2e.cjs` · `users_roles_ui_e2e.cjs` · `user_form.test.mjs` | Casilla «Confirmo que esta persona es distinta de mí» en la ficha para un nuevo Master Admin; empresa / contratista con guardado directo; lectura sin escrituras confirmadas; unidades del formulario | 14/14 · 23/23 · 60/60 · 20/20 |
+| Guardado directo · regresión | Roles HTTP 58/58 y UI 18/18, contrato 28/28, matriz HTTP 42/42 y UI 19/19, acceso HTTP 34/34, bitácora 24/24, empresa HTTP 46/46, Contratista HTTP 20/20 y UI 29/29, Gestión HTTP 36/36, alta de empresas 21/21, INT03 16/16, mapa de clases 0 problemas, unidades 512/512, build OK. `contractor_mgmt_ui_e2e.cjs` no corre en este sandbox por falta de una requisición sintética con validación y RFQ (ajeno a este cambio) | PASS |
 
 ## Limitaciones
 

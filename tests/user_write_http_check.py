@@ -2,7 +2,8 @@
 """Usuarios y roles · alta y actualización de usuarios (POST /api/v1/users, POST /api/v1/users/{id}, GET /api/v1/users/{id}/photo,
 GET /api/v1/users/write-status). ESCRIBE personas y usuarios: úsese SOLO contra la base sintética (exige SF_SYNTHETIC_WRITES=1);
 crea usuarios nuevos con correo qa.uw.<corrida>.*@supplyflow.invalid y al final los deja sin acceso e «Inactivo» (no se borran).
-Verifica: diagnóstico 38 permisos; 401/403/CSRF/415/422/428/412/404/413; reautenticación; validación por campo; fotografía por
+Verifica: diagnóstico 38 permisos; 401/403/CSRF/415/422/428/412/404/413; reautenticación opcional (si se envía, se verifica) y guardado directo sin contraseña ni motivo
+(10 dic 2026, motivo automático en la bitácora); validación por campo; fotografía por
 contenido (PNG/JPG/WebP ≤ 2 MB) en almacenamiento privado con SHA-256; idempotencia (la misma clave repite la respuesta y otra
 contraseña con la misma clave es conflicto); correo único; rol existente; contraseña temporal → login 409 PASSWORD_CHANGE_REQUIRED
 → cambio → sesión; Master Admin nuevo exige persona distinta; permisos por documento y funciones declaradas (allow/deny contra el
@@ -115,7 +116,7 @@ try:
     qb, qct = multipart(payload())
     check('parámetros en la URL: 422', adm.call('POST', '/api/v1/users?x=1', qb, ctype=qct)[0] == 422)
     bad = [(payload(name='Al'), 'name'), (payload(email='no-es-correo'), 'email'), (payload(position=''), 'position'), (payload(phone='12ab'), 'phone'), (payload(role='Rol Raro!'), 'role'),
-           (payload(status='suspended'), 'status'), (payload(access=True, password='corta'), 'password'), (payload(reason='corto'), 'reason'), (payload(actor_password=''), 'actor_password'),
+           (payload(status='suspended'), 'status'), (payload(access=True, password='corta'), 'password'), (payload(reason='corto'), 'reason'), (payload(actor_password=123), 'actor_password'),
            (payload(perms={'customer_quote.prepare': True}), 'perms'), (payload(functions={**NOFN, 'god': True}), 'functions'), ({**payload(), 'organization_id': 9}, 'body'), ('{x', 'body'),
            (payload(access=True, password=f'qa.uw.{RUN}.x@supplyflow.invalid'.upper()), 'password')]
     got = [(f, *adm.save(b)) for b, f in bad]
@@ -129,6 +130,22 @@ try:
     check('fotografía de más de 2 MB: 413', s == 413 and fld(r) == 'photo', f'{s} {r}')
     s, r = adm.save(payload(actor_password=PASSWORD + 'x'))
     check('reautenticación incorrecta: 403 REAUTH_FAILED (no se guarda nada)', s == 403 and err(r) == 'REAUTH_FAILED' and f'qa.uw.{RUN}.x@supplyflow.invalid' not in users(), f'{s} {r}')
+
+    # --- guardado directo (10 dic 2026): sin contraseña del administrador ni motivo → 201 y motivo automático en la bitácora
+    direct = payload(name='Directo Sintético QA', email=f'qa.uw.{RUN}.direct@supplyflow.invalid'); direct.pop('actor_password'); direct.pop('reason')
+    s, r = adm.save(direct)
+    check('guardado directo: alta sin contraseña del administrador ni motivo → 201', s == 201 and r.get('action') == 'create', f'{s} {r}')
+    du = users().get(f'qa.uw.{RUN}.direct@supplyflow.invalid')
+    s2, r2 = adm.save({**{k: v for k, v in of(du).items() if k not in ('actor_password', 'reason')}, 'position': 'Analista directo'}, du['id'], du['version']) if du else (0, {})
+    check('guardado directo: actualización sin contraseña ni motivo → 200 (If-Match sigue exigido)', s2 == 200 and r2.get('position') == 'Analista directo', f'{s2} {r2}')
+    _, logd = adm.get('/api/v1/audit-events?module=users&page_size=20')
+    dd = json.dumps([e for e in logd.get('items', []) if e.get('subject_user_name') == 'Directo Sintético QA'], ensure_ascii=False)
+    check('guardado directo: la bitácora registra el alta y la actualización con motivo automático',
+          'Alta desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).' in dd and 'Actualización desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).' in dd, dd[:300])
+    nm = payload(name='Admin Directo QA', email=f'qa.uw.{RUN}.madm@supplyflow.invalid', role='master_admin', access=True, password=f'Temporal-{RUN}-9x'); nm.pop('actor_password'); nm.pop('reason')
+    s, r = adm.save(nm)
+    check('guardado directo: nuevo Master Admin sin «persona distinta» → 422 DISTINCT_PERSON_REQUIRED (sin autoaprobación)', s == 422 and err(r) == 'DISTINCT_PERSON_REQUIRED'
+          and f'qa.uw.{RUN}.madm@supplyflow.invalid' not in users(), f'{s} {r}')
 
     # --- alta sin acceso (personal operativo) con fotografía, permisos y funciones
     P1 = png(48, 48, seed=int(RUN[-4:]) % 200); sha1 = hashlib.sha256(P1).hexdigest()
@@ -271,7 +288,7 @@ except Exception:
     import traceback; check('la prueba terminó sin excepción', False, traceback.format_exc()[-700:])
 finally:
     # Los usuarios creados quedan sin acceso e «Inactivo» (no se eliminan: no hay borrado).
-    for email in [f'qa.uw.{RUN}.op@supplyflow.invalid']:
+    for email in [f'qa.uw.{RUN}.op@supplyflow.invalid', f'qa.uw.{RUN}.direct@supplyflow.invalid']:
         u = users().get(email)
         if u and (u['status'] != 'inactive' or u['access_enabled']):
             adm.save({**of(u), 'status': 'inactive', 'access': False}, u['id'], u['version'])

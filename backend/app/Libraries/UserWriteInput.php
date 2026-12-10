@@ -88,7 +88,7 @@ final class UserWriteInput
 
     /**
      * @return array{name:string,email:string,normalized_email:string,position:string,phone:?string,role:string,status:string,access:bool,
-     *   password:?string,functions:array<string,bool>,perms:array<string,bool>,remove_photo:bool,actor_password:string,reason:string,distinct_person:bool}
+     *   password:?string,functions:array<string,bool>,perms:array<string,bool>,remove_photo:bool,actor_password:?string,reason:?string,distinct_person:bool}
      */
     public static function payload(mixed $raw): array
     {
@@ -150,11 +150,16 @@ final class UserWriteInput
         }
         $functions = self::flags($j['functions'] ?? null, array_keys(self::FUNCTIONS), 'functions');
         $perms = self::flags($j['perms'] ?? null, array_keys(self::DOC_PERMISSIONS), 'perms');
+        // Guardado directo (10 dic 2026, autorizado por el usuario): ni la contraseña del administrador ni el motivo son
+        // obligatorios. Si un cliente envía la contraseña, se verifica igual; sin motivo, el controlador registra uno automático.
         $actor = $j['actor_password'] ?? null;
-        if (! is_string($actor) || $actor === '' || strlen($actor) > 1024) {
+        if ($actor === '') {
+            $actor = null;
+        }
+        if ($actor !== null && (! is_string($actor) || strlen($actor) > 1024)) {
             throw new InvalidArgumentException('actor_password');
         }
-        $reason = self::text($j['reason'] ?? null, 'reason', 10, 500);
+        $reason = self::text($j['reason'] ?? null, 'reason', 10, 500, false);
         return [
             'name' => $name, 'email' => $email, 'normalized_email' => mb_strtolower($email, 'UTF-8'), 'position' => $position, 'phone' => $phone, 'company' => $company,
             'role' => $role, 'status' => $j['status'], 'access' => $j['access'], 'password' => $password, 'functions' => $functions, 'perms' => $perms,

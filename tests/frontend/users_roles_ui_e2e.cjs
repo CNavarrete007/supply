@@ -17,7 +17,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
-  const writes = []; const auditCalls = [];
+  const writes = []; const auditCalls = []; const directAborted = []; // POST de «Guardar usuario» que la prueba aborta en el navegador
   page.on('request', r => { if (/\/api\/v1\/audit-events/.test(r.url())) auditCalls.push(new URL(r.url()).search); });
   await context.route('**/api/**', route => {
     const r = route.request();
@@ -78,8 +78,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Buscar usuarios').fill('');
     await shot(page, 'usuarios_1_matriz');
 
-    // Usuarios · alta y actualización (formulario del diseño). Esta prueba es de solo lectura: «Guardar usuario» valida y abre la
-    // confirmación (tu contraseña + motivo); aquí NUNCA se confirma (el guardado real lo cubre user_write_ui_e2e.cjs).
+    // Usuarios · alta y actualización (formulario del diseño). Esta prueba es de solo lectura: «Guardar usuario» guarda directo (sin
+    // panel, 10 dic 2026), así que su POST se intercepta y se aborta en el navegador: nunca llega a la API (el guardado real lo cubre user_write_ui_e2e.cjs).
     await row(buyer.name).getByRole('button', { name: 'Editar' }).click();
     await page.getByTestId('user-form').waitFor();
     await page.getByLabel('Nombre completo').waitFor();
@@ -100,8 +100,11 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Puesto de trabajo').fill(buyer.position || 'Comprador');
     await page.getByLabel('Autorizar Orden de Compra').check();
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    const sm = await page.getByTestId('user-confirm').innerText();
-    check('actualización válida: pide confirmación con los cambios y no envía nada sin confirmar', sm.includes('Confirmar la actualización') && sm.includes('teléfono') && sm.includes('permisos por documento') && (buyer.position ? true : sm.includes('puesto')) && writes.length === 0, sm);
+    await page.locator('[data-testid="user-save-msg"]').filter({ hasText: 'No se confirmó el resultado' }).waitFor({ timeout: 10000 }).catch(() => {});
+    const upMsg = await page.getByTestId('user-save-msg').innerText();
+    check('actualización válida: «Guardar usuario» envía directo, sin panel ni motivo (POST interceptado y abortado: no se guarda nada)', writes.length === 1
+      && /^POST \/api\/v1\/users\/[0-9a-f-]{36}$/.test(writes[0]) && await page.getByTestId('user-confirm').count() === 0 && /No se confirmó el resultado.*Guardar usuario/.test(upMsg), `${writes.join(',')} ${upMsg}`);
+    directAborted.push(...writes.splice(0));
     await page.getByLabel('Usuario / correo', { exact: true }).fill('qa.admin.a@supplyflow.invalid');
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
     check('correo duplicado rechazado', await form.getByText('Ya existe un usuario con ese correo.').count() >= 1);
@@ -129,17 +132,10 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Fotografía del personal').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex') });
     check('fotografía: vista previa y "Eliminar fotografía" habilitado', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 1 && await page.getByRole('button', { name: 'Eliminar fotografía' }).isEnabled());
     await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    const nm = await page.getByTestId('user-confirm').innerText();
-    check('alta válida: pide confirmación (motivo y tu contraseña) y no envía nada sin confirmar', nm.includes('Confirmar el alta') && nm.includes('Persona Sintética QA') && nm.includes('sin acceso al sistema') && writes.length === 0, nm);
-    // The panel is the last step of the save, not a separate module: it says so, takes the focus and keeps its messages inside.
-    const cp = page.getByTestId('user-confirm');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Motivo del alta o cambio de usuario', null, { timeout: 5000 }).catch(() => {});
-    check('panel: «Paso final», aviso de que aún no se guarda y foco en «Motivo»', /Paso final · Confirmar el alta/.test(nm) && /Aún no se ha guardado/.test(nm)
-      && await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Motivo del alta o cambio de usuario');
-    await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    check('«Guardar usuario» con el panel abierto: indica el paso final dentro del panel y no envía nada', /Falta el paso final/.test(await cp.getByTestId('user-save-msg').innerText().catch(() => '')) && writes.length === 0);
-    await cp.getByRole('button', { name: 'Confirmar y guardar' }).click();
-    check('«Confirmar y guardar» sin motivo: el error sale dentro del panel y no envía nada', /Escribe el motivo/.test(await cp.getByTestId('user-save-msg').innerText().catch(() => '')) && writes.length === 0);
+    await page.locator('[data-testid="user-save-msg"]').filter({ hasText: 'No se confirmó el resultado' }).waitFor({ timeout: 10000 }).catch(() => {});
+    check('alta válida: «Guardar usuario» envía directo, sin panel ni motivo (POST interceptado y abortado: no se guarda nada)', writes.length === 1
+      && writes[0] === 'POST /api/v1/users' && await page.getByTestId('user-confirm').count() === 0, writes.join(','));
+    directAborted.push(...writes.splice(0));
     await page.getByRole('button', { name: 'Eliminar fotografía' }).click();
     await form.getByRole('img', { name: 'Vista previa de la fotografía' }).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
     check('Eliminar fotografía vuelve a las iniciales', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 0);
@@ -249,7 +245,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await log.locator('tbody tr').nth(1).waitFor();
     await shot(page, 'usuarios_5_bitacora');
 
-    check('sin escrituras a la API', writes.length === 0, writes.join(', '));
+    check('sin escrituras a la API (solo los 2 guardados directos, abortados en el navegador)', writes.length === 0 && directAborted.length === 2, `${writes.join(', ')} | ${directAborted.join(', ')}`);
     check('sin errores JavaScript', jsErrors.length === 0, jsErrors.join(' | '));
   } catch (e) {
     check('flujo sin excepción', false, e.stack || String(e));

@@ -58,18 +58,16 @@ async function signIn(browser, email, password) {
     const f = pa.getByTestId('user-form'); await f.waitFor();
     const selectTarget = async () => { await pa.getByLabel('Seleccionar usuario').selectOption(t.id); await pa.getByTestId('user-mode').filter({ hasText: TARGET }).waitFor({ timeout: 15000 }); };
     await selectTarget();
-    check('la ficha ya no muestra «Acceso y rol Master Admin» (sí la confirmación de «Guardar usuario»)', await pa.getByTestId('user-access').count() === 0 && await pa.getByText('Acceso y rol Master Admin').count() === 0
+    check('la ficha ya no muestra «Acceso y rol Master Admin» y «Guardar usuario» guarda directo', await pa.getByTestId('user-access').count() === 0 && await pa.getByText('Acceso y rol Master Admin').count() === 0
       && await pa.getByRole('button', { name: 'Guardar usuario' }).isEnabled());
 
     // Segundo Master Admin con la ficha: rol, acceso y contraseña temporal escrita por el administrador.
     const confirm = pa.getByTestId('user-confirm');
     const msg = pa.getByTestId('user-save-msg');
     const waitMsg = async kind => { await pa.locator(`[data-testid="user-save-msg"][data-kind="${kind}"]`).waitFor({ timeout: 20000 }); return msg.innerText(); };
-    const confirmSave = async reason => {
-      await confirm.getByLabel('Motivo del alta o cambio de usuario').fill(reason);
-      await confirm.getByLabel('Tu contraseña para confirmar el guardado').fill(PASSWORD);
+    const saveNow = async () => { // guardado directo (10 dic 2026): sin panel, motivo ni contraseña del administrador
       const resp = pa.waitForResponse(r => r.request().method() === 'POST' && /\/api\/v1\/users\//.test(r.url()), { timeout: 20000 });
-      await confirm.getByRole('button', { name: 'Confirmar y guardar' }).click();
+      await pa.getByRole('button', { name: 'Guardar usuario' }).click();
       return (await resp).status();
     };
     const temp = 'Temporal-' + crypto.randomBytes(4).toString('hex') + '-8K';
@@ -77,13 +75,10 @@ async function signIn(browser, email, password) {
     if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
     await f.getByLabel('Contraseña', { exact: true }).fill(temp);
     await pa.getByRole('button', { name: 'Guardar usuario' }).click();
-    await confirm.waitFor();
-    await confirm.getByLabel('Motivo del alta o cambio de usuario').fill(REASON);
-    await confirm.getByLabel('Tu contraseña para confirmar el guardado').fill(PASSWORD);
-    await confirm.getByRole('button', { name: 'Confirmar y guardar' }).click();
-    check('confirmación: exige declarar que el nuevo Master Admin es otra persona (sin enviar)', (await waitMsg('error')).includes('persona distinta') && writes.length === 0);
-    await confirm.getByLabel('Confirmo que el nuevo Master Admin es una persona distinta').check();
-    const sGrant = await confirmSave(REASON);
+    check('nuevo Master Admin: la ficha exige la casilla «persona distinta» (sin panel y sin enviar)', (await waitMsg('error')).includes('persona es distinta') && writes.length === 0
+      && await confirm.count() === 0 && await pa.getByTestId('distinct-person').count() === 1);
+    await pa.getByLabel('Confirmo que esta persona es distinta de mí').check();
+    const sGrant = await saveNow();
     await waitMsg('ok');
     const g = await findTarget();
     check('ficha guardada (200): Master Admin con acceso y contraseña temporal pendiente', sGrant === 200 && JSON.stringify(g.role_codes) === '["master_admin"]' && g.access_enabled === true && g.credential_state === 'reset_required',
@@ -119,9 +114,7 @@ async function signIn(browser, email, password) {
     const retire = async () => {
       await f.getByLabel('Rol de acceso').selectOption('buyer');
       if (await f.getByLabel('Permitir acceso al sistema').isChecked()) await f.getByLabel('Permitir acceso al sistema').uncheck();
-      await pa.getByRole('button', { name: 'Guardar usuario' }).click();
-      await confirm.waitFor();
-      return confirmSave('Fin de la prueba sintética de acceso (UI).');
+      return saveNow();
     };
     const s412 = await retire();
     const t412 = await waitMsg('warn');

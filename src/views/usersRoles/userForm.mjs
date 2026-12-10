@@ -25,7 +25,7 @@ const NO_FN = () => ({ buyer: false, preparer: false, authorizer: false });
 
 export const emptyUser = () => ({
   id: '', name: '', email: '', position: '', phone: '', company: '', role: '', status: 'active', access: true, password: '', photo: null,
-  photoStored: false, removePhoto: false, observed: NO_FN(), declaredBase: NO_FN(),
+  photoStored: false, removePhoto: false, distinct: false, observed: NO_FN(), declaredBase: NO_FN(),
   functions: NO_FN(), perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], false])),
 });
 
@@ -170,6 +170,8 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   if ((f.perms['customer_quote.prepare'] && f.perms['customer_quote.authorize']) || (f.perms['purchase_order.prepare'] && f.perms['purchase_order.authorize'])) {
     warnings.push(m('La misma persona podrá elaborar y autorizar: en cada documento la autorización debe hacerla alguien distinto a quien lo elaboró.', 'The same person could prepare and authorize: on each document the authorization must be done by someone other than the preparer.'));
   }
+  // A new Master Admin (or one granted again) must be a different person: confirmed with a checkbox of the form (no self-approval).
+  if (grantsMasterAdmin(f, editing) && !f.distinct) errors.distinct = m('Marca «Confirmo que esta persona es distinta de mí»: un nuevo Master Admin debe ser otra persona.', 'Check «I confirm this person is different from me»: a new Master Admin must be another person.');
   if (!f.access && f.role === MASTER) warnings.push(m('Un Master Admin sin acceso al sistema no podrá iniciar sesión.', 'A Master Admin without system access will not be able to sign in.'));
   const keys = Object.keys(errors);
   return { ok: !keys.length, errors, warnings, first: keys.length ? errors[keys[0]] : '' };
@@ -183,22 +185,13 @@ export function changedFields(f, original, en = false) {
   return changedKeys(f, original).map(k => label[k]);
 }
 
-/** Confirmation (reauthentication) problem, or null. */
-export function confirmProblem(c, needDistinct, en = false) {
-  const m = (es, e) => (en ? e : es);
-  const reason = squash(c.reason);
-  if (reason.length < 10 || reason.length > 500) return m('Escribe el motivo (10 a 500 caracteres); queda en la bitácora.', 'Write the reason (10 to 500 characters); it is recorded in the activity log.');
-  if (!c.password) return m('Escribe tu contraseña para confirmar.', 'Type your password to confirm.');
-  if (needDistinct && !c.distinct) return m('Confirma que el nuevo Master Admin es una persona distinta de ti.', 'Confirm the new Master Admin is a different person from you.');
-  return null;
-}
-
 /**
  * JSON «payload» of the multipart request. Functions observed in documents are not sent as declared (they are locked in the form):
  * only what the administrator declares is stored. Without access no password is sent. `company` is sent only when it changes
- * (alta: only when a company is chosen; '' = back to «uso general»): absent means «no change» for the server.
+ * (alta: only when a company is chosen; '' = back to «uso general»): absent means «no change» for the server. Direct save (10 dic 2026): no administrator password nor reason is sent;
+ * the server records an automatic reason in the activity log.
  */
-export function userPayload(f, c, needDistinct, original = null) {
+export function userPayload(f, needDistinct, original = null) {
   const company = clean(f.company);
   const sendCompany = original ? company !== clean(original.company) : company !== '';
   return {
@@ -206,29 +199,30 @@ export function userPayload(f, c, needDistinct, original = null) {
     password: f.access ? String(f.password || '') : '',
     functions: Object.fromEntries(FUNCTIONS.map(([k]) => [k, f.observed?.[k] ? !!f.declaredBase?.[k] : !!f.functions[k]])),
     perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], !!f.perms[d[0]]])),
-    remove_photo: !f.photo && !!f.removePhoto, actor_password: String(c.password || ''), reason: squash(c.reason), distinct_person: !!(needDistinct && c.distinct),
+    remove_photo: !f.photo && !!f.removePhoto, distinct_person: !!(needDistinct && f.distinct),
   };
 }
 
 /** Server error → [tone, message] (Spanish first). */
 export function saveError(status, code, message, en = false) {
   const m = (es, e) => (en ? e : es);
-  if (!status) return ['danger', m(`No se confirmó el resultado (${message || 'sin respuesta'}). Pulsa «Confirmar y guardar» para reintentar la MISMA operación: no se duplicará.`, 'The result was not confirmed. Press "Confirm and save" to retry the SAME operation; it will not be duplicated.')];
+  if (!status) return ['danger', m(`No se confirmó el resultado (${message || 'sin respuesta'}). Pulsa «Guardar usuario» para reintentar la MISMA operación: no se duplicará.`, 'The result was not confirmed. Press "Save user" to retry the SAME operation; it will not be duplicated.')];
   if (status === 401) return ['danger', m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.')];
   if (code === 'REAUTH_FAILED') return ['danger', m('Tu contraseña no es correcta. No se guardó nada.', 'Your password is not correct. Nothing was saved.')];
   if (code === 'TOO_MANY_ATTEMPTS') return ['danger', m('Demasiados intentos de confirmación. Espera 15 minutos.', 'Too many confirmation attempts. Wait 15 minutes.')];
   if (status === 403) return ['danger', message || m('Solo un Master Admin registra usuarios.', 'Only a Master Admin records users.')];
   if (code === 'STALE_VERSION') return ['warn', m('El usuario cambió desde que se abrió (otra persona lo guardó). Se recargó la ficha: revisa y vuelve a guardar.', 'The user changed since it was opened. The record was reloaded: review and save again.')];
-  if (code === 'IDEMPOTENCY_CONFLICT') return ['warn', m('La solicitud anterior se envió con otros datos. Vuelve a pulsar «Confirmar y guardar».', 'The previous request had other data. Press "Confirm and save" again.')];
+  if (code === 'IDEMPOTENCY_CONFLICT') return ['warn', m('La solicitud anterior se envió con otros datos. Vuelve a pulsar «Guardar usuario».', 'The previous request had other data. Press "Save user" again.')];
   if (['USERADMIN_NOT_PROVISIONED', 'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'].includes(code)) return ['danger', `${message} ${m('Pasos: docs/usuarios/ALTA_USUARIOS.md.', 'Steps: docs/usuarios/ALTA_USUARIOS.md.')}`];
   return [status >= 500 ? 'danger' : 'warn', message || m('No se pudo guardar el usuario.', 'The user could not be saved.')];
 }
 
-/** Success message of a save (never includes a password). */
-export function saveDone(out, en = false) {
+/** Success message of a save (never includes a password); for an update, `fields` lists what was saved (changedFields). */
+export function saveDone(out, en = false, fields = []) {
   const m = (es, e) => (en ? e : es);
+  const what = fields.length ? `: ${fields.join(', ')}` : '';
   const parts = [out.action === 'create' ? m(`Usuario registrado en MariaDB: ${out.name} (${out.email}).`, `User recorded in MariaDB: ${out.name} (${out.email}).`)
-    : m(`Cambios guardados en MariaDB: ${out.name} (versión ${out.version}).`, `Changes saved in MariaDB: ${out.name} (version ${out.version}).`)];
+    : m(`Cambios guardados en MariaDB: ${out.name} (versión ${out.version})${what}.`, `Changes saved in MariaDB: ${out.name} (version ${out.version})${what}.`)];
   if (out.temporary_password_set) parts.push(m(`Contraseña temporal registrada: entrégala por un canal seguro; al iniciar sesión deberá cambiarla${out.temporary_password_expires_at ? ` (vence ${new Date(out.temporary_password_expires_at).toLocaleString('es-MX')})` : ''}.`, 'Temporary password recorded: deliver it securely; it must be changed at sign-in.'));
   if (out.action === 'create' && !out.access_enabled) parts.push(m('Sin acceso al sistema (personal operativo).', 'No system access (operational staff).'));
   if (out.sessions_revoked) parts.push(m(`Se cerraron ${out.sessions_revoked} sesión(es) abiertas de la persona.`, `${out.sessions_revoked} open session(s) were closed.`));

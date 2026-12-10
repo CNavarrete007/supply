@@ -1,6 +1,6 @@
 // Usuarios y roles · E2E «Empresa / contratista» (U1, 10 dic 2026) en la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
 // Recorre: catálogo de empresas registradas en Contratista en la ficha (select habilitado, contratista activo en «uso general»),
-// alta de un usuario con empresa (panel de confirmación con motivo y contraseña), empresa en la matriz y en la búsqueda,
+// alta de un usuario con empresa (guardado directo con «Guardar usuario», sin panel), empresa en la matriz y en la búsqueda,
 // «Personal / contactos» de la empresa en Contratista, exclusión en «Responsable de compras» de Gestión del Contratista,
 // regreso a «uso general» (el cambio se lista como «empresa / contratista»), select bloqueado en la propia cuenta y vista móvil.
 // Escrituras permitidas: POST /api/v1/users[/{id}] desde la UI; la empresa sintética y la baja lógica final se hacen por API
@@ -48,11 +48,9 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
   const msg = page.getByTestId('user-save-msg');
   const waitMsg = async kind => { await page.locator(`[data-testid="user-save-msg"][data-kind="${kind}"]`).waitFor({ timeout: 20000 }); return msg.innerText(); };
   const confirmPanel = page.getByTestId('user-confirm');
-  const confirmSave = async () => {
-    await confirmPanel.getByLabel('Motivo del alta o cambio de usuario').fill(REASON);
-    await confirmPanel.getByLabel('Tu contraseña para confirmar el guardado').fill(PASSWORD);
+  const saveNow = async () => { // guardado directo (10 dic 2026): «Guardar usuario» envía sin panel, motivo ni contraseña
     const resp = page.waitForResponse(r => r.request().method() === 'POST' && /\/api\/v1\/users/.test(r.url()), { timeout: 20000 });
-    await confirmPanel.getByRole('button', { name: 'Confirmar y guardar' }).click();
+    await page.getByRole('button', { name: 'Guardar usuario' }).click();
     return (await resp).status();
   };
   const selectUser = async email => {
@@ -103,9 +101,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     await f.getByLabel('Rol de acceso').selectOption('buyer');
     if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
     await f.getByLabel('Contraseña', { exact: true }).fill(NEW.temp);
-    await page.getByRole('button', { name: 'Guardar usuario' }).click();
-    await confirmPanel.waitFor();
-    const st = await confirmSave();
+    const st = await saveNow();
     const okText = await waitMsg('ok');
     const sent = writes.length ? JSON.parse(String(writes[writes.length - 1].body).split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]) : {};
     check('alta con empresa: 201, mensaje de éxito y el payload lleva company', st === 201 && /Usuario registrado en MariaDB/.test(okText) && sent.company === CID, `${st} ${JSON.stringify(sent.company)}`);
@@ -148,12 +144,11 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     await selectUser(NEW.email);
     check('ficha: carga la empresa registrada', await select.inputValue() === CID);
     await select.selectOption('');
-    await page.getByRole('button', { name: 'Guardar usuario' }).click();
-    await confirmPanel.waitFor();
-    check('confirmación: el cambio se lista como «empresa / contratista»', (await page.locator('body').innerText()).includes('Se guardará en MariaDB: empresa / contratista.'));
-    const st2 = await confirmSave();
+    const st2 = await saveNow();
     const sent2 = JSON.parse(String(writes[writes.length - 1].body).split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]);
-    await waitMsg('ok');
+    const okText2 = await waitMsg('ok');
+    check('guardado directo (sin panel): el mensaje lista el cambio «empresa / contratista» y no se envía motivo ni contraseña', okText2.includes('empresa / contratista')
+      && await confirmPanel.count() === 0 && !('reason' in sent2) && !('actor_password' in sent2), okText2);
     const u2 = await userBy(NEW.email);
     check('uso general: 200, company "" en el payload y la persona sin empresa', st2 === 200 && sent2.company === '' && u2?.company === null, `${st2} ${JSON.stringify(sent2.company)} ${JSON.stringify(u2?.company)}`);
     await page.locator('nav button').filter({ hasText: /Gestión del Contratista$/ }).click();
@@ -165,9 +160,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
       await goUsers(); await openForm();
       await selectUser(NEW.email);
       await select.selectOption(ORG.id);
-      await page.getByRole('button', { name: 'Guardar usuario' }).click();
-      await confirmPanel.waitFor();
-      const st3 = await confirmSave();
+      const st3 = await saveNow();
       const sent3 = JSON.parse(String(writes[writes.length - 1].body).split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]);
       await waitMsg('ok');
       const u3 = await userBy(NEW.email);

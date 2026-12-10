@@ -117,7 +117,9 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
       && await page.getByText(/registrada en MariaDB/).count() === 0, await page.getByTestId('company-msg').innerText());
     await page.getByRole('button', { name: /Matriz de contratistas/ }).first().click();
     await page.getByTestId('contractor-row').first().waitFor();
-    check('la matriz no cambia tras guardar (sigue siendo MariaDB)', await page.getByTestId('contractor-row').count() === all.total);
+    for (let i = 0; i < 40 && await page.getByTestId('contractor-row').count() !== all.total; i++) await page.waitForTimeout(250); // la matriz termina de cargar
+    const rowsNow = await page.getByTestId('contractor-row').count();
+    check('la matriz no cambia tras guardar (sigue siendo MariaDB)', rowsNow === all.total, `${rowsNow} de ${all.total}`);
     await page.setViewportSize({ width: 390, height: 900 });
     check('sin desbordamiento horizontal en móvil', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.setViewportSize({ width: 1440, height: 1000 });
