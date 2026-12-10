@@ -66,5 +66,18 @@ export async function userLifecycle({ id, version, key, data }) {
   const body = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data: body };
 }
+// Roles (10 dic 2026): crear (POST /roles), editar (POST /roles/{code}, If-Match) y eliminar (DELETE /roles/{code}, If-Match),
+// JSON con motivo y la contraseña del administrador, CSRF e Idempotency-Key (la misma al reintentar la MISMA operación).
+export const roleWriteStatus = signal => getJson('/api/v1/roles/write-status', signal);
+async function roleRequest(method, path, { version = null, key, data }) {
+  const t = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': t.csrf_token || '', 'Idempotency-Key': key };
+  if (version) headers['If-Match'] = `"${version}"`;
+  const r = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', headers, body: JSON.stringify(data) });
+  const body = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data: body };
+}
+export const saveRole = ({ code = '', version = null, key, data }) => roleRequest('POST', code ? `/api/v1/roles/${encodeURIComponent(code)}` : '/api/v1/roles', { version: code ? version : null, key, data });
+export const deleteRole = ({ code, version, key, data }) => roleRequest('DELETE', `/api/v1/roles/${encodeURIComponent(code)}`, { version, key, data });
 /** Fotografía privada (Master Admin o la propia persona); `version` evita mostrar una imagen anterior. */
 export const photoUrl = (id, version) => `/api/v1/users/${encodeURIComponent(id)}/photo?v=${Number(version) || 0}`;

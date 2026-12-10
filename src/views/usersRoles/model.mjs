@@ -48,6 +48,9 @@ export const DOC_PERMISSIONS = [
   ['purchase_order.authorize', 'Autorizar Orden de Compra', 'Authorize Purchase Order', 'po'],
 ];
 
+/** Códigos de la CONFIGURACIÓN de un rol (secciones y banderas, 10 dic 2026): no son permisos por documento del usuario. */
+export const isRoleConfigCode = code => /^(section|role)\./.test(String(code || ''));
+
 /** Effective permission codes = role permissions ∪ allow overrides − deny overrides. */
 export function effectivePermissions(user, roles = []) {
   const byCode = new Map(roles.map(r => [r.code, r]));
@@ -139,6 +142,7 @@ const ACTION_LABELS = {
   'requisition.rf1.regularize': ['Regularización de requisición', 'Requisition regularized'],
   'requisition.draft.create': ['Alta de borrador', 'Draft created'], 'requisition.draft.update': ['Edición de borrador', 'Draft updated'],
   'users.create': ['Alta de usuario', 'User created'], 'users.update': ['Actualización de usuario', 'User updated'],
+  'roles.create': ['Alta de rol', 'Role created'], 'roles.update': ['Edición de rol', 'Role updated'], 'roles.delete': ['Eliminación de rol', 'Role deleted'],
   'users.block': ['Bloqueo de usuario', 'User blocked'], 'users.activate': ['Activación de usuario', 'User activated'], 'users.delete': ['Eliminación de usuario', 'User deleted'],
   'users.access.grant_master_admin': ['Habilitar Master Admin', 'Master Admin granted'], 'users.access.reset_password': ['Restablecer contraseña temporal', 'Temporary password reset'],
   'users.access.revoke_master_admin': ['Retirar Master Admin', 'Master Admin revoked'], 'auth.password.change': ['Cambio de contraseña', 'Password change'],

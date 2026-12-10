@@ -3,6 +3,8 @@
 #  - Alta y actualización de usuarios (9 dic 2026, +20 = 38): ficha, contraseña temporal, rol, permisos por documento, funciones
 #    declaradas y fotografía privada (volumen supplyflow_api_writable). Tras actualizar el código, vuelve a ejecutar «provision» UNA vez
 #    (es aditivo: solo concede lo que falta; «verify» exige el conjunto exacto). No requiere migraciones ni recrear la API.
+#  - Roles (10 dic 2026, +6 = 44): guardar, editar y eliminar roles (INSERT/DELETE en roles y role_permissions; UPDATE solo de
+#    roles.name y roles.description). Igual: «provision» UNA vez tras actualizar el código. Guía: docs/usuarios/ROLES.md.
 # Requiere ${SUPPLYFLOW_LOCAL_PRIVATE_DIR}/secrets/useradmin-db-password.txt (64 hex) y aprovisionar con:
 #   docker compose ... -f compose.supply-useradmin.yml --profile useradmin-tools run --rm useradmin-db-tools provision
 services:

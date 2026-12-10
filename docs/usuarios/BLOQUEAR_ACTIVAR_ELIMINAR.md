@@ -80,5 +80,5 @@ eliminación guarda además nombre, correo, puesto, teléfono, rol y permisos re
 
 - La eliminación es lógica: las filas se conservan (con su correo original en `login_email`) para la auditoría; no hay «restaurar
   eliminado» desde la pantalla.
-- Guardar, editar o eliminar **roles** sigue sin escritura.
+- Guardar, editar o eliminar **roles** se habilitó el 10 dic 2026 (`docs/usuarios/ROLES.md`, cuenta `useradmin` con 44 permisos).
 - Los permisos por documento siguen registrados pero no evaluados por los demás módulos.

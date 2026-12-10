@@ -22,6 +22,11 @@ $routes->post('api/v1/users/(:segment)', 'UserWriteController::update/$1');
 $routes->post('api/v1/users/(:segment)/status', 'UserWriteController::lifecycle/$1');
 $routes->get('api/v1/users/(:segment)/photo', 'UserWriteController::photo/$1');
 $routes->get('api/v1/roles', 'UserDirectoryController::roles');
+// Usuarios y roles · guardar, editar y eliminar roles (10 dic 2026, cuenta useradmin, 44 permisos). write-status va ANTES de roles/(:segment).
+$routes->get('api/v1/roles/write-status', 'RoleWriteController::writeStatus');
+$routes->post('api/v1/roles', 'RoleWriteController::create');
+$routes->post('api/v1/roles/(:segment)', 'RoleWriteController::update/$1');
+$routes->delete('api/v1/roles/(:segment)', 'RoleWriteController::delete/$1');
 // Usuarios y roles: functions observed in documents and audit log, Master Admin only, read-only.
 $routes->get('api/v1/users/functions', 'UserDirectoryController::functions');
 $routes->get('api/v1/audit-events', 'UserDirectoryController::auditEvents');

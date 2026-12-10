@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
-import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl } from './usersRoles/api';
+import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest } from './usersRoles/api';
 import { AccessPanel } from './usersRoles/AccessPanel';
 import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone } from './usersRoles/userForm.mjs';
-import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock } from './usersRoles/roleForm.mjs';
+import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from './usersRoles/roleForm.mjs';
 import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from './usersRoles/userMatrix.mjs';
 import {
-  SECTIONS, MASTER, roleAccess, DOC_PERMISSIONS, effectivePermissions, statusKind, STATUS_LABEL, accessKind, functionsOf, accessSummary,
+  SECTIONS, MASTER, roleAccess, DOC_PERMISSIONS, effectivePermissions, isRoleConfigCode, statusKind, STATUS_LABEL, accessKind, functionsOf, accessSummary,
   filterUsers, initials, localDateTime, utcBounds, moduleLabel, actionLabel, isCritical, actorName, KPI_LABELS, applyKpiFilter, staleAccounts, adminLevel,
 } from './usersRoles/model.mjs';
 
@@ -17,7 +17,8 @@ import {
 //  - 9 dic 2026 (autorizado): tarjeta 1 guarda el alta y la actualización — ficha, contraseña TEMPORAL, rol, estatus, acceso,
 //    funciones declaradas, permisos por documento y fotografía privada (POST /users y /users/{id}).
 //  - 9 dic 2026 (autorizado): BLOQUEAR, ACTIVAR y ELIMINAR (lógico, solo sin historial) desde la matriz (POST /users/{id}/status).
-// Sigue bloqueado: crear, editar o eliminar roles (sin endpoint autorizado).
+// Roles (10 dic 2026): crear, editar y eliminar con POST/DELETE /roles (motivo, contraseña, If-Match, bitácora); la configuración se
+// registra en role_permissions, pero los módulos aún no la evalúan.
 const DASH = '—';
 const newKeyFallback = () => ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 const inputCls = 'w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all disabled:bg-slate-50 disabled:text-slate-600';
@@ -28,7 +29,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña temporal, rol, estatus, acceso, funciones, permisos por documento y fotografía), y para BLOQUEAR, ACTIVAR y ELIMINAR desde la matriz (eliminar solo procede sin historial), con tu contraseña como confirmación, motivo y bitácora. Sigue bloqueado: crear, editar o eliminar roles. Los permisos por documento quedan registrados, pero los demás módulos aún no los evalúan (siguen exigiendo Master Admin).', 'MariaDB saving is enabled for creating and updating users (card 1) and for BLOCK, ACTIVATE and DELETE from the matrix (delete only without history). Still locked: creating, editing or deleting roles. Document permissions are recorded but other modules do not evaluate them yet.');
+  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña temporal, rol, estatus, acceso, funciones, permisos por documento y fotografía), para BLOQUEAR, ACTIVAR y ELIMINAR desde la matriz (eliminar solo procede sin historial) y para crear, editar y eliminar roles (tarjeta 3; eliminar solo roles sin usuarios, que no sean del sistema ni importados), con tu contraseña como confirmación, motivo y bitácora. La configuración de los roles y los permisos por documento quedan registrados, pero los demás módulos aún no los evalúan (siguen exigiendo Master Admin).', 'MariaDB saving is enabled for creating and updating users (card 1), for BLOCK, ACTIVATE and DELETE from the matrix (delete only without history) and for creating, editing and deleting roles (card 3). Role configuration and document permissions are recorded, but other modules do not evaluate them yet.');
   const tabs = [
     { id: 1, emoji: '👥', title: tx('Usuarios', 'Users'), desc: tx('Alta y actualización: ficha, funciones operativas, acceso y rol.', 'Create and update: record, operational functions, access and role.') },
     { id: 2, emoji: '📋', title: tx('Matriz de usuarios', 'Users Matrix'), desc: tx('Consulta y busca las cuentas registradas y su último acceso.', 'View and search registered accounts and their last access.') },
@@ -65,7 +66,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const [selectedId, setSelectedId] = useState('');
   const sel = users.items.find(u => u.id === selectedId) || null;
   const selFn = functionsOf(fnById.get(selectedId));
-  const selPerms = sel ? effectivePermissions(sel, roles.items) : [];
+  const selPerms = sel ? effectivePermissions(sel, roles.items).filter(c => !isRoleConfigCode(c)) : [];
   const sortedUsers = useMemo(() => [...users.items].sort((a, b) => String(a.name).localeCompare(String(b.name), 'es')), [users.items]);
   const openRecord = id => { setSelectedId(id); setTab(1); };
   const [me, setMe] = useState(null);
@@ -184,26 +185,111 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const shown = useMemo(() => applyKpiFilter(filterUsers(users.items, term, fnById, en), kpi, fnById), [users.items, term, fnById, en, kpi]);
   const stale = useMemo(() => staleAccounts(users.items), [users.items]);
 
-  // ---------- Tab 3: roles (crear o editar; guardar requiere endpoint de escritura autorizado) ----------
+  // ---------- Tab 3: roles (crear, editar o eliminar; guardado en MariaDB desde el 10 dic 2026) ----------
+  const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : newKeyFallback());
   const [roleCode, setRoleCode] = useState('');
   const role = roles.items.find(r => r.code === roleCode) || null;
   const [rf, setRf] = useState(() => emptyRole());
   const [rOrig, setROrig] = useState(null);
   const [rTried, setRTried] = useState(false); const [rMsg, setRMsg] = useState(null);
-  const [rDel, setRDel] = useState(null); const [rTyped, setRTyped] = useState(''); const [rDelMsg, setRDelMsg] = useState('');
-  useEffect(() => { const next = role ? fromRole(role) : emptyRole(); setRf(next); setROrig(role ? next : null); setRTried(false); setRMsg(null); }, [roleCode, role?.code]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [rConfirm, setRConfirm] = useState(null); // { reason, password } — la contraseña solo vive en memoria
+  const [rBusy, setRBusy] = useState(false);
+  const [rLocked, setRLocked] = useState(false); // tras un alta: formulario limpio y bloqueado hasta «Nuevo rol», «Limpiar» o «Editar»
+  const rPending = useRef(null); // { sig, key } — misma Idempotency-Key al reintentar la MISMA operación
+  const rPrev = useRef('');
+  const [rws, setRws] = useState(null); // GET /roles/write-status (cuenta useradmin con sus 44 permisos)
+  useEffect(() => { const c = new AbortController(); roleWriteStatus(c.signal).then(r => { if (!c.signal.aborted) setRws(r); }).catch(() => {}); return () => c.abort(); }, [revision]);
+  useEffect(() => { // rol elegido (o recargado tras guardar) → formulario; el aviso solo se limpia al cambiar de rol
+    const changed = rPrev.current !== roleCode; rPrev.current = roleCode;
+    const next = role ? fromRole(role) : emptyRole(); setRf(next); setROrig(role ? next : null); setRTried(false); setRConfirm(null); rPending.current = null;
+    if (changed) setRMsg(null);
+  }, [roleCode, role?.code, role?.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const rv = useMemo(() => validateRole(rf, { roles: roles.items, editing: role }, en), [rf, roles.items, role, en]);
   const setR = (k, v) => { setRf(f => ({ ...f, [k]: v })); setRMsg(null); };
   const setSection = (k, v) => { setRf(f => ({ ...f, sections: { ...f.sections, [k]: v } })); setRMsg(null); };
-  const newRole = () => { setRoleCode(''); setRf(emptyRole()); setROrig(null); setRTried(false); setRMsg(null); };
-  const clearRole = () => { setRoleCode(''); setRf(emptyRole(false)); setROrig(null); setRTried(false); setRMsg(null); };
+  const resetRole = withDefaults => { setRoleCode(''); setRf(emptyRole(withDefaults)); setROrig(null); setRTried(false); setRMsg(null); setRConfirm(null); setRLocked(false); rPending.current = null; };
+  const newRole = () => resetRole(true);
+  const clearRole = () => resetRole(false);
+  const editRole = code => { setRoleCode(code); setRLocked(false); setCatalogMsg(null); };
+  const roleWritesOff = tx('El guardado de roles no está habilitado en este equipo (ver el aviso de la tarjeta). No se envió nada.', 'Role saving is not enabled on this computer. Nothing was sent.');
   const saveRole = () => {
-    if (role && !changedRoleFields(rf, rOrig, en).length) { setRTried(false); setRMsg({ kind: 'info', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
+    if (rLocked || rBusy) return;
+    if (role && !changedRoleFields(rf, rOrig, en).length) { setRTried(false); setRConfirm(null); setRMsg({ kind: 'info', text: tx('No hay cambios que guardar.', 'There are no changes to save.') }); return; }
     setRTried(true);
-    if (!rv.ok) { setRMsg({ kind: 'error', text: rv.first }); notify(tx('Rol incompleto', 'Incomplete role'), rv.first, 'warning'); return; }
-    const what = role ? tx(`la actualización del rol ${rf.name} (${changedRoleFields(rf, rOrig, en).join(', ')})`, `the update of role ${rf.name} (${changedRoleFields(rf, rOrig, en).join(', ')})`) : tx(`el alta del rol ${rf.name} (código ${roleCodeOf(rf.name)}, ${sectionCount(rf)} secciones)`, `the creation of role ${rf.name} (code ${roleCodeOf(rf.name)}, ${sectionCount(rf)} sections)`);
-    const text = tx(`Datos validados, pero no se guardó ${what}: SupplyFlow aún no tiene endpoint de escritura de roles y el servidor todavía no evalúa permisos por sección. Habilitarlo requiere tu autorización.`, `Data validated, but ${what} was not saved: SupplyFlow does not yet have a role write endpoint and the server does not evaluate per-section permissions yet. Enabling it requires your authorization.`);
-    setRMsg({ kind: 'locked', text }); notify(tx('Registro no habilitado', 'Recording not enabled'), text, 'warning');
+    if (!rv.ok) { setRConfirm(null); setRMsg({ kind: 'error', text: rv.first }); notify(tx('Rol incompleto', 'Incomplete role'), rv.first, 'warning'); return; }
+    if (rws && !rws.enabled) { setRMsg({ kind: 'error', text: roleWritesOff }); return; }
+    setRMsg(null); setRConfirm(c => c || { reason: '', password: '' });
+  };
+  const setRC = (k, v) => { setRConfirm(c => ({ ...c, [k]: v })); setRMsg(null); };
+  const doSaveRole = async () => {
+    if (rBusy || !rConfirm) return;
+    const problem = roleConfirmProblem(rConfirm, en);
+    if (problem) { setRMsg({ kind: 'error', text: problem }); return; }
+    const data = rolePayload(rf, rConfirm);
+    const sig = JSON.stringify([role?.code || '', role?.version || '', { ...data, actor_password: '' }]);
+    if (!rPending.current || rPending.current.sig !== sig) rPending.current = { sig, key: newKey() };
+    setRBusy(true); setRMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving in MariaDB…') });
+    let res;
+    try { res = await saveRoleRequest({ code: role?.code || '', version: role?.version, key: rPending.current.key, data }); }
+    catch (e) { res = { ok: false, status: 0, data: { error: { message: e.message } } }; }
+    finally { setRBusy(false); }
+    setRConfirm(c => (c ? { ...c, password: '' } : c)); // la contraseña del administrador nunca se conserva
+    if (res.ok) {
+      rPending.current = null;
+      const out = res.data; const text = roleDone(out, en);
+      notify(out.action === 'create' ? tx('Rol registrado', 'Role recorded') : tx('Rol actualizado', 'Role updated'), text, 'success');
+      setRConfirm(null); setRTried(false);
+      if (out.action === 'create') { setRf(emptyRole(false)); setROrig(null); setRLocked(true); }
+      setRMsg({ kind: 'ok', text });
+      setRevision(r => r + 1);
+      return;
+    }
+    const code = res.data?.error?.code;
+    if (!roleKeepKey(res)) rPending.current = null;
+    if (res.status === 404 || code === 'STALE_VERSION') setRevision(r => r + 1);
+    const text = roleError(res, en);
+    setRMsg({ kind: 'error', text }); notify(tx('No se guardó el rol', 'Role not saved'), text, 'warning');
+  };
+  // Eliminar (catálogo): motivo, contraseña y nombre exacto; el servidor vuelve a comprobar sistema, importado y usuarios asignados.
+  const [rDel, setRDel] = useState(null); const [rTyped, setRTyped] = useState(''); const [rDelMsg, setRDelMsg] = useState(null);
+  const [rDelReason, setRDelReason] = useState(''); const [rDelPw, setRDelPw] = useState(''); const [rDelTried, setRDelTried] = useState(false); const [rDelBusy, setRDelBusy] = useState(false);
+  const rDelPending = useRef(null);
+  const [catalogMsg, setCatalogMsg] = useState(null);
+  const [rDelInUse, setRDelInUse] = useState(null); // usuarios que informó el servidor (409 ROLE_IN_USE) mientras se recarga el catálogo
+  useEffect(() => { setRDelInUse(null); }, [roles.items]);
+  const rDelFound = rDel ? roles.items.find(r => r.code === rDel.code) || rDel : null; // versión y usuarios vigentes tras recargar
+  const rDelLive = rDelFound && rDelInUse && rDelInUse.code === rDelFound.code ? { ...rDelFound, users: Math.max(Number(rDelFound.users) || 0, rDelInUse.users) } : rDelFound;
+  const openRoleDel = r => { setRDel(r); setRTyped(''); setRDelReason(''); setRDelPw(''); setRDelTried(false); setRDelMsg(null); setRDelInUse(null); rDelPending.current = null; };
+  const closeRoleDel = () => { if (!rDelBusy) { setRDel(null); setRDelPw(''); rDelPending.current = null; } };
+  const confirmRoleDel = async () => {
+    const r = rDelLive;
+    if (!r || rDelBusy || roleDeleteBlock(r, en)) return;
+    setRDelTried(true);
+    const problem = roleConfirmProblem({ reason: rDelReason, password: rDelPw, typed: rTyped, role: r }, en);
+    if (problem) { setRDelMsg(problem === roleReasonError(rDelReason, en) ? null : { kind: 'error', text: problem }); return; } // el motivo se señala bajo su campo
+    if (rws && !rws.enabled) { setRDelMsg({ kind: 'error', text: roleWritesOff }); return; }
+    const data = roleDeleteBody({ reason: rDelReason, password: rDelPw, typed: rTyped });
+    const sig = JSON.stringify([r.code, r.version, { ...data, actor_password: '' }]);
+    if (!rDelPending.current || rDelPending.current.sig !== sig) rDelPending.current = { sig, key: newKey() };
+    setRDelBusy(true); setRDelMsg({ kind: 'info', text: tx('Eliminando en MariaDB…', 'Deleting in MariaDB…') });
+    let res;
+    try { res = await deleteRoleRequest({ code: r.code, version: r.version, key: rDelPending.current.key, data }); }
+    catch (e) { res = { ok: false, status: 0, data: { error: { message: e.message } } }; }
+    finally { setRDelBusy(false); setRDelPw(''); } // la contraseña del administrador nunca se conserva
+    if (res.ok) {
+      const text = roleDone(res.data, en);
+      rDelPending.current = null; setRDel(null);
+      if (roleCode === r.code) resetRole(true);
+      setCatalogMsg({ kind: 'ok', text });
+      notify(tx('Rol eliminado', 'Role deleted'), text, 'success');
+      setRevision(x => x + 1);
+      return;
+    }
+    const code = res.data?.error?.code;
+    if (code === 'ROLE_IN_USE' && Number(res.data?.error?.users) > 0) setRDelInUse({ code: r.code, users: Number(res.data.error.users) });
+    if (res.status === 404 || ['STALE_VERSION', 'ROLE_IN_USE', 'SYSTEM_ROLE', 'ROLE_IMPORTED'].includes(code)) setRevision(x => x + 1);
+    if (!roleKeepKey(res)) rDelPending.current = null;
+    setRDelMsg({ kind: 'error', text: roleError(res, en) });
   };
 
   // ---------- Tab 5: bitácora (paginada en el servidor) ----------
@@ -433,7 +519,12 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
           <span className={`px-3 py-1 text-[10.5px] font-black rounded-full border shrink-0 ${role ? 'bg-purple-50 text-purple-800 border-purple-200' : 'bg-blue-50 text-blue-900 border-blue-100'}`}>{role ? tx('Editar rol', 'Edit role') : tx('Nuevo rol', 'New role')}</span>
         </div>
         {role ? <div data-testid="role-mode" className="flex items-center gap-3 p-4 rounded-2xl border border-purple-200 bg-purple-50/60 text-xs font-black text-purple-900"><span className="w-5 h-5 rounded-full bg-gradient-to-br from-purple-400 to-purple-600 shadow-inner shrink-0" />{tx(`Modo edición: ${role.name} (${role.code}). Modifica la información y presiona Guardar.`, `Edit mode: ${role.name} (${role.code}). Edit the information and press Save.`)}</div>
+          : rLocked ? <div data-testid="role-mode" data-locked="true" className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-black text-slate-700"><Lock className="w-4 h-4 shrink-0" />{tx('Rol registrado. Formulario limpio y bloqueado: presiona «Nuevo rol» o «Limpiar» para capturar otro, o «Editar» en el catálogo.', 'Role recorded. The form is cleared and locked: press "New role" or "Clear" to capture another, or "Edit" in the catalog.')}</div>
           : <div data-testid="role-mode" className="flex items-center gap-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-xs font-black text-emerald-900"><span className="w-5 h-5 rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 shadow-inner shrink-0" />{tx('Modo nueva captura activo. Completa la información y presiona Guardar. Al terminar, el formulario se limpiará y bloqueará.', 'New capture mode active. Fill in the information and press Save. When finished, the form will be cleared and locked.')}</div>}
+        {rws && !rws.enabled && <p role="alert" data-testid="role-write-status" data-code={rws.code} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">⚠️ {rws.code === 'USERADMIN_GRANTS_INCOMPLETE'
+          ? tx(`El guardado de roles aún no está habilitado: a la cuenta supplyflow_useradmin_local le faltan ${rws.missing_grants.length} de ${rws.expected_grants} permisos. Vuelve a ejecutar «provision» de useradmin-db-tools una vez (docs/usuarios/ROLES.md). Mientras tanto el formulario solo valida.`, `Role saving is not enabled yet: the useradmin account is missing ${rws.missing_grants.length} of ${rws.expected_grants} privileges.`)
+          : tx('El guardado de roles no está habilitado en este equipo: la API se inició sin la cuenta supplyflow_useradmin_local (overlay compose.supply-useradmin.yml y su secreto). Pasos: docs/usuarios/ROLES.md.', 'Role saving is not enabled on this computer.')}</p>}
+        <fieldset disabled={rLocked || rBusy} className="space-y-4 min-w-0">
         <label className="block"><span className="block text-xs font-black text-slate-900 mb-1.5">{tx('Nombre del rol', 'Role name')} *</span>
           <input type="text" aria-label={tx('Nombre del rol', 'Role name')} value={rf.name} maxLength={128} onChange={e => setR('name', e.target.value)} className={`w-full px-3.5 py-3 bg-white border rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${rTried && rv.errors.name ? 'border-rose-400' : 'border-slate-300'}`} />
           <span className="block text-[10px] text-slate-500 mt-1">{role ? `${tx('Código', 'Code')}: ${role.code}${role.is_system ? tx(' · rol del sistema', ' · system role') : ''}` : rf.name.trim() ? `${tx('Código que se asignará', 'Code to be assigned')}: ${roleCodeOf(rf.name) || '—'}` : tx('El código del rol se genera a partir del nombre.', 'The role code is generated from the name.')}</span>
@@ -444,10 +535,10 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
         <div className="space-y-2.5">
           <label className="flex items-center gap-2.5 text-xs font-black text-slate-900 cursor-pointer"><input type="checkbox" checked={rf.canEdit} onChange={e => setR('canEdit', e.target.checked)} aria-label={tx('Puede crear, editar, seleccionar, continuar y eliminar registros', 'Can create, edit, select, continue and delete records')} className="w-4 h-4 rounded border-slate-300 text-blue-600" />{tx('Puede crear, editar, seleccionar, continuar y eliminar registros', 'Can create, edit, select, continue and delete records')}</label>
           <label className="flex items-center gap-2.5 text-xs font-black text-slate-900 cursor-pointer"><input type="checkbox" checked={rf.canManageUsers} onChange={e => setR('canManageUsers', e.target.checked)} aria-label={tx('Puede administrar usuarios y roles', 'Can manage users and roles')} className="w-4 h-4 rounded border-slate-300 text-blue-600" />{tx('Puede administrar usuarios y roles', 'Can manage users and roles')}</label>
-          {role && <p className="text-[10px] text-slate-500 pl-6">{role.code === MASTER ? tx('Hoy el servidor concede a Master Admin las escrituras de requisiciones (RF1/R2/R3) y la consulta de usuarios; la administración de usuarios y roles aún no tiene endpoint.', 'Today the server grants Master Admin requisition writes (RF1/R2/R3) and user reads; user and role administration has no endpoint yet.') : tx('Hoy el servidor no concede consultas ni escrituras de módulos conectados a este rol.', 'Today the server grants this role no reads or writes of connected modules.')}</p>}
+          <p className="text-[10px] text-slate-500 pl-6">{role?.code === MASTER ? tx('Hoy el servidor concede a Master Admin las escrituras habilitadas y la administración de usuarios y roles. Su configuración se registra, pero su acceso no depende de ella.', 'Today the server grants Master Admin the enabled writes and user and role administration. Its configuration is recorded, but its access does not depend on it.') : tx('La configuración se registra en MariaDB, pero el servidor aún no la aplica: los módulos conectados siguen exigiendo Master Admin.', 'The configuration is recorded in MariaDB, but the server does not apply it yet: connected modules still require Master Admin.')}</p>
         </div>
         <div>
-          <span className="block text-xs font-black text-slate-900 mb-2">{tx('Secciones permitidas', 'Allowed sections')}{role ? <span className="font-semibold text-slate-400"> · {tx('precargadas con el acceso efectivo del servidor', 'preloaded with effective server access')}</span> : ''}</span>
+          <span className="block text-xs font-black text-slate-900 mb-2">{tx('Secciones permitidas', 'Allowed sections')}{role ? <span data-testid="role-sections-source" className="font-semibold text-slate-400"> · {role.configured ? tx('configuración registrada en MariaDB', 'configuration recorded in MariaDB') : tx('sin configuración registrada: precargadas con el acceso efectivo del servidor', 'no configuration recorded: preloaded with effective server access')}</span> : ''}</span>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5" role="group" aria-label={tx('Secciones permitidas', 'Allowed sections')}>
             {SECTIONS.map(([k, es, e, connected]) => <label key={k} title={connected ? tx('Conectado a MariaDB', 'Connected to MariaDB') : tx('Pantalla aún sin conexión a MariaDB', 'Screen not connected to MariaDB yet')} className={`flex items-center gap-3 p-3.5 rounded-xl border text-xs font-black cursor-pointer transition-all ${rf.sections[k] ? 'bg-blue-50/40 border-blue-300 text-slate-900' : 'bg-slate-50/40 border-slate-200 text-slate-800 hover:border-slate-300'}`}>
               <input type="checkbox" checked={!!rf.sections[k]} onChange={ev => setSection(k, ev.target.checked)} aria-label={en ? e : es} className="w-4 h-4 rounded border-slate-300 text-blue-600 shrink-0" /><span className="leading-tight">{en ? e : es}{!connected && <sup className="text-slate-400 font-bold ml-0.5" aria-hidden="true">*</sup>}</span></label>)}
@@ -455,19 +546,35 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
           <p className="text-[10px] text-slate-400 mt-1.5">{tx('* Pantalla que aún no consulta MariaDB (Flujo del Proceso, Contratista, Gestión del Contratista, Servicios Operativos, Automatización con IA, Ayuda y Configuración).', '* Screen that does not query MariaDB yet.')}</p>
           {rTried && rv.errors.sections && <p role="alert" className="text-[10.5px] text-rose-600 font-semibold mt-1.5">{rv.errors.sections}</p>}
         </div>
-        {rv.warnings.map(w => <p key={w} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{w}</p>)}
+        </fieldset>
+        {!rLocked && rv.warnings.map(w => <p key={w} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">{w}</p>)}
         {rTried && rv.errors.master && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">{rv.errors.master}</p>}
-        {rMsg && <p role={rMsg.kind === 'error' ? 'alert' : 'status'} data-testid="role-save-msg" className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${rMsg.kind === 'locked' ? 'bg-amber-50 border-amber-200 text-amber-900' : rMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{rMsg.kind === 'locked' && <Lock className="w-4 h-4 shrink-0 mt-0.5" />}<span>{rMsg.text}</span></p>}
+        {rConfirm && !rLocked && <div data-testid="role-confirm" className="p-4 sm:p-5 border-2 border-purple-300 rounded-2xl bg-purple-50/40 space-y-3">
+          <div><h4 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-purple-700" />{role ? tx('Confirmar la actualización del rol', 'Confirm the role update') : tx('Confirmar el alta del rol', 'Confirm the role creation')}</h4>
+            <p className="text-[11px] text-slate-600 mt-0.5">{role ? tx(`Se guardará en MariaDB: ${changedRoleFields(rf, rOrig, en).join(', ')}${role.users ? ` (rol asignado a ${role.users} usuario(s))` : ''}.`, `Will be saved in MariaDB: ${changedRoleFields(rf, rOrig, en).join(', ')}.`) : tx(`Se registrará el rol ${rf.name.trim()} con el código ${roleCodeOf(rf.name)} y ${sectionCount(rf)} sección(es).`, `Role ${rf.name.trim()} will be recorded with code ${roleCodeOf(rf.name)} and ${sectionCount(rf)} section(s).`)}</p></div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="block md:col-span-2"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the activity log)')} *</span>
+              <textarea aria-label={tx('Motivo del cambio de rol', 'Reason for the role change')} value={rConfirm.reason} maxLength={500} rows={2} onChange={e => setRC('reason', e.target.value)} placeholder={tx('Ej. Rol de consulta para el área de Compras Norte autorizado por Dirección.', 'E.g. Read-only role for the North purchasing area approved by management.')} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
+            <label className="block"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span>
+              <input type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para confirmar el rol', 'Your password to confirm the role')} value={rConfirm.password} maxLength={1024} onChange={e => setRC('password', e.target.value)} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs font-black">
+            <button type="button" onClick={doSaveRole} disabled={rBusy} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl shadow-md disabled:opacity-60">{rBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Confirmar y guardar rol', 'Confirm and save role')}</button>
+            <button type="button" onClick={() => { setRConfirm(null); rPending.current = null; }} disabled={rBusy} className="px-4 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl">{tx('Cancelar', 'Cancel')}</button>
+          </div>
+        </div>}
+        {rMsg && <p role={rMsg.kind === 'error' ? 'alert' : 'status'} data-testid="role-save-msg" data-kind={rMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${rMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : rMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{rMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}{rMsg.kind === 'info' && rBusy && <Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" />}<span>{rMsg.text}</span></p>}
         {role && <div className="text-[10.5px] text-slate-500">{tx('Permisos registrados en MariaDB', 'Permissions recorded in MariaDB')}: {role.permissions?.length ? role.permissions.map(p => <code key={p.code} className="mx-0.5 px-1.5 py-0.5 bg-slate-100 rounded text-[10px]">{p.code}</code>) : tx('ninguno', 'none')}</div>}
         <div className="flex flex-wrap items-center gap-3 pt-1 text-sm font-black">
           <button type="button" onClick={newRole} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md flex items-center gap-1.5"><span>+</span>{tx('Nuevo rol', 'New role')}</button>
-          <button type="button" onClick={saveRole} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md flex items-center gap-1.5"><span aria-hidden="true">💾</span>{tx('Guardar rol', 'Save role')}</button>
+          <button type="button" onClick={saveRole} disabled={rLocked || rBusy} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"><span aria-hidden="true">💾</span>{tx('Guardar rol', 'Save role')}</button>
           <button type="button" onClick={clearRole} className="px-5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl shadow-sm flex items-center gap-1.5"><span aria-hidden="true">🧹</span>{tx('Limpiar', 'Clear')}</button>
         </div>
       </div>
 
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4" data-testid="role-catalog">
-        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100"><div><h3 className="text-base sm:text-lg font-black text-slate-900">{tx('Catálogo de roles', 'Roles catalog')}</h3><p className="text-[11px] text-slate-500 mt-0.5">{tx('Los roles en uso no pueden eliminarse.', 'Roles in use cannot be deleted.')}</p></div><span data-testid="roles-badge" className="px-3 py-1 bg-purple-50 text-purple-800 border border-purple-100 rounded-full text-[10.5px] font-black shrink-0">{roles.items.length} {tx('roles', 'roles')}</span></div>
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100"><div><h3 className="text-base sm:text-lg font-black text-slate-900">{tx('Catálogo de roles', 'Roles catalog')}</h3><p className="text-[11px] text-slate-500 mt-0.5">{tx('Los roles del sistema, importados o en uso no pueden eliminarse.', 'System, imported or in-use roles cannot be deleted.')}</p></div><span data-testid="roles-badge" className="px-3 py-1 bg-purple-50 text-purple-800 border border-purple-100 rounded-full text-[10.5px] font-black shrink-0">{roles.items.length} {tx('roles', 'roles')}</span></div>
+        {catalogMsg && <p role="status" data-testid="catalog-msg" data-kind={catalogMsg.kind} className="flex items-start gap-2 p-3 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /><span className="flex-1">{catalogMsg.text}</span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setCatalogMsg(null)} className="text-emerald-800 font-black px-1">✕</button></p>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[860px] overflow-y-auto pr-1">
           {roles.items.map(r => { const c = roleCardInfo(r, en); return <div key={r.code} data-testid="role-card" data-code={r.code} className={`p-4 rounded-2xl border space-y-3 transition-all ${roleCode === r.code ? 'border-blue-400 ring-2 ring-blue-100 bg-blue-50/20' : 'border-slate-200/80 bg-white hover:border-slate-300'} shadow-2xs`}>
             <div><h4 className="text-base font-black text-slate-900">{r.name}{r.is_system && <span className="ml-2 align-middle text-[9px] font-bold text-slate-500 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">{tx('Sistema', 'System')}</span>}</h4><p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{r.description || tx('Sin descripción registrada.', 'No description recorded.')}</p></div>
@@ -475,30 +582,36 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
               <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-100">{c.sections} {tx('secciones', 'sections')}</span>
               <span className={`px-2.5 py-1 rounded-full border ${c.modeTone}`}>{c.modeText}</span>
               <span className="px-2.5 py-1 rounded-full bg-purple-50 text-purple-800 border border-purple-100">{c.users} {tx('usuario(s)', 'user(s)')}</span>
+              <span data-testid="role-registered" className={`px-2.5 py-1 rounded-full border ${c.registered === null ? 'bg-slate-50 text-slate-500 border-slate-200' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>{c.registered === null ? tx('Sin configuración registrada', 'No configuration recorded') : tx(`${c.registered} registradas`, `${c.registered} recorded`)}</span>
+              {r.imported && <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200">{tx('Importado', 'Imported')}</span>}
             </div>
             <div className="flex items-center gap-2 pt-2 text-xs font-black">
-              <button type="button" onClick={() => setRoleCode(r.code)} className="px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl shadow-sm uppercase">{tx('Editar', 'Edit')}</button>
-              <button type="button" onClick={() => { setRDel(r); setRTyped(''); setRDelMsg(''); }} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-sm uppercase">{tx('Eliminar', 'Delete')}</button>
+              <button type="button" onClick={() => editRole(r.code)} className="px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl shadow-sm uppercase">{tx('Editar', 'Edit')}</button>
+              <button type="button" onClick={() => openRoleDel(r)} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-sm uppercase">{tx('Eliminar', 'Delete')}</button>
             </div>
           </div>; })}
           {roles.status === 'ready' && !roles.items.length && <p className="text-xs text-slate-400">{tx('No hay roles registrados.', 'No roles registered.')}</p>}
         </div>
-        <p className="text-[10.5px] text-slate-400">{tx('Secciones y modo muestran el acceso efectivo que aplica hoy el servidor (los módulos conectados exigen Master Admin).', 'Sections and mode show the effective access the server applies today (connected modules require Master Admin).')}</p>
+        <p className="text-[10.5px] text-slate-400">{tx('Secciones y modo muestran el acceso efectivo que aplica hoy el servidor (los módulos conectados exigen Master Admin); «registradas» es la configuración guardada en MariaDB, que los módulos aún no evalúan.', 'Sections and mode show the effective access the server applies today (connected modules require Master Admin); "recorded" is the configuration saved in MariaDB, which modules do not evaluate yet.')}</p>
       </div>
     </div>}
 
-    {rDel && (() => { const b = roleDeleteBlock(rDel, en); const okName = rTyped.trim() === rDel.name; return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onMouseDown={e => { if (e.target === e.currentTarget) setRDel(null); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="sf-role-del" data-testid="role-delete" className="bg-white w-full max-w-md rounded-xl shadow-2xl overflow-hidden">
-        <div className="bg-rose-600 px-5 py-3"><h2 id="sf-role-del" className="text-white font-black text-sm">{tx('Eliminar rol', 'Delete role')} · {rDel.name}</h2></div>
+    {rDel && (() => { const r = rDelLive; const b = roleDeleteBlock(r, en); const okName = rTyped.trim() === r.name; const rErr = rDelTried ? roleReasonError(rDelReason, en) : '';
+      const fieldCls = bad => `w-full px-3 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-rose-500 ${bad ? 'border-rose-400' : 'border-slate-300'}`;
+      return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onMouseDown={e => { if (e.target === e.currentTarget) closeRoleDel(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="sf-role-del" data-testid="role-delete" className="bg-white w-full max-w-md rounded-xl shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
+        <div className="bg-rose-600 px-5 py-3"><h2 id="sf-role-del" className="text-white font-black text-sm">{tx('Eliminar rol', 'Delete role')} · {r.name}</h2></div>
         <div className="p-5 space-y-3 text-xs text-slate-700">
           {b ? <p className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{b}</span></p> : <>
-            <p>{tx('El rol no tiene usuarios asignados. Escribe exactamente su nombre para confirmar.', 'The role has no assigned users. Type its exact name to confirm.')}</p>
-            <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Nombre a confirmar', 'Name to confirm')}</span><input aria-label={tx('Nombre a confirmar', 'Name to confirm')} value={rTyped} onChange={e => { setRTyped(e.target.value); setRDelMsg(''); }} autoComplete="off" placeholder={rDel.name} className="w-full px-3 py-2 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-rose-500" /></label>
-            {rDelMsg && <p role="status" className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{rDelMsg}</span></p>}
+            <p>{tx(`El rol no tiene usuarios asignados. Se eliminará de MariaDB junto con su configuración (${r.permissions?.length || 0} permiso(s) registrado(s)); la bitácora la conserva. Escribe exactamente su nombre para confirmar.`, `The role has no assigned users. It will be deleted from MariaDB with its configuration; the activity log keeps it. Type its exact name to confirm.`)}</p>
+            <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Nombre a confirmar', 'Name to confirm')}</span><input aria-label={tx('Nombre a confirmar', 'Name to confirm')} value={rTyped} onChange={e => { setRTyped(e.target.value); setRDelMsg(null); }} autoComplete="off" placeholder={r.name} className={fieldCls(false)} /></label>
+            <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the log)')} *</span><textarea aria-label={tx('Motivo de la eliminación del rol', 'Reason for deleting the role')} rows={3} maxLength={500} value={rDelReason} onChange={e => { setRDelReason(e.target.value); setRDelMsg(null); }} className={fieldCls(rErr)} />{rErr && <span role="alert" className="block text-[10.5px] text-rose-600 font-semibold mt-1">{rErr}</span>}</label>
+            <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span><input type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para eliminar el rol', 'Your password to delete the role')} value={rDelPw} maxLength={1024} onChange={e => { setRDelPw(e.target.value); setRDelMsg(null); }} className={fieldCls(false)} /></label>
           </>}
+          {rDelMsg && !(b && rDelMsg.text === b) && <p role={rDelMsg.kind === 'error' ? 'alert' : 'status'} data-testid="role-delete-msg" data-kind={rDelMsg.kind} className={`flex items-start gap-2 p-3 rounded-lg border ${rDelMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{rDelMsg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}<span>{rDelMsg.text}</span></p>}
           <div className="flex justify-end gap-2 text-xs font-bold">
-            <button type="button" onClick={() => setRDel(null)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200">{b ? tx('Entendido', 'Got it') : tx('Cancelar', 'Cancel')}</button>
-            {!b && <button type="button" disabled={!okName} onClick={() => setRDelMsg(tx(`No se eliminó el rol ${rDel.name}: eliminar roles es una escritura sin endpoint autorizado.`, `Role ${rDel.name} was not deleted: deleting roles is a write without an authorized endpoint.`))} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed">{tx('Sí, eliminar', 'Yes, delete')}</button>}
+            <button type="button" onClick={closeRoleDel} disabled={rDelBusy} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 disabled:opacity-60">{b ? tx('Entendido', 'Got it') : tx('Cancelar', 'Cancel')}</button>
+            {!b && <button type="button" disabled={!okName || rDelBusy} onClick={confirmRoleDel} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5">{rDelBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{tx('Sí, eliminar', 'Yes, delete')}</button>}
           </div>
         </div>
       </div>

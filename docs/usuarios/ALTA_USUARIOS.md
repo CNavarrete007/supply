@@ -63,7 +63,8 @@ volver a escribir. La contraseña nunca forma parte de la huella guardada en `id
 **Qué NO hace:**
 - No elimina usuarios desde la ficha. **Desde el 10 dic 2026** BLOQUEAR, ACTIVAR y ELIMINAR (lógico, sin historial) se guardan
   desde la matriz: `docs/usuarios/BLOQUEAR_ACTIVAR_ELIMINAR.md`.
-- No guarda roles (tarjeta «Roles y permisos» sigue en «no se guardó»).
+- No guarda roles desde la ficha. **Desde el 10 dic 2026** la tarjeta «Roles y permisos» guarda, edita y elimina roles
+  (`docs/usuarios/ROLES.md`; la cuenta `useradmin` pasa a 44 permisos).
 - **Los módulos todavía no evalúan los permisos por documento ni las funciones declaradas** (`permissions_enforced: false`):
   quedan registrados, pero Cotizaciones, Órdenes de Compra, etc. siguen exigiendo Master Admin.
 - No vincula empresa / contratista (el campo queda en «Sin empresa específica / uso general»).
@@ -145,7 +146,8 @@ anteriores). Si dice `SQL_ACCOUNT_MISSING`, primero hay que seguir `SEGUNDO_MAST
 ```
 
 **Paso 4 · Ampliar los permisos (UNA vez).** Ambos deben responder `"result": "PASS"`, `"grants": 21`, `"column_grants": 17`
-y `"account_status": "EXISTING_VERIFIED"`.
+y `"account_status": "EXISTING_VERIFIED"`. Con el código del 10 dic 2026 en adelante la respuesta es `"grants": 25`,
+`"column_grants": 19` (contrato de 44 con el guardado de roles: `docs/usuarios/ROLES.md`).
 
 ```powershell
 & docker.exe @compose --profile useradmin-tools run --rm useradmin-db-tools provision
@@ -188,7 +190,8 @@ antes de tocar nada (no borrar ni recrear el volumen).
 
 - Los permisos por documento y las funciones declaradas **se registran pero no se aplican** en los demás módulos todavía.
 - La persona distinta para Master Admin la confirma quien guarda; SupplyFlow no puede comprobarlo (queda en la bitácora).
-- «Guardar rol» sigue sin escritura (BLOQUEAR / ACTIVAR / ELIMINAR de la matriz se habilitaron el 10 dic 2026).
+- Roles: guardar, editar y eliminar se habilitaron el 10 dic 2026 (`docs/usuarios/ROLES.md`), igual que BLOQUEAR / ACTIVAR /
+  ELIMINAR de la matriz.
 - La fotografía se desvincula, no se borra; no hay recorte ni compresión (se guarda tal cual, ≤ 2 MB).
 - Usuarios importados con proveedor externo (`credential_state='external'`) no reciben contraseña local desde aquí
   (`EXTERNAL_IDENTITY`).

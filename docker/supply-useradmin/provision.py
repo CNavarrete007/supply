@@ -8,8 +8,12 @@ requires the exact set (any unexpected privilege is rejected).
  - Write (9 dic 2026, +20 = 38): create and update users authorized by the user — people/users INSERT, column-level UPDATE of the
    record (users: login_email, normalized_login_email, status_code; people: display_name, position_title, email, phone, active,
    photo_file_id, updated_at), user_permissions INSERT/DELETE (per-user overrides), permissions INSERT (only the fixed codes the
-   API manages), files INSERT (staff photo). No DELETE on users/people/files, no UPDATE of roles/role_permissions/permissions.
+   API manages), files INSERT (staff photo). No DELETE on users/people/files.
+ - Roles (10 dic 2026, +6 = 44): save, edit and delete roles authorized by the user — roles INSERT/DELETE, column-level UPDATE of
+   roles (name, description; never code, is_system, legacy_id or organization_id) and role_permissions INSERT/DELETE (the role's
+   configuration as fixed `section.*` / `role.*` codes). No UPDATE of permissions, no DELETE on users/people/files/permissions.
 It does not modify the schema, business records or any other account (api/auth/reqwrite/recovery keep their 77/52 contract).
+Re-running `provision` on an account with the previous contract (18 or 38) only adds what is missing.
 Usage (profile useradmin-tools): provision | verify
 """
 from __future__ import annotations
@@ -44,11 +48,18 @@ WRITE_UPDATE_COLUMNS = {
     'users': {'login_email', 'normalized_login_email', 'status_code'},
     'people': {'display_name', 'position_title', 'email', 'phone', 'active', 'photo_file_id', 'updated_at'},
 }
+# Roles: guardar, editar y eliminar roles (10 dic 2026).
+ROLE_INSERT_TABLES = {'roles', 'role_permissions'}
+ROLE_DELETE_TABLES = {'roles', 'role_permissions'}
+ROLE_UPDATE_COLUMNS = {
+    'roles': {'name', 'description'},
+}
 SELECT_TABLES = BASE_SELECT_TABLES | WRITE_SELECT_TABLES
-INSERT_TABLES = BASE_INSERT_TABLES | WRITE_INSERT_TABLES
+INSERT_TABLES = BASE_INSERT_TABLES | WRITE_INSERT_TABLES | ROLE_INSERT_TABLES
 UPDATE_TABLES = BASE_UPDATE_TABLES
-DELETE_TABLES = BASE_DELETE_TABLES | WRITE_DELETE_TABLES
-UPDATE_COLUMNS = {t: BASE_UPDATE_COLUMNS.get(t, set()) | WRITE_UPDATE_COLUMNS.get(t, set()) for t in set(BASE_UPDATE_COLUMNS) | set(WRITE_UPDATE_COLUMNS)}
+DELETE_TABLES = BASE_DELETE_TABLES | WRITE_DELETE_TABLES | ROLE_DELETE_TABLES
+_COLUMN_SETS = (BASE_UPDATE_COLUMNS, WRITE_UPDATE_COLUMNS, ROLE_UPDATE_COLUMNS)
+UPDATE_COLUMNS = {t: set().union(*(s.get(t, set()) for s in _COLUMN_SETS)) for t in set().union(*_COLUMN_SETS)}
 EXPECTED = {(table, privilege) for privilege, tables in
             [('SELECT', SELECT_TABLES), ('INSERT', INSERT_TABLES), ('UPDATE', UPDATE_TABLES), ('DELETE', DELETE_TABLES)] for table in tables}
 EXPECTED_COLUMNS = {(table, column, 'UPDATE') for table, columns in UPDATE_COLUMNS.items() for column in columns}
@@ -66,7 +77,7 @@ def query(conn, sql, args=None):
         return cursor.fetchall()
 
 def main():
-    report = {'kit': 'SupplyFlow User admin v2', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
+    report = {'kit': 'SupplyFlow User admin v3', 'action': sys.argv[1] if len(sys.argv) > 1 else '',
               'result': 'FAIL', 'time_utc': datetime.now(timezone.utc).isoformat()}
     conn = None
     try:

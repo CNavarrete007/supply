@@ -242,10 +242,9 @@ final class SupplyAuthRepository
         foreach ($this->many('SELECT rp.role_id,p.code,p.description FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.organization_id=? ORDER BY p.code', 'i', [$orgId]) as $p) {
             $permissions[(int) $p['role_id']][] = ['code' => (string) $p['code'], 'description' => (string) $p['description']];
         }
-        return array_map(static fn ($r) => [
-            'code' => $r['code'], 'name' => $r['name'], 'users' => (int) $r['user_count'],
-            'description' => $r['description'], 'is_system' => (bool) $r['is_system'], 'permissions' => $permissions[(int) $r['id']] ?? [],
-        ], $this->many('SELECT r.id,r.code,r.name,r.description,r.is_system,COUNT(ur.user_id) AS user_count FROM roles r LEFT JOIN user_roles ur ON ur.organization_id=r.organization_id AND ur.role_id=r.id WHERE r.organization_id=? GROUP BY r.id ORDER BY r.name', 'i', [$orgId]));
+        // Misma forma que las respuestas de escritura de roles (10 dic 2026): versión (huella del contenido), configuración registrada e importado.
+        return array_map(static fn ($r) => RoleWriteInput::shape($r, $permissions[(int) $r['id']] ?? [], (int) $r['user_count']),
+            $this->many('SELECT r.id,r.code,r.name,r.description,r.is_system,r.legacy_id,COUNT(ur.user_id) AS user_count FROM roles r LEFT JOIN user_roles ur ON ur.organization_id=r.organization_id AND ur.role_id=r.id WHERE r.organization_id=? GROUP BY r.id ORDER BY r.name', 'i', [$orgId]));
     }
 
     private function uuid(): string

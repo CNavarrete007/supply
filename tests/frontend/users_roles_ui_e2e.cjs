@@ -135,7 +135,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     check('Eliminar fotografía vuelve a las iniciales', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 0);
     await shot(page, 'usuarios_3_alta');
 
-    // Roles · crear o editar rol + catálogo (guardar y eliminar validan y no se aplican: no hay endpoint de roles)
+    // Roles · crear o editar rol + catálogo (solo lectura: guardar y eliminar piden confirmación y aquí nunca se envían; el guardado real lo cubre role_write_ui_e2e.cjs)
     await page.getByRole('button', { name: /Roles y permisos/ }).first().click();
     const master = roles.find(r => r.code === 'master_admin');
     const card = code => page.locator(`[data-testid="role-card"][data-code="${code}"]`);
@@ -163,8 +163,11 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Puede crear, editar, seleccionar, continuar y eliminar registros').check();
     await page.getByLabel('Solicitud / Requisición', { exact: true }).check();
     await page.getByRole('button', { name: /Guardar rol/ }).click();
-    const rm = await page.getByTestId('role-save-msg').innerText();
-    check('nuevo rol válido: código generado, secciones y NO se guarda', rm.includes('no se guardó el alta del rol Operaciones QA') && rm.includes('código operaciones_qa') && rm.includes('3 secciones') && writes.length === 0, rm);
+    const rm = await page.getByTestId('role-confirm').innerText();
+    check('nuevo rol válido: pide confirmación con código y secciones, y no envía nada sin confirmar', rm.includes('Confirmar el alta del rol') && rm.includes('código operaciones_qa') && rm.includes('3 sección(es)') && writes.length === 0, rm);
+    await page.getByTestId('role-confirm').getByRole('button', { name: 'Confirmar y guardar rol' }).click();
+    check('confirmar sin motivo: error local, sin enviar nada', (await page.getByTestId('role-save-msg').innerText()).includes('Escribe el motivo') && writes.length === 0);
+    await page.getByTestId('role-confirm').getByRole('button', { name: 'Cancelar' }).click();
     await page.getByRole('button', { name: 'Limpiar' }).click();
     check('Limpiar deja el formulario vacío', await val('Nombre del rol') === '' && !(await page.getByLabel('Inicio y Dashboard', { exact: true }).isChecked()));
     await card('buyer').getByRole('button', { name: 'Eliminar' }).click();
