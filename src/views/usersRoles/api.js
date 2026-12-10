@@ -56,5 +56,15 @@ export async function saveUser({ id = '', version = null, key, payload, photo = 
   const data = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data };
 }
+// BLOQUEAR / ACTIVAR / ELIMINAR desde la matriz (9 dic 2026): JSON {action, reason, actor_password, confirm_email}, con CSRF,
+// Idempotency-Key (la misma al reintentar la misma acción) e If-Match (versión que muestra la matriz).
+export async function userLifecycle({ id, version, key, data }) {
+  const t = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+  const r = await fetch(`/api/v1/users/${encodeURIComponent(id)}/status`, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': t.csrf_token || '', 'Idempotency-Key': key, 'If-Match': `"${version}"` },
+    body: JSON.stringify(data) });
+  const body = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data: body };
+}
 /** Fotografía privada (Master Admin o la propia persona); `version` evita mostrar una imagen anterior. */
 export const photoUrl = (id, version) => `/api/v1/users/${encodeURIComponent(id)}/photo?v=${Number(version) || 0}`;

@@ -97,7 +97,7 @@ final class ContractorReadRepository
                    COALESCE((SELECT f.storage_backend='supplyflow_catalog_private_v1' FROM files f WHERE f.id=o.logo_file_id AND f.organization_id=o.id),0) AS logo_stored,
                    p.display_name AS responsible_name,p.position_title AS responsible_position,p.email AS responsible_email,p.phone AS responsible_phone,
                    (SELECT COUNT(*) FROM people x WHERE x.organization_id=o.id AND x.active=1) AS personnel,
-                   (SELECT COUNT(*) FROM people x WHERE x.organization_id=o.id) AS personnel_total,
+                   (SELECT COUNT(*) FROM people x WHERE x.organization_id=o.id AND NOT EXISTS (SELECT 1 FROM users xu WHERE xu.person_id=x.id AND xu.organization_id=x.organization_id AND xu.status_code='deleted')) AS personnel_total,
                    (SELECT COUNT(*) FROM users u WHERE u.organization_id=o.id AND u.access_enabled=1 AND u.status_code='active') AS with_access,
                    (SELECT COUNT(*) FROM requisitions r JOIN business_entities e ON e.id=r.id AND e.organization_id=r.organization_id WHERE r.organization_id=o.id AND e.archived_at IS NULL) AS requisitions,
                    (SELECT COUNT(DISTINCT po.series_public_id) FROM purchase_orders po WHERE po.organization_id=o.id) AS purchase_orders,
@@ -149,7 +149,7 @@ final class ContractorReadRepository
                    (SELECT GROUP_CONCAT(DISTINCT ro.name ORDER BY ro.name SEPARATOR ', ') FROM user_roles ur JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id
                       WHERE ur.organization_id=u.organization_id AND ur.user_id=u.id) AS roles
             FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.organization_id=p.organization_id
-            WHERE p.organization_id=?
+            WHERE p.organization_id=? AND (u.id IS NULL OR u.status_code<>'deleted')
             ORDER BY responsible DESC,p.active DESC,p.display_name,p.id
             LIMIT 500
             SQL, [$o['primary_contact_person_id'], $org]);

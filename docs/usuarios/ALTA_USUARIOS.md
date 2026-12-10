@@ -61,8 +61,8 @@ Un reintento con la misma `Idempotency-Key` y el mismo contenido devuelve la res
 volver a escribir. La contraseña nunca forma parte de la huella guardada en `idempotency_keys` (solo un SHA-256 con la llave).
 
 **Qué NO hace:**
-- No elimina usuarios ni personas (ELIMINAR y BLOQUEAR / ACTIVAR de la matriz siguen en «no se aplicó»; usar el estatus en la
-  ficha para inactivar o bloquear).
+- No elimina usuarios desde la ficha. **Desde el 10 dic 2026** BLOQUEAR, ACTIVAR y ELIMINAR (lógico, sin historial) se guardan
+  desde la matriz: `docs/usuarios/BLOQUEAR_ACTIVAR_ELIMINAR.md`.
 - No guarda roles (tarjeta «Roles y permisos» sigue en «no se guardó»).
 - **Los módulos todavía no evalúan los permisos por documento ni las funciones declaradas** (`permissions_enforced: false`):
   quedan registrados, pero Cotizaciones, Órdenes de Compra, etc. siguen exigiendo Master Admin.
@@ -188,7 +188,7 @@ antes de tocar nada (no borrar ni recrear el volumen).
 
 - Los permisos por documento y las funciones declaradas **se registran pero no se aplican** en los demás módulos todavía.
 - La persona distinta para Master Admin la confirma quien guarda; SupplyFlow no puede comprobarlo (queda en la bitácora).
-- BLOQUEAR / ACTIVAR / ELIMINAR de la matriz y «Guardar rol» siguen sin escritura.
+- «Guardar rol» sigue sin escritura (BLOQUEAR / ACTIVAR / ELIMINAR de la matriz se habilitaron el 10 dic 2026).
 - La fotografía se desvincula, no se borra; no hay recorte ni compresión (se guarda tal cual, ≤ 2 MB).
 - Usuarios importados con proveedor externo (`credential_state='external'`) no reciben contraseña local desde aquí
   (`EXTERNAL_IDENTITY`).

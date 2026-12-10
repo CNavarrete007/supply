@@ -1,7 +1,7 @@
 // Usuarios y roles · tarjeta 2 "Matriz de usuarios": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock, emailConfirmed } from '../../src/views/usersRoles/userMatrix.mjs';
+import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock, emailConfirmed, lifecycleAction, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from '../../src/views/usersRoles/userMatrix.mjs';
 
 const A = { id: 'a', name: 'QA Admin A', email: 'qa.admin.a@x.invalid', status: 'active', access_enabled: true, credential_state: 'local_validated', role_codes: ['master_admin'], last_login_at: '2026-10-13 23:26:06.000000' };
 const B = { id: 'b', name: 'QA Comprador', email: 'qa.buyer@x.invalid', phone: '8331658967', status: 'blocked', access_enabled: true, credential_state: 'local_validated', role_codes: ['buyer'], last_login_at: null };
@@ -22,6 +22,8 @@ test('insignia, empresa y acceso', () => {
   assert.equal(accessPill(A).text, 'Acceso habilitado');
   assert.equal(accessPill(C).text, 'Sin acceso al sistema');
   assert.equal(accessPill({ ...C, access_enabled: true, credential_state: 'reset_required' }).text, 'Credencial pendiente');
+  assert.equal(accessPill(B).text, 'Acceso suspendido', 'bloqueado con su contraseña definida');
+  assert.equal(accessPill({ ...B, credential_state: 'reset_required' }).text, 'Credencial pendiente');
 });
 
 test('bloquear / activar con protecciones y motivo', () => {
@@ -42,4 +44,29 @@ test('eliminar: nunca a sí mismo ni con historial; confirmación por correo', (
   assert.equal(deleteBlock(C, null, { me: { public_id: 'z' } }), null);
   assert.equal(emailConfirmed(C, ' NUEVA@x.invalid '), true);
   assert.equal(emailConfirmed(C, 'otra@x.invalid'), false);
+});
+
+test('bloquear / activar / eliminar: acción, validación y cuerpo para el servidor', () => {
+  assert.equal(lifecycleAction('toggle', A), 'block');
+  assert.equal(lifecycleAction('toggle', B), 'activate');
+  assert.equal(lifecycleAction('delete', C), 'delete');
+  assert.match(lifecycleProblem('toggle', A, { reason: 'corto', password: 'x' }), /motivo/);
+  assert.match(lifecycleProblem('toggle', A, { reason: 'Motivo suficiente', password: '' }), /contraseña/);
+  assert.equal(lifecycleProblem('toggle', A, { reason: 'Motivo suficiente', password: 'x' }), '');
+  assert.match(lifecycleProblem('delete', C, { reason: 'Alta duplicada por error', password: 'x', typed: 'otra@x.invalid' }), /correo exacto/);
+  assert.equal(lifecycleProblem('delete', C, { reason: 'Alta duplicada por error', password: 'x', typed: ' NUEVA@x.invalid ' }), '');
+  assert.deepEqual(lifecycleBody('toggle', B, { reason: '  Reingreso   autorizado ', password: 'pw', typed: 'ignorado' }), { action: 'activate', reason: 'Reingreso autorizado', actor_password: 'pw' });
+  assert.deepEqual(lifecycleBody('delete', C, { reason: 'Alta duplicada por error', password: 'pw', typed: ' nueva@x.invalid ' }), { action: 'delete', reason: 'Alta duplicada por error', actor_password: 'pw', confirm_email: 'nueva@x.invalid' });
+});
+
+test('bloquear / activar / eliminar: mensajes de éxito y de error seguros', () => {
+  assert.match(lifecycleDone({ action: 'block', name: 'QA', email: 'q@x.invalid', sessions_revoked: 2 }), /bloqueado.*2 sesión/);
+  assert.match(lifecycleDone({ action: 'activate', name: 'QA', email: 'q@x.invalid', access_enabled: false }), /activado.*Aún no tiene acceso/);
+  assert.match(lifecycleDone({ action: 'delete', name: 'QA', email: 'q@x.invalid', sessions_revoked: 0 }), /eliminado.*correo quedó libre/);
+  const hist = { ok: false, status: 409, data: { error: { code: 'USER_HAS_HISTORY', message: 'No se elimina: tiene historial (órdenes de compra: 2).' } } };
+  assert.match(lifecycleError(hist), /órdenes de compra: 2/);
+  assert.match(lifecycleError({ status: 404, data: {} }), /ya no existe/);
+  assert.match(lifecycleError({ status: 0, data: {} }), /Sin conexión/);
+  // un código desconocido no expone el mensaje interno
+  assert.doesNotMatch(lifecycleError({ status: 503, data: { error: { code: 'X', message: 'SQLSTATE detalle interno' } } }), /SQLSTATE/);
 });

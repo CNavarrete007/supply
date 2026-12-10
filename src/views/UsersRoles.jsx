@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
-import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, photoUrl } from './usersRoles/api';
+import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl } from './usersRoles/api';
 import { AccessPanel } from './usersRoles/AccessPanel';
 import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone } from './usersRoles/userForm.mjs';
 import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock } from './usersRoles/roleForm.mjs';
-import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed } from './usersRoles/userMatrix.mjs';
+import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from './usersRoles/userMatrix.mjs';
 import {
   SECTIONS, MASTER, roleAccess, DOC_PERMISSIONS, effectivePermissions, statusKind, STATUS_LABEL, accessKind, functionsOf, accessSummary,
   filterUsers, initials, localDateTime, utcBounds, moduleLabel, actionLabel, isCritical, actorName, KPI_LABELS, applyKpiFilter, staleAccounts, adminLevel,
@@ -16,7 +16,8 @@ import {
 //  - 25 nov 2026: «Acceso y rol Master Admin» en la ficha (AccessPanel) habilita, restablece o retira el rol Master Admin de OTRA persona.
 //  - 9 dic 2026 (autorizado): tarjeta 1 guarda el alta y la actualización — ficha, contraseña TEMPORAL, rol, estatus, acceso,
 //    funciones declaradas, permisos por documento y fotografía privada (POST /users y /users/{id}).
-// Siguen bloqueados: bloquear/activar y eliminar desde la matriz, y crear o editar roles (sin endpoint autorizado).
+//  - 9 dic 2026 (autorizado): BLOQUEAR, ACTIVAR y ELIMINAR (lógico, solo sin historial) desde la matriz (POST /users/{id}/status).
+// Sigue bloqueado: crear, editar o eliminar roles (sin endpoint autorizado).
 const DASH = '—';
 const newKeyFallback = () => ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 const inputCls = 'w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all disabled:bg-slate-50 disabled:text-slate-600';
@@ -27,7 +28,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña temporal, rol, estatus, acceso, funciones, permisos por documento y fotografía), con tu contraseña como confirmación, motivo y bitácora. Siguen bloqueados: bloquear/activar y eliminar desde la matriz, y crear o editar roles. Los permisos por documento quedan registrados, pero los demás módulos aún no los evalúan (siguen exigiendo Master Admin).', 'MariaDB saving is enabled for creating and updating users (card 1). Still locked: block/activate and delete from the matrix, and creating or editing roles. Document permissions are recorded but other modules do not evaluate them yet.');
+  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña temporal, rol, estatus, acceso, funciones, permisos por documento y fotografía), y para BLOQUEAR, ACTIVAR y ELIMINAR desde la matriz (eliminar solo procede sin historial), con tu contraseña como confirmación, motivo y bitácora. Sigue bloqueado: crear, editar o eliminar roles. Los permisos por documento quedan registrados, pero los demás módulos aún no los evalúan (siguen exigiendo Master Admin).', 'MariaDB saving is enabled for creating and updating users (card 1) and for BLOCK, ACTIVATE and DELETE from the matrix (delete only without history). Still locked: creating, editing or deleting roles. Document permissions are recorded but other modules do not evaluate them yet.');
   const tabs = [
     { id: 1, emoji: '👥', title: tx('Usuarios', 'Users'), desc: tx('Alta y actualización: ficha, funciones operativas, acceso y rol.', 'Create and update: record, operational functions, access and role.') },
     { id: 2, emoji: '📋', title: tx('Matriz de usuarios', 'Users Matrix'), desc: tx('Consulta y busca las cuentas registradas y su último acceso.', 'View and search registered accounts and their last access.') },
@@ -145,19 +146,40 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const [kpi, setKpi] = useState(''); // filtro exacto abierto desde la tarjeta 4
   const openKpi = key => { setKpi(key); setTerm(''); setTab(2); };
   const [act, setAct] = useState(null); // { kind: 'toggle' | 'delete', user }
-  const [actReason, setActReason] = useState(''); const [actTyped, setActTyped] = useState(''); const [actTried, setActTried] = useState(false); const [actMsg, setActMsg] = useState('');
-  const openAct = (kind, user) => { setAct({ kind, user }); setActReason(''); setActTyped(''); setActTried(false); setActMsg(''); };
-  const confirmAct = () => {
-    if (!act) return;
+  const [actReason, setActReason] = useState(''); const [actTyped, setActTyped] = useState(''); const [actPw, setActPw] = useState(''); const [actTried, setActTried] = useState(false);
+  const [actMsg, setActMsg] = useState(null); const [actBusy, setActBusy] = useState(false); const [matrixMsg, setMatrixMsg] = useState(null);
+  const actPending = useRef(null); // misma Idempotency-Key al reintentar la MISMA acción
+  const openAct = (kind, user) => { setAct({ kind, user }); setActReason(''); setActTyped(''); setActPw(''); setActTried(false); setActMsg(null); actPending.current = null; };
+  const closeAct = () => { if (!actBusy) { setAct(null); setActPw(''); actPending.current = null; } };
+  const confirmAct = async () => {
+    if (!act || actBusy) return;
     setActTried(true);
-    if (act.kind === 'toggle') {
-      if (toggleBlock(act.user, { me, activeAdmins: summary.activeAdmins }, en) || reasonError(actReason, en)) return;
-      const verb = toggleAction(act.user) === 'block' ? tx('bloqueo', 'block') : tx('activación', 'activation');
-      setActMsg(tx(`Validado, pero no se aplicó el ${verb} de ${act.user.name}: SupplyFlow aún no tiene endpoint de escritura de usuarios; habilitarlo requiere tu autorización.`, `Validated, but the ${verb} of ${act.user.name} was not applied: SupplyFlow does not yet have a user write endpoint; enabling it requires your authorization.`));
-    } else {
-      if (userDeleteBlock(act.user, fnById.get(act.user.id), { me }, en) || !emailConfirmed(act.user, actTyped)) return;
-      setActMsg(tx(`No se eliminó ${act.user.name}: eliminar usuarios es una escritura sin endpoint autorizado.`, `${act.user.name} was not deleted: deleting users is a write without an authorized endpoint.`));
+    const u = act.user;
+    if (act.kind === 'toggle' ? toggleBlock(u, { me, activeAdmins: summary.activeAdmins }, en) : userDeleteBlock(u, fnById.get(u.id), { me }, en)) return;
+    const problem = lifecycleProblem(act.kind, u, { reason: actReason, password: actPw, typed: actTyped }, en);
+    if (problem) { setActMsg(problem === reasonError(actReason, en) ? null : { kind: 'error', text: problem }); return; } // el motivo se señala bajo su campo
+    if (ws && !ws.enabled) { setActMsg({ kind: 'error', text: tx('La administración de usuarios no está habilitada en este equipo (ver el aviso de la tarjeta Usuarios). No se envió nada.', 'User administration is not enabled on this computer. Nothing was sent.') }); return; }
+    const data = lifecycleBody(act.kind, u, { reason: actReason, password: actPw, typed: actTyped });
+    const sig = JSON.stringify([u.id, u.version, { ...data, actor_password: '' }]);
+    if (!actPending.current || actPending.current.sig !== sig) actPending.current = { sig, key: crypto.randomUUID ? crypto.randomUUID() : newKeyFallback() };
+    setActBusy(true); setActMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving in MariaDB…') });
+    let res;
+    try { res = await userLifecycle({ id: u.id, version: u.version, key: actPending.current.key, data }); }
+    catch (e) { res = { ok: false, status: 0, data: { error: { message: e.message } } }; }
+    finally { setActBusy(false); setActPw(''); } // la contraseña del administrador nunca se conserva
+    if (res.ok) {
+      const text = lifecycleDone(res.data, en);
+      actPending.current = null; setAct(null);
+      if (res.data.action === 'delete' && selectedId === u.id) setSelectedId('');
+      setMatrixMsg({ kind: 'ok', text });
+      notify({ block: tx('Usuario bloqueado', 'User blocked'), activate: tx('Usuario activado', 'User activated'), delete: tx('Usuario eliminado', 'User deleted') }[res.data.action], text, 'success');
+      setRevision(r => r + 1);
+      return;
     }
+    const code = res.data?.error?.code;
+    if (res.status === 404 || code === 'STALE_VERSION') setRevision(r => r + 1);
+    if (!['REAUTH_FAILED', 'TOO_MANY_ATTEMPTS', 'IDEMPOTENCY_IN_PROGRESS'].includes(code) && res.status !== 0 && res.status < 500) actPending.current = null;
+    setActMsg({ kind: 'error', text: lifecycleError(res, en), history: res.data?.error?.history });
   };
   const shown = useMemo(() => applyKpiFilter(filterUsers(users.items, term, fnById, en), kpi, fnById), [users.items, term, fnById, en, kpi]);
   const stale = useMemo(() => staleAccounts(users.items), [users.items]);
@@ -352,6 +374,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
           {term && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold"><button type="button" aria-label={tx('Limpiar búsqueda', 'Clear search')} onClick={() => setTerm('')} className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">✕</button></span>}</div>
         <span className="px-3 py-1.5 bg-blue-50 border border-blue-100 rounded-full text-[10.5px] font-black text-blue-900 whitespace-nowrap self-start sm:self-auto">{shown.length} {tx('mostrados', 'shown')}</span>
       </div>
+      {matrixMsg && <p role="status" data-testid="matrix-msg" data-kind={matrixMsg.kind} className="flex items-start gap-2 p-3 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /><span className="flex-1">{matrixMsg.text}</span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setMatrixMsg(null)} className="text-emerald-800 font-black px-1">✕</button></p>}
       {kpi && <div className="flex items-center gap-2 text-[11px]" data-testid="kpi-filter"><span className="text-slate-500">{tx('Filtro del resumen de acceso:', 'Access summary filter:')}</span><span className="text-xs font-bold"><button type="button" onClick={() => setKpi('')} aria-label={tx(`Quitar filtro ${KPI_LABELS[kpi][0]}`, `Remove filter ${KPI_LABELS[kpi][1]}`)} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-800 hover:bg-purple-100">{KPI_LABELS[kpi][en ? 1 : 0]} ✕</button></span></div>}
       <div className="overflow-auto max-h-[660px] rounded-2xl border border-slate-200/80 shadow-2xs"><table className="w-full text-left border-collapse min-w-[1000px]">
         <thead className="sticky top-0 z-10"><tr className="bg-blue-50/70 text-[10.5px] font-black text-slate-700 uppercase tracking-wider border-b border-slate-200">
@@ -372,25 +395,31 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
           </tr>; })}
           {!shown.length && <tr><td colSpan={7} className="py-12 text-center text-slate-400"><div className="flex flex-col items-center gap-2"><span className="text-2xl">📋</span><p className="text-xs font-semibold">{ready ? (term ? tx('Ningún usuario coincide con la búsqueda.', 'No user matches the search.') : tx('No hay usuarios registrados en el sistema.', 'No users registered in the system.')) : tx('Consultando usuarios…', 'Loading users…')}</p></div></td></tr>}
         </tbody></table></div>
-      <p className="text-[11px] text-slate-400">{tx('Las funciones operativas se observan en documentos (OC, revisiones y RFQ). Último acceso en tu hora local. Bloquear, activar y eliminar se validan, pero aún no se aplican (sin endpoint de escritura de usuarios).', 'Operational functions are observed in documents (POs, reviews and RFQs). Last access in your local time. Block, activate and delete are validated but not applied yet (no user write endpoint).')}</p>
+      <p className="text-[11px] text-slate-400">{tx('Las funciones operativas se observan en documentos (OC, revisiones y RFQ). Último acceso en tu hora local. Bloquear, activar y eliminar se guardan en MariaDB con tu contraseña y un motivo (quedan en la bitácora); eliminar solo procede sin historial.', 'Operational functions are observed in documents (POs, reviews and RFQs). Last access in your local time. Block, activate and delete are saved in MariaDB with your password and a reason (recorded in the log); delete only applies without history.')}</p>
     </div>}
 
-    {act && (() => { const u = act.user; const isToggle = act.kind === 'toggle'; const block = isToggle ? toggleBlock(u, { me, activeAdmins: summary.activeAdmins }, en) : userDeleteBlock(u, fnById.get(u.id), { me }, en); const rErr = isToggle ? reasonError(actReason, en) : ''; const blocking = isToggle && toggleAction(u) === 'block';
-      return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onMouseDown={e => { if (e.target === e.currentTarget) setAct(null); }}>
-        <div role="dialog" aria-modal="true" aria-labelledby="sf-user-act" data-testid="user-action" className="bg-white w-full max-w-md rounded-xl shadow-2xl overflow-hidden">
+    {act && (() => { const u = act.user; const isToggle = act.kind === 'toggle'; const block = isToggle ? toggleBlock(u, { me, activeAdmins: summary.activeAdmins }, en) : userDeleteBlock(u, fnById.get(u.id), { me }, en); const rErr = reasonError(actReason, en); const blocking = isToggle && toggleAction(u) === 'block';
+      const fieldCls = bad => `w-full px-3 py-2 border rounded-lg outline-none focus:ring-2 ${isToggle ? 'focus:ring-orange-400' : 'focus:ring-rose-500'} ${bad ? 'border-rose-400' : 'border-slate-300'}`;
+      const reset = setter => e => { setter(e.target.value); if (actMsg?.kind !== 'info') setActMsg(null); };
+      return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onMouseDown={e => { if (e.target === e.currentTarget) closeAct(); }}>
+        <div role="dialog" aria-modal="true" aria-labelledby="sf-user-act" data-testid="user-action" className="bg-white w-full max-w-md rounded-xl shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
           <div className={`px-5 py-3 ${isToggle ? 'bg-gradient-to-r from-amber-500 to-orange-600' : 'bg-rose-600'}`}><h2 id="sf-user-act" className="text-white font-black text-sm">{isToggle ? (blocking ? tx('Bloquear usuario', 'Block user') : tx('Activar usuario', 'Activate user')) : tx('Eliminar usuario', 'Delete user')}</h2></div>
           <div className="p-5 space-y-3 text-xs text-slate-700">
             <p className="font-bold text-slate-900">{u.name} · {u.email}</p>
             {block ? <p className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{block}</span></p> : <>
-              <p className="text-slate-600">{isToggle ? (blocking ? tx('No podrá iniciar sesión; sus documentos y su historial se conservan.', 'They will not be able to sign in; their documents and history are kept.') : tx('Podrá volver a iniciar sesión si tiene acceso habilitado y credencial activada.', 'They will be able to sign in again if access is enabled and the credential is activated.'))
-                : tx('Solo se elimina una cuenta sin historial. Escribe el correo exacto para confirmar.', 'Only an account without history is deleted. Type the exact email to confirm.')}</p>
-              {isToggle ? <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Motivo', 'Reason')} *</span><textarea aria-label={tx('Motivo', 'Reason')} rows={3} maxLength={600} value={actReason} onChange={e => { setActReason(e.target.value); setActMsg(''); }} className={`w-full px-3 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-orange-400 ${actTried && rErr ? 'border-rose-400' : 'border-slate-300'}`} />{actTried && rErr && <span role="alert" className="block text-[10.5px] text-rose-600 font-semibold mt-1">{rErr}</span>}</label>
-                : <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Correo a confirmar', 'Email to confirm')}</span><input aria-label={tx('Correo a confirmar', 'Email to confirm')} value={actTyped} onChange={e => { setActTyped(e.target.value); setActMsg(''); }} autoComplete="off" placeholder={u.email} className="w-full px-3 py-2 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-rose-500" /></label>}
-              {actMsg && <p role="status" data-testid="user-action-msg" className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{actMsg}</span></p>}
+              <p className="text-slate-600">{isToggle ? (blocking ? tx('No podrá iniciar sesión y se cerrarán sus sesiones abiertas; sus documentos y su historial se conservan.', 'They will not be able to sign in and their open sessions will be closed; documents and history are kept.') : tx('Vuelve a estar activo. Podrá iniciar sesión si tiene acceso habilitado y credencial activada.', 'Active again. They can sign in if access is enabled and the credential is activated.'))
+                : tx('Solo se elimina una cuenta sin historial (documentos, accesos ni acciones registradas); el servidor lo comprueba. Desaparece de las listas, su correo queda libre y la bitácora conserva su alta y su eliminación.', 'Only an account without history (documents, sign-ins or recorded actions) is deleted; the server checks it. It disappears from lists, its email is released and the log keeps its creation and deletion.')}</p>
+              <fieldset disabled={actBusy} className="space-y-3">
+                <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the log)')} *</span><textarea aria-label={tx('Motivo', 'Reason')} rows={3} maxLength={500} value={actReason} onChange={reset(setActReason)} className={fieldCls(actTried && rErr)} />{actTried && rErr && <span role="alert" className="block text-[10.5px] text-rose-600 font-semibold mt-1">{rErr}</span>}</label>
+                {!isToggle && <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Correo a confirmar', 'Email to confirm')} *</span><input aria-label={tx('Correo a confirmar', 'Email to confirm')} value={actTyped} onChange={reset(setActTyped)} autoComplete="off" placeholder={u.email} className={fieldCls(actTried && !emailConfirmed(u, actTyped))} /></label>}
+                <label className="block text-sm font-medium"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span><input type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para confirmar la acción', 'Your password to confirm the action')} value={actPw} maxLength={1024} onChange={reset(setActPw)} className={fieldCls(actTried && !actPw)} /></label>
+              </fieldset>
+              {actMsg && <div role={actMsg.kind === 'error' ? 'alert' : 'status'} data-testid="user-action-msg" data-kind={actMsg.kind} className={`flex items-start gap-2 p-3 rounded-lg border ${actMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{actMsg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}<div><p>{actMsg.text}</p>
+                {actMsg.history?.length > 0 && <ul data-testid="user-history" className="mt-1.5 list-disc pl-4 text-[10.5px]">{actMsg.history.map(h => <li key={h.source}>{h.label}: {h.count}</li>)}</ul>}</div></div>}
             </>}
             <div className="flex justify-end gap-2 text-xs font-bold">
-              <button type="button" onClick={() => setAct(null)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200">{block ? tx('Entendido', 'Got it') : tx('Cancelar', 'Cancel')}</button>
-              {!block && <button type="button" onClick={confirmAct} disabled={!isToggle && !emailConfirmed(u, actTyped)} className={`px-4 py-2 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed ${isToggle ? 'bg-orange-600 hover:bg-orange-700' : 'bg-rose-600 hover:bg-rose-700'}`}>{isToggle ? (blocking ? tx('Sí, bloquear', 'Yes, block') : tx('Sí, activar', 'Yes, activate')) : tx('Sí, eliminar', 'Yes, delete')}</button>}
+              <button type="button" onClick={closeAct} disabled={actBusy} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 disabled:opacity-50">{block ? tx('Entendido', 'Got it') : tx('Cancelar', 'Cancel')}</button>
+              {!block && <button type="button" onClick={confirmAct} disabled={actBusy || (!isToggle && !emailConfirmed(u, actTyped))} className={`inline-flex items-center gap-1.5 px-4 py-2 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed ${isToggle ? 'bg-orange-600 hover:bg-orange-700' : 'bg-rose-600 hover:bg-rose-700'}`}>{actBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{isToggle ? (blocking ? tx('Sí, bloquear', 'Yes, block') : tx('Sí, activar', 'Yes, activate')) : tx('Sí, eliminar', 'Yes, delete')}</button>}
             </div>
           </div>
         </div>

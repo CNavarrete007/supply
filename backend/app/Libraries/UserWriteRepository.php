@@ -20,7 +20,12 @@ use Throwable;
  * Nunca se guarda en la bitácora ni en la respuesta de idempotencia; la huella de la solicitud solo contiene
  * SHA-256(clave de idempotencia ‖ contraseña), que no permite recuperarla.
  *
- * No elimina usuarios ni personas, no borra archivos y no toca roles ni role_permissions (el catálogo de roles sigue de consulta).
+ * BLOQUEAR / ACTIVAR / ELIMINAR desde la matriz (autorizado el 9 dic 2026, lifecycle()): con los mismos 38 permisos. ELIMINAR es
+ * LÓGICO y solo procede sin historial (comprobado con la cuenta API de solo lectura): no borra filas de users, people ni files;
+ * marca status_code='deleted', quita acceso, credencial, roles y excepciones de permisos, cierra sesiones y libera el correo
+ * (normalized_login_email = 'deleted:<public_id>'; login_email conserva el original para la bitácora). Un usuario eliminado
+ * no aparece en las listas ni se puede editar, activar ni consultar su fotografía.
+ * No borra archivos y no toca roles ni role_permissions (el catálogo de roles sigue de consulta).
  * El servidor aún NO evalúa estos permisos en los demás módulos (todos exigen Master Admin): se registran para su uso posterior.
  */
 final class UserWriteRepository
@@ -37,6 +42,8 @@ final class UserWriteRepository
     /** Almacenamiento privado de las fotografías del personal (volumen writable de la API). */
     public const STORAGE = 'supplyflow_user_photo_v1';
     private const BLOCKED = ['blocked', 'locked', 'suspended'];
+    /** Estatus de un usuario eliminado lógicamente desde la matriz (users.status_code no tiene CHECK; sin migración). */
+    public const DELETED = 'deleted';
     private mysqli $db;
     private string $root;
 
@@ -475,7 +482,7 @@ final class UserWriteRepository
                 p.display_name,p.position_title,p.phone,p.active AS person_active,p.photo_file_id,LOWER(HEX(f.sha256)) AS photo_sha
                 FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id LEFT JOIN files f ON f.id=p.photo_file_id AND f.organization_id=p.organization_id
                 WHERE u.organization_id=? AND u.public_id=? FOR UPDATE', [$org, $publicId]);
-            if (! $u) {
+            if (! $u || $u['status_code'] === self::DELETED) {
                 throw new UserAccessConflict('NOT_FOUND', 'Usuario no encontrado.', 404);
             }
             $target = (int) $u['id'];
@@ -661,6 +668,124 @@ final class UserWriteRepository
         }
     }
 
+    // ---------------------------------------------------------------- matriz: bloquear, activar, eliminar
+
+    /**
+     * BLOQUEAR (estatus blocked), ACTIVAR (blocked/inactivo → active) o ELIMINAR (lógico, sin historial) a OTRO usuario.
+     * @param array{action:string,reason:string,confirm_email:?string} $in
+     * @param callable(int):array{items:list<array{source:string,label:string,count:int}>} $history historial (cuenta API), consultado con la fila bloqueada
+     */
+    public function lifecycle(int $org, int $actor, string $publicId, int $version, array $in, string $key, callable $history): array
+    {
+        $action = $in['action'];
+        $endpoint = 'users.status:' . $publicId; // una clave por usuario: reutilizarla para otra acción es conflicto
+        $keyHash = hash('sha256', $key, true);
+        $reqHash = hash('sha256', self::json(['action' => $action, 'reason' => $in['reason'], 'confirm_email' => $in['confirm_email'], 'version' => $version]), true);
+        $this->db->begin_transaction();
+        try {
+            if ($replay = $this->claim($org, $actor, $endpoint, $keyHash, $reqHash)) {
+                $this->db->commit();
+                return $replay;
+            }
+            $u = $this->one('SELECT u.id,u.public_id,u.person_id,u.login_email,u.credential_state,u.status_code,u.access_enabled,u.row_version,u.password_hash IS NOT NULL AS has_hash,
+                p.display_name,p.position_title,p.phone,p.active AS person_active,p.photo_file_id
+                FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.organization_id=? AND u.public_id=? FOR UPDATE', [$org, $publicId]);
+            if (! $u || $u['status_code'] === self::DELETED) {
+                throw new UserAccessConflict('NOT_FOUND', 'Usuario no encontrado.', 404);
+            }
+            $target = (int) $u['id'];
+            if ($target === $actor) {
+                throw new UserAccessConflict('SELF_NOT_ALLOWED', ['block' => 'No puedes bloquear tu propia cuenta.', 'activate' => 'Tu cuenta ya está activa.',
+                    'delete' => 'No puedes eliminar tu propia cuenta.'][$action]);
+            }
+            if ((int) $u['row_version'] !== $version) {
+                throw new UserAccessConflict('STALE_VERSION', 'El usuario cambió desde que se abrió la matriz. Recarga y vuelve a intentarlo.', 412);
+            }
+            $kind = self::statusKind((string) $u['status_code']);
+            $roles = $this->rows('SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id WHERE ur.organization_id=? AND ur.user_id=? ORDER BY r.code', [$org, $target]);
+            $roleCodes = array_column($roles, 'code');
+            $access = (int) $u['access_enabled'] === 1;
+            $effectiveAdmin = in_array('master_admin', $roleCodes, true) && $kind === 'active' && $access && $u['credential_state'] === 'local_validated' && (int) $u['person_active'] === 1;
+            $now = self::now();
+            // updated_at marca el inicio de las 72 h de una contraseña temporal: no se mueve si la credencial está pendiente.
+            $touch = $u['credential_state'] !== 'reset_required' ? ',updated_at=?' : '';
+            $touchArg = $touch ? [$now] : [];
+            $diff = ['reason' => $in['reason']];
+            $extra = [];
+            $revoked = 0;
+
+            if ($action === 'block') {
+                if ($kind !== 'active') {
+                    throw new UserAccessConflict('INVALID_TRANSITION', 'El usuario no está activo (ya está bloqueado o inactivo): usa ACTIVAR.');
+                }
+                if ($effectiveAdmin && $this->otherActiveAdmins($org, $target) < 1) {
+                    throw new UserAccessConflict('LAST_ADMIN', 'Es el único Master Admin activo: debe quedar al menos uno con acceso.');
+                }
+                $this->versioned("UPDATE users SET status_code='blocked'{$touch},row_version=row_version+1 WHERE id=? AND organization_id=? AND row_version=?", [...$touchArg, $target, $org, $version]);
+                $revoked = $this->revokeSessions($org, $target, 'user_blocked');
+                $diff['status'] = ['before' => $u['status_code'], 'after' => 'blocked'];
+            } elseif ($action === 'activate') {
+                if ($kind === 'active') {
+                    throw new UserAccessConflict('INVALID_TRANSITION', 'El usuario ya está activo.');
+                }
+                $this->versioned("UPDATE users SET status_code='active'{$touch},row_version=row_version+1 WHERE id=? AND organization_id=? AND row_version=?", [...$touchArg, $target, $org, $version]);
+                $diff['status'] = ['before' => $u['status_code'], 'after' => 'active'];
+                if ((int) $u['person_active'] !== 1) {
+                    $this->run('UPDATE people SET active=1,updated_at=? WHERE id=? AND organization_id=?', [$now, (int) $u['person_id'], $org]);
+                    $diff['person_active'] = ['before' => false, 'after' => true];
+                }
+            } else {
+                if ($in['confirm_email'] !== mb_strtolower((string) $u['login_email'], 'UTF-8')) {
+                    throw new UserAccessConflict('EMAIL_CONFIRMATION_MISMATCH', 'El correo escrito no coincide con el del usuario. No se eliminó.', 422);
+                }
+                if ($effectiveAdmin && $this->otherActiveAdmins($org, $target) < 1) {
+                    throw new UserAccessConflict('LAST_ADMIN', 'Es el único Master Admin activo: debe quedar al menos uno con acceso.');
+                }
+                $h = $history($target);
+                if (($h['items'] ?? null) === null) {
+                    throw new RuntimeException('USER_HISTORY_UNAVAILABLE');
+                }
+                if ($h['items'] !== []) {
+                    throw new UserAccessConflict('USER_HAS_HISTORY', 'No se elimina: ' . $u['display_name'] . ' tiene historial que debe conservarse para auditoría ('
+                        . UserActivityReadRepository::historyText($h['items']) . '). Para retirarle el acceso usa BLOQUEAR.', 409, ['history' => $h['items']]);
+                }
+                $over = [];
+                foreach ($this->rows('SELECT p.code,up.effect FROM user_permissions up JOIN permissions p ON p.id=up.permission_id WHERE up.organization_id=? AND up.user_id=? ORDER BY p.code', [$org, $target]) as $o) {
+                    $over[] = $o['code'] . ':' . $o['effect'];
+                }
+                $cred = $u['credential_state'] === 'external' ? '' : ",password_hash=NULL,credential_state='reset_required'";
+                $this->versioned("UPDATE users SET status_code='deleted',access_enabled=0,normalized_login_email=?{$cred},updated_at=?,row_version=row_version+1 WHERE id=? AND organization_id=? AND row_version=?",
+                    ['deleted:' . $u['public_id'], $now, $target, $org, $version]);
+                $this->run('UPDATE people SET active=0,updated_at=? WHERE id=? AND organization_id=?', [$now, (int) $u['person_id'], $org]);
+                $this->run('DELETE FROM user_permissions WHERE organization_id=? AND user_id=?', [$org, $target]);
+                $this->run('DELETE FROM user_roles WHERE organization_id=? AND user_id=?', [$org, $target]);
+                $revoked = $this->revokeSessions($org, $target, 'user_deleted');
+                $diff += ['name' => $u['display_name'], 'email' => $u['login_email'], 'position' => $u['position_title'], 'phone' => $u['phone'],
+                    'role' => implode(',', $roleCodes), 'status' => ['before' => $u['status_code'], 'after' => self::DELETED],
+                    'access_enabled' => ['before' => $access, 'after' => false], 'permission_overrides_removed' => $over,
+                    'temporary_credential_removed' => (bool) (int) $u['has_hash'] && $cred !== '', 'photo_file_kept' => $u['photo_file_id'] !== null,
+                    'email_released' => true, 'history_checked' => 'sin historial'];
+                $extra = ['deleted' => true, 'email_released' => true];
+            }
+            $this->audit($org, $actor, $target, 'users.' . $action, $diff + ['logins_closed' => $revoked, 'user' => $u['public_id']]);
+            $out = $this->present($org, $target);
+            $response = $out + $extra + ['action' => $action, 'sessions_revoked' => $revoked, 'replayed' => false];
+            $this->finish($org, $actor, $endpoint, $keyHash, 200, $response);
+            $this->db->commit();
+            return $response;
+        } catch (Throwable $e) {
+            $this->db->rollback();
+            throw $e;
+        }
+    }
+
+    private function versioned(string $sql, array $args): void
+    {
+        if ($this->run($sql, $args) !== 1) {
+            throw new UserAccessConflict('STALE_VERSION', 'El usuario cambió desde que se abrió la matriz. Recarga y vuelve a intentarlo.', 412);
+        }
+    }
+
     // ---------------------------------------------------------------- fotografía
 
     /**
@@ -671,7 +796,7 @@ final class UserWriteRepository
     {
         $f = $this->one('SELECT f.storage_backend,f.storage_key,f.detected_mime,f.size_bytes,LOWER(HEX(f.sha256)) AS sha,f.scan_status FROM users u
             JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id JOIN files f ON f.id=p.photo_file_id AND f.organization_id=p.organization_id
-            WHERE u.organization_id=? AND u.public_id=?', [$org, $publicId]);
+            WHERE u.organization_id=? AND u.public_id=? AND u.status_code<>\'deleted\'', [$org, $publicId]);
         if (! $f) {
             throw new UserAccessConflict('PHOTO_NOT_FOUND', 'El usuario no tiene fotografía registrada.', 404);
         }

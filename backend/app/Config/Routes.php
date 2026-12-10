@@ -19,6 +19,7 @@ $routes->post('api/v1/users/(:segment)/access', 'UserAccessController::access/$1
 $routes->get('api/v1/users/write-status', 'UserWriteController::status');
 $routes->post('api/v1/users', 'UserWriteController::create');
 $routes->post('api/v1/users/(:segment)', 'UserWriteController::update/$1');
+$routes->post('api/v1/users/(:segment)/status', 'UserWriteController::lifecycle/$1');
 $routes->get('api/v1/users/(:segment)/photo', 'UserWriteController::photo/$1');
 $routes->get('api/v1/roles', 'UserDirectoryController::roles');
 // Usuarios y roles: functions observed in documents and audit log, Master Admin only, read-only.

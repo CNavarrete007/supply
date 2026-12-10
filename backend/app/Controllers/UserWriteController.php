@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\SupplyAuthRepository;
 use App\Libraries\UserAccessConflict;
+use App\Libraries\UserActivityReadRepository;
 use App\Libraries\UserWriteInput;
 use App\Libraries\UserWriteRepository;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -19,6 +20,9 @@ use Throwable;
  *  - POST api/v1/users                   alta: multipart «payload» (JSON) + «photo» opcional (PNG/JPG/WebP ≤ 2 MB).
  *  - POST api/v1/users/{id}              actualización: igual, con If-Match "row_version".
  *  - GET  api/v1/users/{id}/photo        fotografía privada (Master Admin, o la propia persona), verificada por SHA-256.
+ *  - POST api/v1/users/{id}/status       BLOQUEAR / ACTIVAR / ELIMINAR desde la matriz (autorizado el 9 dic 2026): JSON
+ *                                        {action, reason, actor_password, confirm_email}, con If-Match. ELIMINAR es lógico y solo
+ *                                        procede sin historial (comprobado en todas las llaves foráneas con la cuenta API).
  * Escrituras con CSRF, Idempotency-Key, REAUTENTICACIÓN (contraseña del administrador, 5 fallos / 15 min compartidos con la
  * gestión de acceso) y motivo; bitácora sin contraseñas. La contraseña escrita es TEMPORAL (cambio obligatorio al entrar, 72 h).
  */
@@ -34,10 +38,13 @@ final class UserWriteController extends BaseController
         if ($e instanceof UserAccessConflict) {
             $field = ['EMAIL_TAKEN' => 'email', 'ROLE_UNKNOWN' => 'role', 'PASSWORD_REQUIRED' => 'password', 'PASSWORD_NOT_ALLOWED' => 'password',
                 'EXTERNAL_IDENTITY' => 'password', 'DISTINCT_PERSON_REQUIRED' => 'distinct_person', 'PHOTO_IN_OTHER_MODULE' => 'photo'][$e->errorCode] ?? null;
-            return $this->fail($e->status, $e->errorCode, $e->getMessage(), $field ? ['field' => $field] : []);
+            return $this->fail($e->status, $e->errorCode, $e->getMessage(), ($field ? ['field' => $field] : []) + $e->extra);
         }
         if ($r = $this->accountError($e)) {
             return $r;
+        }
+        if ($e instanceof RuntimeException && str_starts_with($e->getMessage(), 'USER_HISTORY_')) {
+            return $this->fail(503, 'USER_HISTORY_UNAVAILABLE', 'No se pudo comprobar el historial del usuario. No se eliminó.');
         }
         if ($e instanceof RuntimeException && $e->getMessage() === 'USER_PHOTO_STORAGE_UNAVAILABLE') {
             return $this->fail(503, 'USER_PHOTO_STORAGE_UNAVAILABLE', 'No se pudo guardar la fotografía en el almacenamiento privado de la API. No se aplicaron cambios.');
@@ -169,6 +176,71 @@ final class UserWriteController extends BaseController
         [$in, $photo, $key] = $p;
         try {
             $out = (new UserWriteRepository())->update((int) $this->actor['organization_id'], (int) $this->actor['id'], $id, (int) $m[1], $in, $photo, $key);
+            return $this->reply(200, $out);
+        } catch (Throwable $e) {
+            return $this->writeError($e);
+        }
+    }
+
+    /**
+     * BLOQUEAR / ACTIVAR / ELIMINAR (lógico) a OTRO usuario desde la matriz. JSON con CSRF, Idempotency-Key, If-Match,
+     * reautenticación y motivo. ELIMINAR además exige el correo exacto y que el usuario no tenga historial.
+     */
+    public function lifecycle(string $id): ResponseInterface
+    {
+        $id = strtolower($id);
+        if (preg_match(self::UUID, $id) !== 1) {
+            return $this->fail(404, 'NOT_FOUND', 'Usuario no encontrado.');
+        }
+        if ($denied = $this->authorize()) {
+            return $denied;
+        }
+        if (! $this->csrf()) {
+            return $this->fail(403, 'CSRF_INVALID', 'Solicitud no autorizada.');
+        }
+        if ($this->request->getGet() !== []) {
+            return $this->fail(422, 'INVALID_REQUEST', 'Parámetros no admitidos.');
+        }
+        if (! str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')), 'application/json')) {
+            return $this->fail(415, 'JSON_REQUIRED', 'Se requiere application/json.');
+        }
+        if (preg_match('/^"([1-9][0-9]{0,15})"$/D', $this->request->getHeaderLine('If-Match'), $m) !== 1) {
+            return $this->fail(428, 'VERSION_REQUIRED', 'Se necesita la versión vigente del usuario.');
+        }
+        $key = $this->request->getHeaderLine('Idempotency-Key');
+        if (preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/Di', $key) !== 1) {
+            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud.');
+        }
+        try {
+            $in = UserWriteInput::status($this->request->getBody());
+        } catch (InvalidArgumentException $e) {
+            $field = $e->getMessage();
+            return $this->fail(422, 'INVALID_USER', $field === 'body' ? 'Solicitud no válida.' : UserWriteInput::message($field), ['field' => $field]);
+        }
+        try {
+            if (! $this->reauthAllowed(null)) {
+                return $this->fail(429, 'TOO_MANY_ATTEMPTS', 'Demasiados intentos de confirmación. Espera 15 minutos.');
+            }
+            $me = (new SupplyAuthRepository())->authenticate(mb_strtolower((string) $this->actor['email'], 'UTF-8'), $in['actor_password']);
+            if (! $me || (int) $me['id'] !== (int) $this->actor['id']) {
+                $this->reauthAllowed(true);
+                return $this->fail(403, 'REAUTH_FAILED', 'Tu contraseña no es correcta. No se aplicaron cambios.', ['field' => 'actor_password']);
+            }
+            $this->reauthAllowed(false);
+        } catch (Throwable) {
+            return $this->fail(503, 'AUTH_UNAVAILABLE', 'No es posible confirmar tu contraseña en este momento. No se aplicaron cambios.');
+        }
+        $org = (int) $this->actor['organization_id'];
+        // Historial con la cuenta API (solo lectura), consultado mientras la fila del usuario está bloqueada en la transacción.
+        $history = static function (int $target) use ($org, $id): array {
+            $h = (new UserActivityReadRepository())->history($org, $id);
+            if ($h === null || $h['user_id'] !== $target) {
+                throw new RuntimeException('USER_HISTORY_UNAVAILABLE');
+            }
+            return $h;
+        };
+        try {
+            $out = (new UserWriteRepository())->lifecycle($org, (int) $this->actor['id'], $id, (int) $m[1], $in, strtolower($key), $history);
             return $this->reply(200, $out);
         } catch (Throwable $e) {
             return $this->writeError($e);

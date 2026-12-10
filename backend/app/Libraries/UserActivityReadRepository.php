@@ -37,6 +37,81 @@ final class UserActivityReadRepository
         return $result->getResultArray();
     }
 
+    /**
+     * Referencias que NO son historial al eliminar un usuario: su propia persona, sus roles y excepciones de permisos y los
+     * eventos de la bitácora QUE LO DESCRIBEN (su alta, sus cambios). Todo lo demás que apunte al usuario o a su persona sí lo es.
+     */
+    private const OWN_REFERENCES = ['users.person_id', 'user_roles.user_id', 'user_permissions.user_id', 'audit_events.subject_user_id'];
+    /** Etiqueta (español) de cada fuente de historial, por tabla o tabla.columna. */
+    private const HISTORY_LABELS = [
+        'users.last_login_at' => 'accesos registrados', 'users.legacy_id' => 'registro importado del sistema anterior', 'legacy_id_map' => 'registro importado del sistema anterior',
+        'auth_sessions' => 'inicios de sesión', 'audit_events' => 'acciones en la bitácora', 'idempotency_keys' => 'operaciones registradas',
+        'purchase_orders' => 'órdenes de compra', 'purchase_order_modification_requests' => 'solicitudes de modificación de OC', 'rfqs' => 'RFQ',
+        'requisitions' => 'requisiciones', 'requisition_reviews' => 'requisiciones', 'requisition_change_commercial_assessments' => 'control de cambios',
+        'requisition_change_commercial_executions' => 'control de cambios', 'requisition_change_commercial_execution_reviews' => 'control de cambios',
+        'customer_quote_versions' => 'cotizaciones al cliente', 'customer_quote_decisions' => 'cotizaciones al cliente', 'signature_evidence' => 'firmas',
+        'workflow_events' => 'eventos de documentos', 'notifications' => 'notificaciones', 'files' => 'archivos', 'business_entities' => 'registros de documentos',
+        'service_orders' => 'servicios operativos', 'user_permissions.granted_by' => 'permisos otorgados a otras personas', 'email_delivery_logs' => 'envíos registrados',
+        'organizations' => 'contacto principal de una empresa', 'contractor_companies' => 'empresas contratistas', 'organization_settings' => 'configuración',
+    ];
+
+    /**
+     * Historial de un usuario (para ELIMINAR desde la matriz, 9 dic 2026): cuenta las filas de TODAS las llaves foráneas que apuntan
+     * a users.id o a people.id (descubiertas en information_schema, así que incluye tablas futuras), salvo OWN_REFERENCES, más
+     * accesos registrados y origen importado. Solo lectura con la cuenta API. Null si el usuario no existe.
+     * @return array{user_id:int,items:list<array{source:string,label:string,count:int}>}|null
+     */
+    public function history(int $org, string $publicId): ?array
+    {
+        $u = $this->rows('SELECT id,person_id,legacy_namespace,legacy_id,last_login_at FROM users WHERE organization_id=? AND public_id=?', [$org, $publicId])[0] ?? null;
+        if (! $u) {
+            return null;
+        }
+        $refs = $this->rows("SELECT TABLE_NAME AS t,COLUMN_NAME AS c,REFERENCED_TABLE_NAME AS r FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME IN ('users','people') AND REFERENCED_COLUMN_NAME='id'
+            ORDER BY TABLE_NAME,COLUMN_NAME");
+        $parts = [];
+        $binds = [];
+        foreach ($refs as $ref) {
+            $src = $ref['t'] . '.' . $ref['c'];
+            if (in_array($src, self::OWN_REFERENCES, true) || preg_match('/^[a-z0-9_]+\.[a-z0-9_]+$/D', $src) !== 1) {
+                continue;
+            }
+            $parts[] = "SELECT '{$src}' AS src,COUNT(*) AS n FROM `{$ref['t']}` WHERE `{$ref['c']}`=?";
+            $binds[] = $ref['r'] === 'users' ? (int) $u['id'] : (int) $u['person_id'];
+        }
+        if (count($parts) < 10) {
+            throw new RuntimeException('USER_HISTORY_SCHEMA_UNAVAILABLE'); // nunca «sin historial» por no ver el esquema
+        }
+        $found = [];
+        foreach ($this->rows(implode(' UNION ALL ', $parts), $binds) as $r) {
+            if ((int) $r['n'] > 0) {
+                $found[(string) $r['src']] = (int) $r['n'];
+            }
+        }
+        if ($u['legacy_id'] !== null || $u['legacy_namespace'] !== null) {
+            $found['users.legacy_id'] = 1;
+        }
+        if ($u['last_login_at'] !== null) {
+            $found['users.last_login_at'] = 1;
+        }
+        $items = [];
+        foreach ($found as $src => $n) {
+            $items[] = ['source' => $src, 'label' => self::HISTORY_LABELS[$src] ?? self::HISTORY_LABELS[explode('.', $src)[0]] ?? explode('.', $src)[0], 'count' => $n];
+        }
+        return ['user_id' => (int) $u['id'], 'items' => $items];
+    }
+
+    /** «órdenes de compra: 2; inicios de sesión: 3» (agrupado por etiqueta). */
+    public static function historyText(array $items): string
+    {
+        $by = [];
+        foreach ($items as $i) {
+            $by[$i['label']] = ($by[$i['label']] ?? 0) + (int) $i['count'];
+        }
+        return implode('; ', array_map(static fn (string $l, int $n): string => "{$l}: {$n}", array_keys($by), array_values($by)));
+    }
+
     /** @return list<array<string,mixed>> */
     public function functions(int $org): array
     {
@@ -49,7 +124,7 @@ final class UserActivityReadRepository
               (SELECT COUNT(*) FROM rfqs f WHERE f.organization_id=u.organization_id AND f.internal_contact_user_id=u.id) AS rfq_contact,
               (SELECT COUNT(*) FROM audit_events ae WHERE ae.organization_id=u.organization_id AND ae.actor_user_id=u.id) AS audit_actions,
               (SELECT MAX(COALESCE(ae.occurred_at,ae.recorded_at)) FROM audit_events ae WHERE ae.organization_id=u.organization_id AND ae.actor_user_id=u.id) AS last_activity_at
-            FROM users u WHERE u.organization_id=? ORDER BY u.id
+            FROM users u WHERE u.organization_id=? AND u.status_code<>'deleted' ORDER BY u.id
             SQL, [$org]);
         return array_map(static function (array $r): array {
             foreach (['po_buyer', 'po_preparer', 'po_authorizer', 'review_buyer', 'rfq_contact', 'audit_actions'] as $k) {

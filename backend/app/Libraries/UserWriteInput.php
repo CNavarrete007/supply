@@ -30,6 +30,8 @@ final class UserWriteInput
         'preparer' => ['function.preparer', 'Función operativa declarada: Preparó / Revisó (OC y cotizaciones)'],
         'authorizer' => ['function.authorizer', 'Función operativa declarada: Autorizó (órdenes y cotizaciones)'],
     ];
+    /** Acciones de la matriz de usuarios (9 dic 2026). */
+    public const LIFECYCLE = ['block', 'activate', 'delete'];
     public const PHOTO_MAX = 2 * 1024 * 1024;
     public const PASSWORD_MIN = 8;
     private const KEYS = ['name', 'email', 'position', 'phone', 'role', 'status', 'access', 'password', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
@@ -155,6 +157,45 @@ final class UserWriteInput
     }
 
     /**
+     * BLOQUEAR / ACTIVAR / ELIMINAR desde la matriz (9 dic 2026): cuerpo JSON {action, reason, actor_password, confirm_email}.
+     * El correo de confirmación solo se admite (y se exige) al eliminar.
+     * @return array{action:string,reason:string,actor_password:string,confirm_email:?string}
+     */
+    public static function status(mixed $raw): array
+    {
+        if (! is_string($raw) || $raw === '' || strlen($raw) > 8192) {
+            throw new InvalidArgumentException('body');
+        }
+        try {
+            $j = json_decode($raw, true, 4, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new InvalidArgumentException('body');
+        }
+        if (! is_array($j) || array_is_list($j) || array_diff(array_keys($j), ['action', 'reason', 'actor_password', 'confirm_email']) !== []) {
+            throw new InvalidArgumentException('body');
+        }
+        $action = $j['action'] ?? null;
+        if (! in_array($action, self::LIFECYCLE, true)) {
+            throw new InvalidArgumentException('action');
+        }
+        $reason = self::text($j['reason'] ?? null, 'reason', 10, 500);
+        $actor = $j['actor_password'] ?? null;
+        if (! is_string($actor) || $actor === '' || strlen($actor) > 1024) {
+            throw new InvalidArgumentException('actor_password');
+        }
+        $confirm = $j['confirm_email'] ?? null;
+        if ($action === 'delete') {
+            if (! is_string($confirm) || ($confirm = trim($confirm)) === '' || strlen($confirm) > 254 || ! preg_match('//u', $confirm) || preg_match('/[\x00-\x1F\x7F]/', $confirm)) {
+                throw new InvalidArgumentException('confirm_email');
+            }
+            $confirm = mb_strtolower($confirm, 'UTF-8');
+        } elseif ($confirm !== null) {
+            throw new InvalidArgumentException('confirm_email');
+        }
+        return ['action' => $action, 'reason' => $reason, 'actor_password' => $actor, 'confirm_email' => $confirm];
+    }
+
+    /**
      * Fotografía: PNG, JPEG o WebP reconocida por su contenido (no por el nombre ni por el tipo declarado), ≤ 2 MB y legible como imagen.
      * @return array{bytes:string,size:int,sha256:string,mime:string,name:string,width:int,height:int}
      */
@@ -201,6 +242,8 @@ final class UserWriteInput
             'distinct_person' => 'Datos no válidos.',
             'actor_password' => 'Escribe tu contraseña para confirmar.',
             'reason' => 'Escribe el motivo (10 a 500 caracteres).',
+            'action' => 'Acción no válida: se admite bloquear, activar o eliminar.',
+            'confirm_email' => 'Escribe el correo exacto del usuario para confirmar la eliminación.',
             'photo_empty' => 'El archivo de la fotografía está vacío.',
             'photo_size' => 'La fotografía no debe exceder 2 MB.',
             'photo_type' => 'La fotografía debe ser una imagen PNG, JPG o WebP válida (mínimo 16×16 píxeles).',

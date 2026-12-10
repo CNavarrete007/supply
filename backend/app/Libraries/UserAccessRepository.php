@@ -11,7 +11,7 @@ use Throwable;
 
 final class UserAccessConflict extends RuntimeException
 {
-    public function __construct(public readonly string $errorCode, string $message, public readonly int $status = 409)
+    public function __construct(public readonly string $errorCode, string $message, public readonly int $status = 409, public readonly array $extra = [])
     {
         parent::__construct($message);
     }
@@ -221,7 +221,7 @@ final class UserAccessRepository
                 [$org, $actor, $endpoint, $keyHash, $requestHash]);
             $u = $this->one('SELECT u.id,u.public_id,u.login_email,u.password_hash IS NOT NULL AS has_hash,u.credential_state,u.access_enabled,u.status_code,u.row_version,p.active AS person_active,p.display_name
                 FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.organization_id=? AND u.public_id=? FOR UPDATE', [$org, $publicId]);
-            if (! $u) {
+            if (! $u || $u['status_code'] === UserWriteRepository::DELETED) {
                 throw new UserAccessConflict('NOT_FOUND', 'Usuario no encontrado.', 404);
             }
             $target = (int) $u['id'];

@@ -139,6 +139,7 @@ const ACTION_LABELS = {
   'requisition.rf1.regularize': ['Regularización de requisición', 'Requisition regularized'],
   'requisition.draft.create': ['Alta de borrador', 'Draft created'], 'requisition.draft.update': ['Edición de borrador', 'Draft updated'],
   'users.create': ['Alta de usuario', 'User created'], 'users.update': ['Actualización de usuario', 'User updated'],
+  'users.block': ['Bloqueo de usuario', 'User blocked'], 'users.activate': ['Activación de usuario', 'User activated'], 'users.delete': ['Eliminación de usuario', 'User deleted'],
   'users.access.grant_master_admin': ['Habilitar Master Admin', 'Master Admin granted'], 'users.access.reset_password': ['Restablecer contraseña temporal', 'Temporary password reset'],
   'users.access.revoke_master_admin': ['Retirar Master Admin', 'Master Admin revoked'], 'auth.password.change': ['Cambio de contraseña', 'Password change'],
 };

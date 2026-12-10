@@ -55,14 +55,14 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const la = buyer.last_login_at ? new Date(String(buyer.last_login_at).replace(' ', 'T').replace(/(\.\d{3})\d*$/, '$1') + 'Z').toLocaleString('es-MX') : 'Sin accesos registrados';
     check('último acceso en formato local (dd/mm/aaaa, h:mm:ss)', rb.includes(la), `${la} | ${rb}`);
     check('acciones EDITAR, BLOQUEAR y ELIMINAR habilitadas', await row(buyer.name).getByRole('button', { name: 'Editar' }).isEnabled() && await row(buyer.name).getByRole('button', { name: 'Bloquear' }).isEnabled() && await row(buyer.name).getByRole('button', { name: 'Eliminar' }).isEnabled());
-    // BLOQUEAR: motivo obligatorio; validado pero no aplicado
+    // BLOQUEAR: motivo y contraseña obligatorios; aquí solo se valida (el guardado real lo prueba user_lifecycle_ui_e2e.cjs)
     await row(buyer.name).getByRole('button', { name: 'Bloquear' }).click();
     const dlg = page.getByTestId('user-action'); await dlg.waitFor();
     await dlg.getByRole('button', { name: 'Sí, bloquear' }).click();
     check('bloquear exige motivo (mínimo 10)', await dlg.getByText('Describe el motivo (mínimo 10 caracteres).').count() === 1);
     await dlg.getByRole('textbox', { name: 'Motivo' }).fill('Baja temporal sintética de prueba');
     await dlg.getByRole('button', { name: 'Sí, bloquear' }).click();
-    check('bloquear validado pero NO aplicado (sin endpoint)', (await dlg.getByTestId('user-action-msg').innerText()).includes('no se aplicó el bloqueo') && writes.length === 0);
+    check('bloquear exige tu contraseña: error local sin enviar nada', (await dlg.getByTestId('user-action-msg').innerText()).includes('Escribe tu contraseña para confirmar.') && writes.length === 0);
     await dlg.getByRole('button', { name: 'Cancelar' }).click();
     // Protección: no bloquear la propia cuenta
     await row('QA Admin A').getByRole('button', { name: 'Bloquear' }).click();
@@ -131,6 +131,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const nm = await page.getByTestId('user-confirm').innerText();
     check('alta válida: pide confirmación (motivo y tu contraseña) y no envía nada sin confirmar', nm.includes('Confirmar el alta') && nm.includes('Persona Sintética QA') && nm.includes('sin acceso al sistema') && writes.length === 0, nm);
     await page.getByRole('button', { name: 'Eliminar fotografía' }).click();
+    await form.getByRole('img', { name: 'Vista previa de la fotografía' }).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
     check('Eliminar fotografía vuelve a las iniciales', await form.getByRole('img', { name: 'Vista previa de la fotografía' }).count() === 0);
     await shot(page, 'usuarios_3_alta');
 
@@ -143,6 +144,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
       && (await card('buyer').innerText()).includes('0 secciones') && (await page.getByTestId('roles-badge').innerText()) === `${roles.length} roles`);
     check('nuevo rol: modo nueva captura con Inicio y Ayuda marcados', /Modo nueva captura activo/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Inicio y Dashboard', { exact: true }).isChecked() && await page.getByLabel('Ayuda e Instructivo', { exact: true }).isChecked() && !(await page.getByLabel('Clientes', { exact: true }).isChecked()));
     await card('master_admin').getByRole('button', { name: 'Editar' }).click();
+    await page.getByTestId('role-mode').filter({ hasText: 'Modo edición' }).waitFor({ timeout: 5000 }).catch(() => {});
+    for (let i = 0; i < 25 && !(await val('Nombre del rol') === master.name && await page.getByLabel('Clientes', { exact: true }).isChecked()); i++) await page.waitForTimeout(200); // el formulario se precarga en un efecto
     check('editar rol: acceso efectivo por sección precargado', await val('Nombre del rol') === master.name && /Modo edición: Master Admin \(master_admin\)/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Clientes', { exact: true }).isChecked() && !(await page.getByLabel('Flujo del Proceso', { exact: true }).isChecked()));
     await page.getByRole('button', { name: /Guardar rol/ }).click();
     check('editar sin cambios: "No hay cambios que guardar"', (await page.getByTestId('role-save-msg').innerText()).includes('No hay cambios'));
