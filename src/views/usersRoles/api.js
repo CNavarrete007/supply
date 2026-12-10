@@ -31,17 +31,6 @@ export function auditEvents(filters = {}, signal) {
   return getJson(`/api/v1/audit-events?${params}`, signal);
 }
 
-export const accessStatus = signal => getJson('/api/v1/users/access-status', signal);
-/** Same `key` when retrying the same operation (the server replays it; a temporary password is never shown twice). */
-export async function userAccess({ id, version, key, data }) {
-  const t = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
-  const r = await fetch(`/api/v1/users/${encodeURIComponent(id)}/access`, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': t.csrf_token || '', 'Idempotency-Key': key, 'If-Match': `"${version}"` },
-    body: JSON.stringify(data) });
-  const body = await r.json().catch(() => ({}));
-  return { ok: r.ok, status: r.status, data: body };
-}
-
 // Alta y actualización de usuarios (9 dic 2026): multipart «payload» (JSON) + «photo» opcional, con CSRF, Idempotency-Key y,
 // al actualizar, If-Match. La misma `key` al reintentar la MISMA operación (el servidor la repite sin duplicar).
 export const writeStatus = signal => getJson('/api/v1/users/write-status', signal);

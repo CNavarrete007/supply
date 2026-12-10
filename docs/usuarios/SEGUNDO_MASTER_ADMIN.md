@@ -1,5 +1,18 @@
 # Usuarios y roles · Segundo Master Admin y cambio de contraseña (25 nov 2026)
 
+> **Actualización (10 dic 2026):** a petición del usuario se **retiró de la ficha** el panel «Acceso y rol Master Admin». Lo que
+> hacía se hace ahora con la propia ficha y «Guardar usuario» (`docs/usuarios/ALTA_USUARIOS.md`):
+> - **Habilitar como Master Admin:** elige a la persona, pon «Rol de acceso» = Master Admin, marca «Permitir acceso al sistema» y
+>   escribe una **contraseña temporal** (vence en 72 h; al entrar debe cambiarla). En la confirmación escribe el motivo y tu
+>   contraseña y marca «Confirmo que el nuevo Master Admin es una persona distinta».
+> - **Restablecer contraseña temporal:** escribe una nueva en «Contraseña» y guarda (se cierran sus sesiones).
+> - **Retirar Master Admin:** cambia su rol (y, si no debe entrar, desmarca el acceso) y guarda (se cierran sus sesiones).
+>
+> Las mismas reglas siguen en el servidor: reautenticación, motivo, nunca la propia cuenta y al menos un Master Admin activo.
+> El endpoint `POST /api/v1/users/{id}/access` sigue en la API (y su prueba HTTP), pero ya ninguna pantalla lo usa. El cambio de
+> contraseña del primer acceso y «¿Cambiar contraseña?» del inicio de sesión no cambian. Las secciones de abajo describen el
+> panel tal como era.
+
 ## Para qué
 
 Control de cambios (Solicitud / Requisición, tarjeta 6) exige que **otro** Master Admin revise y apruebe o rechace cada
@@ -161,7 +174,7 @@ automáticamente si existe su secreto.
 | Prueba | Tipo | Resultado (sandbox sintético) |
 |---|---|---|
 | `tests/user_access_http_check.py` | HTTP, **escribe** (`SF_SYNTHETIC_WRITES=1`, objetivo sintético `qa.reviewer.c`) | 34/34 (dos corridas seguidas) |
-| `tests/frontend/user_access_ui_e2e.cjs` | Navegador, **escribe**: panel, temporal, primer acceso, Control de cambios, retiro | 18/18 (dos corridas seguidas) |
+| `tests/frontend/user_access_ui_e2e.cjs` | Navegador, **escribe**. Desde el 10 dic 2026 sin panel: segundo Master Admin con la ficha (persona distinta), primer acceso, Control de cambios, 412 y retiro con la ficha; usuario sintético propio por corrida | 14/14 (antes 18/18 con el panel) |
 | `tests/useradmin_contract_check.py` | Contrato de permisos PHP ↔ `provision.py` | 6/6 |
 | `tests/frontend/user_access_model.test.mjs` | Lógica pura | 4/4 |
 | Vencimiento de la temporal (simulado en el sandbox, 73 h) | Manual | `TEMPORARY_PASSWORD_EXPIRED` en login y en cambio |

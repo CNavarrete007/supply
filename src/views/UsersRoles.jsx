@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
 import { allUsers, listRoles, userFunctions, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest } from './usersRoles/api';
-import { AccessPanel } from './usersRoles/AccessPanel';
 import { FUNCTIONS, STATUSES, PHOTO_TYPES, PASSWORD_MIN, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, confirmProblem, userPayload, saveError, saveDone } from './usersRoles/userForm.mjs';
 import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from './usersRoles/roleForm.mjs';
 import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from './usersRoles/userMatrix.mjs';
@@ -13,7 +12,8 @@ import {
 // Usuarios y roles · diseño Grupo Gerez (5 tarjetas) conectado a MariaDB.
 // Fuentes (GET, solo Master Admin): /users (todas las páginas), /roles, /users/functions y /audit-events.
 // Escritura con la cuenta dedicada useradmin (reautenticación, motivo, If-Match, Idempotency-Key y bitácora):
-//  - 25 nov 2026: «Acceso y rol Master Admin» en la ficha (AccessPanel) habilita, restablece o retira el rol Master Admin de OTRA persona.
+//  - 10 dic 2026: se retiró de la ficha el bloque «Acceso y rol Master Admin» (AccessPanel, 25 nov 2026) a petición del usuario: la
+//    ficha ya asigna o retira el rol Master Admin, el acceso y la contraseña temporal con «Guardar usuario».
 //  - 9 dic 2026 (autorizado): tarjeta 1 guarda el alta y la actualización — ficha, contraseña TEMPORAL, rol, estatus, acceso,
 //    funciones declaradas, permisos por documento y fotografía privada (POST /users y /users/{id}).
 //  - 9 dic 2026 (autorizado): BLOQUEAR, ACTIVAR y ELIMINAR (lógico, solo sin historial) desde la matriz (POST /users/{id}/status).
@@ -397,8 +397,6 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
             placeholder={!form.access ? tx('Sin acceso al sistema: no requiere contraseña', 'No system access: no password required') : !pwReq ? tx('Déjala vacía para conservar la contraseña actual', 'Leave empty to keep the current password') : tx(`Mínimo ${PASSWORD_MIN} caracteres`, `Minimum ${PASSWORD_MIN} characters`)} onChange={e => setF('password', e.target.value)} className={ctl('password')} />,
             <>{form.access && tx('Es temporal: la persona deberá cambiarla en su primer inicio de sesión (vence en 72 horas). Entrégala por un canal seguro.', 'It is temporary: the person must change it at first sign-in (expires in 72 hours).')}{sel && <span className="block">{`${tx('Último acceso', 'Last access')}: ${localDateTime(sel.last_login_at) || tx('sin accesos registrados', 'no access recorded')}`}{sel.credential_state === 'reset_required' && sel.credential_set ? tx(' · contraseña temporal pendiente de cambio', ' · temporary password pending change') : ''}</span>}</>)}
         </div>; })()}
-
-      {sel && <AccessPanel user={sel} meId={me?.public_id} en={en} notify={notify} onChanged={() => setRevision(r => r + 1)} />}
 
       <div className="p-4 sm:p-5 border border-dashed border-blue-200 rounded-2xl bg-blue-50/20 space-y-4">
         <div className="space-y-2.5"><h4 className="text-xs font-black text-slate-900">{tx('Funciones operativas', 'Operational functions')}</h4>

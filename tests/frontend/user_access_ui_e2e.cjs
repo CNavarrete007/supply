@@ -1,13 +1,18 @@
-// Usuarios y roles · «Acceso y rol Master Admin» + primer inicio de sesión con contraseña temporal · E2E (Chromium) contra
-// Vite + API + MariaDB SINTÉTICAS. ESCRIBE credenciales y roles del usuario objetivo sintético (por omisión
-// qa.reviewer.c@supplyflow.invalid) y lo deja SIN rol al terminar. Exige SF_SYNTHETIC_WRITES=1.
-// Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_ACCESS_TARGET=<correo>] [SF_SHOTS=<dir>] node tests/frontend/user_access_ui_e2e.cjs
+// Usuarios y roles · segundo Master Admin DESDE LA FICHA + primer inicio de sesión con contraseña temporal · E2E (Chromium)
+// contra Vite + API + MariaDB SINTÉTICAS. El bloque «Acceso y rol Master Admin» se retiró de la ficha (10 dic 2026, a petición
+// del usuario): la ficha («Guardar usuario») asigna y retira el rol, el acceso y la contraseña temporal. ESCRIBE: da de alta por
+// la API un usuario sintético propio de cada corrida (qa.access.ui.<marca>@supplyflow.invalid, Comprador sin acceso), lo hace
+// Master Admin con la ficha y lo deja como Comprador SIN acceso al terminar (no toca a qa.reviewer.c, que usa la prueba HTTP).
+// Exige SF_SYNTHETIC_WRITES=1.
+// Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/user_access_ui_e2e.cjs
 const { chromium } = require('playwright');
 const crypto = require('node:crypto');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
-const TARGET = process.env.SF_ACCESS_TARGET || 'qa.reviewer.c@supplyflow.invalid';
+const STAMP = Date.now().toString(36);
+const TARGET = `qa.access.ui.${STAMP}@supplyflow.invalid`;
+const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.review', 'customer_quote.authorize', 'purchase_order.prepare', 'purchase_order.review', 'purchase_order.authorize'].map(k => [k, false]));
 const SHOTS = process.env.SF_SHOTS || '';
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(UI) || !PASSWORD || process.env.SF_SYNTHETIC_WRITES !== '1' || !TARGET.endsWith('.invalid')) { console.error('BLOCKED: solo UI local sintética, SF_QA_PASSWORD, SF_SYNTHETIC_WRITES=1 y objetivo .invalid.'); process.exit(2); }
 const results = [];
@@ -33,48 +38,57 @@ async function signIn(browser, email, password) {
     A = await signIn(browser, 'qa.admin.a@supplyflow.invalid', PASSWORD);
     const pa = A.page; await pa.locator('nav button').first().waitFor({ timeout: 20000 });
     const api = async p => (await pa.request.get(UI + p)).json();
-    const findTarget = async () => (await api('/api/v1/users?page=1')).items.find(u => u.email === TARGET);
-    let t = await findTarget();
-    if (!t) throw new Error('no existe el usuario objetivo sintético ' + TARGET);
-    if (t.role_codes.includes('master_admin')) { // estado inicial limpio, por la API
+    const findTarget = async () => {
+      for (let n = 1; n <= 100; n++) { const p = await api(`/api/v1/users?page=${n}`); const u = (p.items || []).find(x => x.email === TARGET); if (u || !(p.items || []).length) return u; }
+      return undefined;
+    };
+    { // usuario sintético propio: Comprador, sin acceso (alta por la API; la ficha hace el resto)
       const csrf = (await api('/api/v1/auth/csrf')).csrf_token;
-      await pa.request.post(`${UI}/api/v1/users/${t.id}/access`, { data: { action: 'revoke_master_admin', actor_password: PASSWORD, reason: REASON }, headers: { 'X-SF-CSRF': csrf, 'Idempotency-Key': crypto.randomUUID(), 'If-Match': `"${t.version}"` } });
-      t = await findTarget();
+      const p = { name: `Acceso UI ${STAMP}`, email: TARGET, position: 'Revisor sintético', phone: '', role: 'buyer', status: 'active', access: false, password: '',
+        functions: { buyer: false, preparer: false, authorizer: false }, perms: PERMS, remove_photo: false, actor_password: PASSWORD, reason: 'Alta sintética para la prueba de acceso (UI).', distinct_person: false };
+      const cu = await pa.request.post(UI + '/api/v1/users', { headers: { 'X-SF-CSRF': csrf, 'Idempotency-Key': crypto.randomUUID() }, multipart: { payload: JSON.stringify(p) } });
+      if (cu.status() !== 201) throw new Error('alta sintética: ' + cu.status() + ' ' + (await cu.text()).slice(0, 200));
     }
+    const t = await findTarget();
+    if (!t) throw new Error('no aparece el usuario sintético ' + TARGET);
+    const writes = [];
+    pa.on('request', r => { if (r.method() !== 'GET' && /\/api\/v1\/users/.test(r.url())) writes.push({ path: new URL(r.url()).pathname, method: r.method() }); });
     await pa.locator('nav button').filter({ hasText: /Usuarios y roles$/ }).click();
     await pa.getByRole('button', { name: /Alta y actualización: ficha/ }).click();
-    await pa.getByLabel('Seleccionar usuario').selectOption(t.id);
-    const panel = pa.getByTestId('user-access'); await panel.waitFor();
-    check('panel: estado actual (sin rol Master Admin) y sin aviso de cuenta', (await panel.getByTestId('access-role').innerText()) === 'Sin rol Master Admin' && await panel.getByTestId('access-status').count() === 0);
-    await panel.getByText('Habilitar como Master Admin', { exact: true }).click();
-    await panel.getByRole('button', { name: /Aplicar/ }).click();
-    check('validación en el navegador: motivo obligatorio, sin enviar', (await panel.getByTestId('access-msg').innerText()).includes('Escribe el motivo'));
-    await panel.getByLabel('Motivo del cambio de acceso').fill(REASON);
-    await panel.getByLabel('Tu contraseña para confirmar').fill(PASSWORD + 'x');
-    await panel.getByLabel('Confirmo que es una persona distinta').check();
-    await panel.getByRole('button', { name: /Aplicar/ }).click();
-    await panel.getByTestId('access-msg').filter({ hasText: /Tu contraseña no es correcta/ }).waitFor({ timeout: 15000 });
-    check('reautenticación: contraseña incorrecta, no se aplica y se borra el campo', await panel.getByLabel('Tu contraseña para confirmar').inputValue() === '' && (await findTarget()).version === t.version);
-    await panel.getByLabel('Tu contraseña para confirmar').fill(PASSWORD);
-    const resp = pa.waitForResponse(r => r.request().method() === 'POST' && /\/access$/.test(r.url()));
-    await panel.getByRole('button', { name: /Aplicar/ }).click();
-    const r1 = await resp; const h = r1.request().headers();
-    check('POST con CSRF, If-Match e Idempotency-Key', r1.status() === 200 && !!h['x-sf-csrf'] && /^"\d+"$/.test(h['if-match'] || '') && !!h['idempotency-key']);
-    await panel.getByTestId('access-msg').filter({ hasText: /ya es Master Admin/ }).waitFor({ timeout: 15000 });
-    if (!await panel.getByTestId('access-temp').count()) { // ya tenía contraseña: se restablece para probar el primer acceso
-      await panel.getByText('Restablecer contraseña temporal', { exact: true }).click();
-      await panel.getByLabel('Motivo del cambio de acceso').fill(REASON);
-      await panel.getByLabel('Tu contraseña para confirmar').fill(PASSWORD);
-      await panel.getByRole('button', { name: /Aplicar/ }).click();
-    }
-    await panel.getByTestId('access-temp').waitFor({ timeout: 15000 });
-    const temp = (await panel.getByTestId('access-temp-value').innerText()).trim();
-    check('contraseña temporal visible una vez, con vencimiento e instrucciones', /^([A-Za-z2-9]{4}-){3}[A-Za-z2-9]{4}$/.test(temp) && (await panel.getByTestId('access-temp').innerText()).includes('se muestra una sola vez'));
-    await panel.getByTestId('access-role').filter({ hasText: 'Master Admin' }).waitFor({ timeout: 15000 });
-    check('panel actualizado desde MariaDB: Master Admin y temporal pendiente', (await panel.getByTestId('access-credential').innerText()).startsWith('Temporal'));
-    await shot(pa, 'access-01-temporal');
-    await panel.getByRole('button', { name: /Ya la entregué/ }).click();
-    check('«Ya la entregué · ocultar» la retira de la pantalla', await panel.getByTestId('access-temp').count() === 0);
+    const f = pa.getByTestId('user-form'); await f.waitFor();
+    const selectTarget = async () => { await pa.getByLabel('Seleccionar usuario').selectOption(t.id); await pa.getByTestId('user-mode').filter({ hasText: TARGET }).waitFor({ timeout: 15000 }); };
+    await selectTarget();
+    check('la ficha ya no muestra «Acceso y rol Master Admin» (sí la confirmación de «Guardar usuario»)', await pa.getByTestId('user-access').count() === 0 && await pa.getByText('Acceso y rol Master Admin').count() === 0
+      && await pa.getByRole('button', { name: 'Guardar usuario' }).isEnabled());
+
+    // Segundo Master Admin con la ficha: rol, acceso y contraseña temporal escrita por el administrador.
+    const confirm = pa.getByTestId('user-confirm');
+    const msg = pa.getByTestId('user-save-msg');
+    const waitMsg = async kind => { await pa.locator(`[data-testid="user-save-msg"][data-kind="${kind}"]`).waitFor({ timeout: 20000 }); return msg.innerText(); };
+    const confirmSave = async reason => {
+      await confirm.getByLabel('Motivo del alta o cambio de usuario').fill(reason);
+      await confirm.getByLabel('Tu contraseña para confirmar el guardado').fill(PASSWORD);
+      const resp = pa.waitForResponse(r => r.request().method() === 'POST' && /\/api\/v1\/users\//.test(r.url()), { timeout: 20000 });
+      await confirm.getByRole('button', { name: 'Confirmar y guardar' }).click();
+      return (await resp).status();
+    };
+    const temp = 'Temporal-' + crypto.randomBytes(4).toString('hex') + '-8K';
+    await f.getByLabel('Rol de acceso').selectOption('master_admin');
+    if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
+    await f.getByLabel('Contraseña', { exact: true }).fill(temp);
+    await pa.getByRole('button', { name: 'Guardar usuario' }).click();
+    await confirm.waitFor();
+    await confirm.getByLabel('Motivo del alta o cambio de usuario').fill(REASON);
+    await confirm.getByLabel('Tu contraseña para confirmar el guardado').fill(PASSWORD);
+    await confirm.getByRole('button', { name: 'Confirmar y guardar' }).click();
+    check('confirmación: exige declarar que el nuevo Master Admin es otra persona (sin enviar)', (await waitMsg('error')).includes('persona distinta') && writes.length === 0);
+    await confirm.getByLabel('Confirmo que el nuevo Master Admin es una persona distinta').check();
+    const sGrant = await confirmSave(REASON);
+    await waitMsg('ok');
+    const g = await findTarget();
+    check('ficha guardada (200): Master Admin con acceso y contraseña temporal pendiente', sGrant === 200 && JSON.stringify(g.role_codes) === '["master_admin"]' && g.access_enabled === true && g.credential_state === 'reset_required',
+      JSON.stringify({ sGrant, r: g.role_codes, a: g.access_enabled, c: g.credential_state }));
+    await shot(pa, 'access-01-ficha-master');
 
     // Primer inicio de sesión del nuevo Master Admin.
     C = await signIn(browser, TARGET, temp);
@@ -100,25 +114,26 @@ async function signIn(browser, email, password) {
     check('el nuevo Master Admin abre Control de cambios', await pc.getByTestId('change-control').isVisible());
     await shot(pc, 'access-03-nuevo-admin');
 
-    // Retirar el rol (estado final limpio). El nuevo admin cambió su contraseña (versión nueva): con la ficha sin actualizar,
-    // el servidor responde 412 y el panel recarga; tras «Actualizar» se aplica con la versión vigente.
-    await panel.getByText('Retirar Master Admin', { exact: true }).click();
-    await panel.getByLabel('Motivo del cambio de acceso').fill('Fin de la prueba sintética de acceso (UI).');
-    await panel.getByLabel('Tu contraseña para confirmar').fill(PASSWORD);
-    await panel.getByRole('button', { name: /Aplicar/ }).click();
-    await panel.getByTestId('access-msg').filter({ hasText: /cambió desde que abriste la ficha/ }).waitFor({ timeout: 15000 });
-    check('versión vencida (el usuario cambió su contraseña): 412, no se aplica y se recarga', (await findTarget()).role_codes.includes('master_admin'));
-    await pa.getByRole('button', { name: /Actualizar/ }).first().click();
+    // Retirar el rol con la ficha. El nuevo admin cambió su contraseña (versión nueva): con la ficha sin actualizar, el servidor
+    // responde 412 y la ficha se recarga; después se aplica con la versión vigente.
+    const retire = async () => {
+      await f.getByLabel('Rol de acceso').selectOption('buyer');
+      if (await f.getByLabel('Permitir acceso al sistema').isChecked()) await f.getByLabel('Permitir acceso al sistema').uncheck();
+      await pa.getByRole('button', { name: 'Guardar usuario' }).click();
+      await confirm.waitFor();
+      return confirmSave('Fin de la prueba sintética de acceso (UI).');
+    };
+    const s412 = await retire();
+    const t412 = await waitMsg('warn');
+    check('versión vencida (el usuario cambió su contraseña): 412, no se aplica y se recarga', s412 === 412 && /cambió desde que se abrió/.test(t412) && (await findTarget()).role_codes.includes('master_admin'), `${s412} ${t412}`);
     await pa.waitForTimeout(800);
-    await pa.getByLabel('Seleccionar usuario').selectOption(t.id);
-    await panel.getByText('Retirar Master Admin', { exact: true }).click();
-    await panel.getByLabel('Motivo del cambio de acceso').fill('Fin de la prueba sintética de acceso (UI).');
-    await panel.getByLabel('Tu contraseña para confirmar').fill(PASSWORD);
-    await panel.getByRole('button', { name: /Aplicar/ }).click();
-    await panel.getByTestId('access-msg').filter({ hasText: /ya no es Master Admin/ }).waitFor({ timeout: 15000 });
-    check('retirar Master Admin: el nuevo admin pierde la sesión', (await pc.request.get(UI + '/api/v1/auth/me')).status() === 401);
-    await pa.getByLabel('Seleccionar usuario').selectOption((await api('/api/v1/auth/me')).user.public_id);
-    check('propia cuenta: sin acciones y con aviso', (await pa.getByTestId('access-note').innerText()).includes('propia cuenta') && await pa.getByTestId('access-form').count() === 0);
+    await selectTarget();
+    const sRet = await retire();
+    await waitMsg('ok');
+    const r = await findTarget();
+    check('retirar Master Admin desde la ficha (200): Comprador sin acceso y el nuevo admin pierde la sesión', sRet === 200 && JSON.stringify(r.role_codes) === '["buyer"]' && r.access_enabled === false
+      && (await pc.request.get(UI + '/api/v1/auth/me')).status() === 401, JSON.stringify({ sRet, r: r.role_codes, a: r.access_enabled }));
+    check('solo se usó «Guardar usuario» (POST /users/{id}); ninguna llamada al endpoint de acceso', writes.length === 3 && writes.every(w => w.method === 'POST' && /^\/api\/v1\/users\/[^/]+$/.test(w.path)), JSON.stringify(writes));
     await pa.setViewportSize({ width: 390, height: 900 });
     check('responsive: sin desbordamiento horizontal', await pa.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
 

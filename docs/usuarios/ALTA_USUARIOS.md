@@ -180,7 +180,7 @@ antes de tocar nada (no borrar ni recrear el volumen).
 | Revisión SQL directa (sandbox) | `audit_events`, `idempotency_keys` y `users` sin contraseñas en claro ni la del administrador | 0 secretos |
 | `tests/frontend/user_write_ui_e2e.cjs` | Navegador, **escribe**: alta con foto y temporal, panel de confirmación, contraseña incorrecta (403, misma llave al reintentar), formulario bloqueado, foto en matriz, login con temporal → 409, actualización con If-Match, «No hay cambios», foto propia en la barra lateral y su retiro, baja lógica, bitácora | 31/31 (dos corridas) |
 | `tests/frontend/users_roles_ui_e2e.cjs` | Navegador, solo lectura (indicadores con funciones observadas **y declaradas**) | 59/59 |
-| `tests/user_access_http_check.py` · `tests/frontend/user_access_ui_e2e.cjs` | Gestión de acceso del 25 nov (regresión) | 34/34 · 18/18 |
+| `tests/user_access_http_check.py` · `tests/frontend/user_access_ui_e2e.cjs` | Gestión de acceso del 25 nov (regresión). Desde el 10 dic 2026 la prueba de pantalla hace el segundo Master Admin con esta ficha (el panel «Acceso y rol Master Admin» se retiró) | 34/34 · 14/14 |
 | `tests/users_audit_http_check.py` | Contrato de lectura `/users`, `/roles`, bitácora (sin llaves sensibles) | 24/24 |
 | `tests/useradmin_contract_check.py` | Contrato PHP ↔ `provision.py` (18 base + 20 escritura = 38) | 15/15 |
 | `tests/class_connection_audit.py` | Mapa de clases: `UserWriteRepository` → cuenta `useradmin` dentro de su contrato | 0 problemas |
