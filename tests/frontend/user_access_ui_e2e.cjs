@@ -74,6 +74,7 @@ async function signIn(browser, email, password) {
     await f.getByLabel('Rol de acceso').selectOption('master_admin');
     if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
     await f.getByLabel('Contraseña', { exact: true }).fill(temp);
+    await f.getByLabel('Temporal: deberá cambiarla al iniciar sesión (vence en 72 h)').check(); // desde el 11 dic 2026 la definitiva es la opción por defecto
     await pa.getByRole('button', { name: 'Guardar usuario' }).click();
     check('nuevo Master Admin: la ficha exige la casilla «persona distinta» (sin panel y sin enviar)', (await waitMsg('error')).includes('persona es distinta') && writes.length === 0
       && await confirm.count() === 0 && await pa.getByTestId('distinct-person').count() === 1);

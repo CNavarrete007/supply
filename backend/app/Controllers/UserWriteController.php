@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\SupplyAuthRepository;
 use App\Libraries\UserAccessConflict;
+use App\Libraries\UserAccessInput;
 use App\Libraries\UserActivityReadRepository;
 use App\Libraries\UserCompanyRepository;
 use App\Libraries\UserWriteInput;
@@ -81,7 +82,7 @@ final class UserWriteController extends BaseController
             $code = $r ? json_decode((string) $r->getBody(), true)['error']['code'] : 'USERADMIN_UNAVAILABLE';
         }
         return $this->reply(200, ['enabled' => $code === 'OK', 'code' => $code, 'expected_grants' => UserWriteRepository::expectedGrants(), 'missing_grants' => $missing,
-            'storage_writable' => $storage, 'password_min' => UserWriteInput::PASSWORD_MIN, 'temporary_hours' => 72, 'photo_max_bytes' => UserWriteInput::PHOTO_MAX,
+            'storage_writable' => $storage, 'password_min' => UserWriteInput::PASSWORD_MIN, 'permanent_password_min' => UserAccessInput::MIN_LENGTH, 'password_modes' => UserWriteInput::PASSWORD_MODES, 'temporary_hours' => 72, 'photo_max_bytes' => UserWriteInput::PHOTO_MAX,
             'photo_types' => ['image/png', 'image/jpeg', 'image/webp'], 'managed_permissions' => array_keys(UserWriteInput::managedPermissions()), 'permissions_enforced' => false]);
     }
 
@@ -133,6 +134,12 @@ final class UserWriteController extends BaseController
             $in = UserWriteInput::payload($post['payload']);
         } catch (InvalidArgumentException $e) {
             return $this->fail(422, 'INVALID_USER', UserWriteInput::message($e->getMessage()), ['field' => $e->getMessage()]);
+        }
+        // Contraseña definitiva (11 dic 2026): la misma política que la contraseña que elige la persona (12+ caracteres, letras y
+        // números, sin repetir demasiado y sin contener su usuario). La temporal conserva la regla anterior (8+).
+        if ($in['password'] !== null && $in['password_mode'] === 'permanent'
+            && ($problem = UserAccessInput::passwordProblem($in['password'], $in['email'])) !== null) {
+            return $this->fail(422, 'WEAK_PASSWORD', str_replace('tu usuario', 'su usuario (la parte del correo antes de @)', $problem) . ' (contraseña definitiva)', ['field' => 'password']);
         }
         $photo = null;
         $upload = $this->request->getFile('photo');

@@ -27,10 +27,23 @@ ELIMINAR** de la matriz (`docs/usuarios/BLOQUEAR_ACTIVAR_ELIMINAR.md`) y guardar
   Tras guardar, el formulario queda limpio y **bloqueado** hasta pulsar «Limpiar» o elegir un usuario (como el diseño).
 - **Actualización** (`modo actualización`, al elegir un usuario o con EDITAR en la matriz): solo se envía y guarda lo que
   cambió. Con **If-Match** (versión del usuario): si otra persona lo cambió antes, responde `412 STALE_VERSION` y no guarda.
-- **Contraseña temporal.** La contraseña que escribe el Master Admin se guarda con Argon2id como **temporal** (`reset_required`):
-  vence en **72 horas** y, al iniciar sesión, la persona recibe `409 PASSWORD_CHANGE_REQUIRED` y debe elegir la suya
-  («Elige tu nueva contraseña», el mismo flujo del 25 nov). Editar a alguien con la temporal pendiente no alarga su plazo.
-  En actualización, la contraseña vacía conserva la actual.
+- **Contraseña definitiva o temporal (desde el 11 dic 2026).** Autorización del usuario: «visualizo que solo guarda una
+  contraseña temporal, en la cual no se guarda permanentemente ni para iniciar sesión». Bajo la contraseña, la ficha ofrece
+  **«Tipo de contraseña»**:
+  - **Definitiva** (opción por defecto; `password_mode: "permanent"`): se guarda con Argon2id como credencial validada
+    (`local_validated`), **sin vencimiento**, y la persona **inicia sesión con ella de inmediato**. Debe cumplir la misma regla
+    que la contraseña que elige cada persona: 12 a 128 caracteres, con letras y números, sin repetir demasiado y sin incluir
+    su usuario (la parte del correo antes de @); si no, `422 WEAK_PASSWORD` (campo `password`) y la ficha lo avisa antes de
+    enviar. La persona puede cambiarla después con «¿Cambiar contraseña?» en el inicio de sesión.
+  - **Temporal** (`password_mode: "temporary"`; es lo que aplica el servidor si el campo no llega): Argon2id `reset_required`,
+    mínimo 8 caracteres, vence en **72 horas** y, al iniciar sesión, la persona recibe `409 PASSWORD_CHANGE_REQUIRED` y debe
+    elegir la suya («Elige tu nueva contraseña», el flujo del 25 nov). Editar a alguien con la temporal pendiente no alarga su
+    plazo.
+
+  En actualización, el tipo solo aplica si se escribe una contraseña nueva; vacía conserva la actual. Cambiar la contraseña
+  (de cualquier tipo) cierra las sesiones abiertas de la persona. La bitácora registra el tipo (`credential_mode` en el alta;
+  `permanent_credential` o `temporary_credential` en la actualización), nunca la contraseña. Quien registra la definitiva la
+  conoce: entrégala por un canal seguro y, si la persona lo prefiere, que la cambie al entrar.
 - **Rol.** Si el rol elegido no es uno de los actuales, sustituye todos los roles del usuario (`user_roles`).
 - **Permisos por documento** (6: elaborar / revisar / autorizar cotización; preparar / revisar / autorizar OC) y **funciones
   declaradas** (`function.buyer`, `function.preparer`, `function.authorizer`). Se guardan como **excepciones del usuario frente a
@@ -80,7 +93,7 @@ volver a escribir. La contraseña nunca forma parte de la huella guardada en `id
 - La empresa / contratista se guarda **desde el 10 dic 2026** con la migración U1 (campo `company`; sin U1 el select queda en
   «Sin empresa específica / uso general»): `docs/usuarios/EMPRESA_CONTRATISTA.md`; la cuenta `useradmin` pasa a 46 permisos.
 - No sirve las fotografías importadas del Apps Script (solo las guardadas en SupplyFlow).
-- No envía correos: la contraseña temporal se entrega en persona o por un canal seguro.
+- No envía correos: la contraseña (definitiva o temporal) se entrega en persona o por un canal seguro.
 
 ## Servidor
 
@@ -176,14 +189,16 @@ antes de tocar nada (no borrar ni recrear el volumen).
 
 1. Usuarios y roles → **Usuarios**. Para una persona nueva deja «— Nueva captura —»; para actualizar, elige a la persona (o
    EDITAR en la matriz).
-2. Captura los datos. Con «Permitir acceso al sistema», escribe una contraseña temporal (mínimo 8, distinta del correo).
+2. Captura los datos. Con «Permitir acceso al sistema», escribe la contraseña y elige su tipo: **Definitiva** (por defecto: la
+   persona entra con ella; mínimo 12 caracteres con letras y números, sin incluir su usuario) o **Temporal** (mínimo 8; al
+   entrar deberá cambiarla, vence en 72 h).
 3. Si el usuario será **Master Admin con acceso**, marca en la ficha «Confirmo que esta persona es distinta de mí» (un nuevo
    Master Admin debe ser otra persona; sin la casilla no se envía nada y el aviso aparece junto a ella).
 4. **Guardar usuario.** Guarda directamente en MariaDB (el botón muestra «Guardando…»); no hay panel de confirmación ni se
-   pide motivo o contraseña. Debajo del formulario aparece el mensaje verde con el resultado: en un alta, el vencimiento de la
-   temporal; en una actualización, la versión y los campos guardados (p. ej. «…: puesto.»). Si algo falta o el servidor no lo
-   acepta, el mensaje dice por qué y no se guarda. Entrega la temporal por un canal seguro: al entrar, la persona elegirá su
-   contraseña. Tras un **alta** el formulario queda limpio y bloqueado: pulsa **Limpiar** para capturar a la siguiente persona.
+   pide motivo o contraseña. Debajo del formulario aparece el mensaje verde con el resultado: con una definitiva, «Contraseña
+   definitiva registrada: la persona ya puede iniciar sesión con ella»; con una temporal, su vencimiento; en una actualización,
+   además, la versión y los campos guardados (p. ej. «…: puesto.»). Si algo falta o el servidor no lo acepta, el mensaje dice
+   por qué y no se guarda. Entrega la contraseña por un canal seguro. Tras un **alta** el formulario queda limpio y bloqueado: pulsa **Limpiar** para capturar a la siguiente persona.
    Tras una **actualización** la ficha conserva lo guardado y sigue en modo actualización.
 
 ## Pruebas (sandbox sintético, 78 tablas)
@@ -204,6 +219,10 @@ antes de tocar nada (no borrar ni recrear el volumen).
 | Guardado directo · `tests/frontend/user_write_ui_e2e.cjs` | Alta con un clic (un solo POST, sin panel, sin `actor_password`/`reason`), «No hay cambios» sin POST, actualización con If-Match y mensaje con los campos guardados, la ficha conserva lo guardado tras actualizar (sin volver un instante a los datos anteriores), bitácora con el motivo automático | 29/29 (tres corridas) |
 | Guardado directo · `user_access_ui_e2e.cjs` · `user_company_ui_e2e.cjs` · `users_roles_ui_e2e.cjs` · `user_form.test.mjs` | Casilla «Confirmo que esta persona es distinta de mí» en la ficha para un nuevo Master Admin; empresa / contratista con guardado directo; lectura sin escrituras confirmadas; unidades del formulario | 14/14 · 23/23 · 60/60 · 20/20 |
 | Guardado directo · regresión | Roles HTTP 58/58 y UI 18/18, contrato 28/28, matriz HTTP 42/42 y UI 19/19, acceso HTTP 34/34, bitácora 24/24, empresa HTTP 46/46, Contratista HTTP 20/20 y UI 29/29, Gestión HTTP 36/36, alta de empresas 21/21, INT03 16/16, mapa de clases 0 problemas, unidades 512/512, build OK. `contractor_mgmt_ui_e2e.cjs` no corre en este sandbox por falta de una requisición sintética con validación y RFQ (ajeno a este cambio) | PASS |
+| **Contraseña definitiva (11 dic 2026)** · `tests/user_write_http_check.py` | Alta con definitiva → `local_validated`, sin vencimiento, y **login 200 de inmediato**; tipo desconocido → `422 (password_mode)`; definitiva sin números o de menos de 12 → `422 WEAK_PASSWORD`; cambio a otra definitiva cierra sesiones (la anterior ya no entra, la nueva sí); cambio a temporal → `reset_required` con vencimiento y login 409; sin el campo, temporal (contrato anterior); bitácora con el tipo y sin contraseñas | 78/78 |
+| Contraseña definitiva · `tests/frontend/user_write_ui_e2e.cjs` | «Definitiva» elegida por defecto; aviso local con una débil (sin POST); alta con `password_mode: permanent` y mensaje «ya puede iniciar sesión»; la persona **entra con ella en otro navegador**; cambio a «Temporal» → al entrar pide cambiarla (409) y la definitiva anterior da 401; bitácora sin contraseñas | 34/34 |
+| Contraseña definitiva · `users_roles_ui_e2e.cjs` · `user_access_ui_e2e.cjs` · `user_form.test.mjs` | Regla de 12 (definitiva) y de 8 (temporal) en la ficha; el segundo Master Admin con «Temporal» sigue pidiendo «Elige tu nueva contraseña»; unidades de la política y del payload | 62/62 · 14/14 · 22/22 |
+| Contraseña definitiva · regresión | Roles 58/58 y 18/18, contrato 28/28, matriz 42/42 y 19/19, acceso HTTP 34/34 (la prueba ahora recorre todas las páginas de usuarios), bitácora 24/24, empresa 46/46 y 23/23, Contratista 20/20 y 29/29, Gestión HTTP 36/36, alta de empresas 21/21, INT03 16/16, mapa de clases 0 problemas, unidades 0 fallas, build OK (`contractor_mgmt_ui_e2e.cjs`, igual que antes, sin datos sintéticos) | PASS |
 
 ## Limitaciones
 

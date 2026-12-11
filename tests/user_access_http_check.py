@@ -39,7 +39,13 @@ class S:
         except Exception: pass
 
 adm = S(USER)
-def users(): return {u['email']: u for u in adm.get('/api/v1/users?page=1')[1]['items']}
+def users():  # todas las páginas (50 por página): con los usuarios sintéticos de otras pruebas el objetivo puede no estar en la primera
+    out, page = {}, 1
+    while True:
+        r = adm.get(f'/api/v1/users?page={page}')[1]
+        for u in r.get('items', []): out[u['email']] = u
+        if len(out) >= r.get('total', 0) or not r.get('items'): return out
+        page += 1
 def act(u, action, pw=PASSWORD, reason=REASON, **kw): return adm.call('POST', f"/api/v1/users/{u['id']}/access", {'action': action, 'actor_password': pw, 'reason': reason}, ifm=u['version'], **kw)
 try:
     st, s = adm.get('/api/v1/users/access-status')

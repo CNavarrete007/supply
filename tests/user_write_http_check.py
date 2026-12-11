@@ -147,6 +147,37 @@ try:
     check('guardado directo: nuevo Master Admin sin «persona distinta» → 422 DISTINCT_PERSON_REQUIRED (sin autoaprobación)', s == 422 and err(r) == 'DISTINCT_PERSON_REQUIRED'
           and f'qa.uw.{RUN}.madm@supplyflow.invalid' not in users(), f'{s} {r}')
 
+    # --- contraseña definitiva (11 dic 2026): la persona inicia sesión de inmediato con la que escribe el Master Admin
+    PEM = f'qa.uw.{RUN}.perm@supplyflow.invalid'; PERM = f'Definitiva{RUN}Qx'; PERM2 = f'Otra{RUN}Definitiva'; T3 = f'Tmp3-{uuid.uuid4().hex[:10]}'; SECRETS.extend([PERM, PERM2, T3])
+    pm = payload(name='Definitiva Sintética QA', email=PEM, access=True, password=PERM, password_mode='permanent'); pm.pop('actor_password'); pm.pop('reason')
+    s, r = adm.save({**pm, 'password_mode': 'forever'})
+    check('modo de contraseña desconocido → 422 INVALID_USER (password_mode)', s == 422 and err(r) == 'INVALID_USER' and fld(r) == 'password_mode', f'{s} {r}')
+    s, r = adm.save({**pm, 'password': 'sololetrasaqui'})
+    check('definitiva débil (sin números) → 422 WEAK_PASSWORD en «password», sin alta', s == 422 and err(r) == 'WEAK_PASSWORD' and fld(r) == 'password' and 'definitiva' in r['error']['message'] and PEM not in users(), f'{s} {r}')
+    s, r = adm.save({**pm, 'password': 'Corta12345'})
+    check('definitiva de menos de 12 caracteres → 422 WEAK_PASSWORD (la temporal admite 8)', s == 422 and err(r) == 'WEAK_PASSWORD', f'{s} {r}')
+    s, r = adm.save(pm)
+    check('alta con contraseña definitiva: 201, credencial validada, sin vencimiento ni cambio pendiente, credential_mode permanent', s == 201 and r.get('credential_state') == 'local_validated'
+          and r.get('credential_set') is True and r.get('temporary_password_expires_at') is None and r.get('temporary_password_set') is False and r.get('credential_mode') == 'permanent'
+          and PERM not in json.dumps(r), json.dumps(r)[:400])
+    c = S(PEM, PERM); st, me = c.get('/api/v1/auth/me')
+    check('inicia sesión de inmediato con la definitiva (200 y /auth/me), sin pedir cambio', c.login_status == 200 and st == 200, f'{c.login_status} {c.login_body} {st}')
+    pu = users().get(PEM)
+    s, r = adm.save({**of(pu), 'password': PERM2, 'password_mode': 'permanent'}, pu['id'], pu['version']) if pu else (0, {})
+    check('actualización con otra definitiva: 200, cierra su sesión; la anterior ya no entra y la nueva sí', s == 200 and r.get('credential_state') == 'local_validated' and r.get('sessions_revoked', 0) >= 1
+          and r.get('credential_mode') == 'permanent' and c.get('/api/v1/auth/me')[0] == 401 and S(PEM, PERM).login_status == 401 and S(PEM, PERM2).login_status == 200, f'{s} {r}')
+    pu = users().get(PEM)
+    s, r = adm.save({**of(pu), 'password': T3, 'password_mode': 'temporary'}, pu['id'], pu['version']) if pu else (0, {})
+    check('actualización con temporal: reset_required con vencimiento a 72 h; al entrar pide cambiarla (409)', s == 200 and r.get('credential_state') == 'reset_required'
+          and bool(r.get('temporary_password_expires_at')) and r.get('temporary_password_set') is True and S(PEM, T3).login_status == 409, f'{s} {r}')
+    pu = users().get(PEM)
+    s, r = adm.save({**of(pu), 'password': PERM, 'password_mode': ''}, pu['id'], pu['version']) if pu else (0, {})
+    check('sin modo (clientes anteriores): se conserva el contrato previo, contraseña temporal', s == 200 and r.get('credential_state') == 'reset_required' and r.get('credential_mode') == 'temporary', f'{s} {r}')
+    st, logp = adm.get('/api/v1/audit-events?module=users&page_size=50')
+    pd = json.dumps([e for e in logp.get('items', []) if e.get('subject_user_name') == 'Definitiva Sintética QA'], ensure_ascii=False)
+    check('bitácora: alta con credential_mode «permanent» y actualizaciones con permanent_credential / temporary_credential, sin contraseñas',
+          'credential_mode' in pd and 'permanent' in pd and 'permanent_credential' in pd and 'temporary_credential' in pd and not any(x in pd for x in (PERM, PERM2, T3)), pd[:300])
+
     # --- alta sin acceso (personal operativo) con fotografía, permisos y funciones
     P1 = png(48, 48, seed=int(RUN[-4:]) % 200); sha1 = hashlib.sha256(P1).hexdigest()
     p1 = payload(name='Operativo Sintético Uno', email=f'qa.uw.{RUN}.op@supplyflow.invalid', perms={**NOPERMS, 'purchase_order.prepare': True}, functions={**NOFN, 'buyer': True})
@@ -288,7 +319,7 @@ except Exception:
     import traceback; check('la prueba terminó sin excepción', False, traceback.format_exc()[-700:])
 finally:
     # Los usuarios creados quedan sin acceso e «Inactivo» (no se eliminan: no hay borrado).
-    for email in [f'qa.uw.{RUN}.op@supplyflow.invalid', f'qa.uw.{RUN}.direct@supplyflow.invalid']:
+    for email in [f'qa.uw.{RUN}.op@supplyflow.invalid', f'qa.uw.{RUN}.direct@supplyflow.invalid', f'qa.uw.{RUN}.perm@supplyflow.invalid']:
         u = users().get(email)
         if u and (u['status'] != 'inactive' or u['access_enabled']):
             adm.save({**of(u), 'status': 'inactive', 'access': False}, u['id'], u['version'])

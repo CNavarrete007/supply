@@ -16,7 +16,13 @@ export const FUNCTIONS = [
 export const STATUSES = [['active', 'Activo', 'Active'], ['inactive', 'Inactivo', 'Inactive'], ['blocked', 'Bloqueado', 'Blocked']];
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const PHOTO_MAX = 2 * 1024 * 1024;
-export const PASSWORD_MIN = 8;
+export const PASSWORD_MIN = 8; // contraseña temporal
+export const PERMANENT_PASSWORD_MIN = 12; // contraseña definitiva: la misma política que la que elige la persona
+/** Tipo de la contraseña que escribe el Master Admin (11 dic 2026): definitiva (inicia sesión con ella) o temporal (72 h). */
+export const PASSWORD_MODES = [
+  ['permanent', 'Definitiva: la persona inicia sesión con ella', 'Permanent: the person signs in with it'],
+  ['temporary', 'Temporal: deberá cambiarla al iniciar sesión (vence en 72 h)', 'Temporary: must be changed at sign-in (expires in 72 h)'],
+];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = v => String(v ?? '').trim();
 const fold = v => clean(v).toLowerCase();
@@ -24,7 +30,7 @@ const squash = v => String(v ?? '').replace(/\s+/g, ' ').trim();
 const NO_FN = () => ({ buyer: false, preparer: false, authorizer: false });
 
 export const emptyUser = () => ({
-  id: '', name: '', email: '', position: '', phone: '', company: '', role: '', status: 'active', access: true, password: '', photo: null,
+  id: '', name: '', email: '', position: '', phone: '', company: '', role: '', status: 'active', access: true, password: '', pwMode: 'permanent', photo: null,
   photoStored: false, removePhoto: false, distinct: false, observed: NO_FN(), declaredBase: NO_FN(),
   functions: NO_FN(), perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], false])),
 });
@@ -79,6 +85,20 @@ export function companyControl(catalog, listState, editing = null, me = null, en
 }
 
 export const credentialActive = u => u?.credential_state === 'local_validated';
+
+/** Why a PERMANENT password is not acceptable (same rule as the server: UserAccessInput::passwordProblem), or ''. */
+export function permanentPasswordProblem(pw, email, en = false) {
+  const m = (es, e) => (en ? e : es);
+  const chars = [...String(pw ?? '')];
+  if (/[\u0000-\u001f\u007f]/.test(pw)) return m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
+  if (chars.length < PERMANENT_PASSWORD_MIN || new TextEncoder().encode(pw).length > 128) return m(`La contraseña definitiva debe tener entre ${PERMANENT_PASSWORD_MIN} y 128 caracteres.`, `The permanent password must have ${PERMANENT_PASSWORD_MIN} to 128 characters.`);
+  if (!/\p{L}/u.test(pw) || !/\p{N}/u.test(pw)) return m('La contraseña definitiva debe combinar letras y números.', 'The permanent password must combine letters and numbers.');
+  if (new Set(chars).size < 5) return m('La contraseña repite demasiados caracteres.', 'The password repeats too many characters.');
+  const local = fold(String(email ?? '').split('@')[0]);
+  if (local.length >= 4 && String(pw).toLowerCase().includes(local)) return m('La contraseña no puede contener el usuario (la parte del correo antes de @).', 'The password cannot contain the user name (the part of the email before @).');
+  return '';
+}
+
 /**
  * Password required (same rule as the server): access enabled and the account has no password to keep — new users, no stored
  * hash, or access being turned on again for a credential that is not active. Editing a user whose access is already on keeps its
@@ -147,7 +167,10 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   if (!STATUSES.some(s => s[0] === f.status)) errors.status = m('Selecciona el estatus.', 'Select the status.');
   const pw = String(f.password ?? '');
   if (f.access) {
-    if (passwordRequired(f, editing) && !pw) errors.password = m('La contraseña temporal es obligatoria al habilitar el acceso al sistema.', 'The temporary password is required when system access is enabled.');
+    const temporary = f.pwMode === 'temporary';
+    const strong = pw && !temporary ? permanentPasswordProblem(pw, email, en) : '';
+    if (passwordRequired(f, editing) && !pw) errors.password = m('La contraseña es obligatoria al habilitar el acceso al sistema.', 'The password is required when system access is enabled.');
+    else if (strong) errors.password = strong;
     else if (pw && pw.length < PASSWORD_MIN) errors.password = m(`La contraseña debe tener mínimo ${PASSWORD_MIN} caracteres.`, `The password must have at least ${PASSWORD_MIN} characters.`);
     else if (pw.length > 128) errors.password = m('Máximo 128 caracteres.', 'Maximum 128 characters.');
     else if (pw && /[\u0000-\u001f\u007f]/.test(pw)) errors.password = m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
@@ -162,7 +185,7 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   if (editing) {
     const self = me && editing.id === me.public_id;
     const losesRole = f.role !== MASTER || !f.access || f.status !== 'active';
-    const losesAdmin = losesRole || !!pw; // una contraseña nueva vuelve temporal la credencial: deja de contar como Master Admin activo
+    const losesAdmin = losesRole || (!!pw && f.pwMode === 'temporary'); // una contraseña TEMPORAL nueva deja de contar como Master Admin activo
     if (self && original && changedKeys(f, original).some(k => SELF_FIELDS.includes(k))) errors.self = m('En tu propia cuenta solo puedes cambiar nombre, puesto, teléfono y fotografía: rol, estatus, acceso, correo, contraseña, funciones y permisos los cambia otro Master Admin.', 'On your own account you can only change name, job title, phone and photo; another Master Admin changes role, status, access, email, password, functions and permissions.');
     else if (self && isMaster(editing.role_codes) && losesRole) errors.self = m('No puedes quitarte el rol de Master Admin, desactivarte ni retirarte el acceso a ti mismo.', 'You cannot remove your own Master Admin role, deactivate yourself or remove your own access.');
     else if (isMaster(editing.role_codes) && editing.access_enabled && credentialActive(editing) && statusKind(editing) === 'active' && activeAdmins <= 1 && losesAdmin) errors.self = m('Debe quedar al menos un Master Admin activo con acceso al sistema.', 'At least one active Master Admin with system access must remain.');
@@ -197,6 +220,7 @@ export function userPayload(f, needDistinct, original = null) {
   return {
     name: squash(f.name), email: clean(f.email), position: squash(f.position), phone: clean(f.phone), ...(sendCompany ? { company } : {}), role: f.role, status: f.status, access: !!f.access,
     password: f.access ? String(f.password || '') : '',
+    ...(f.access && f.password ? { password_mode: f.pwMode === 'temporary' ? 'temporary' : 'permanent' } : {}),
     functions: Object.fromEntries(FUNCTIONS.map(([k]) => [k, f.observed?.[k] ? !!f.declaredBase?.[k] : !!f.functions[k]])),
     perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], !!f.perms[d[0]]])),
     remove_photo: !f.photo && !!f.removePhoto, distinct_person: !!(needDistinct && f.distinct),
@@ -223,6 +247,7 @@ export function saveDone(out, en = false, fields = []) {
   const what = fields.length ? `: ${fields.join(', ')}` : '';
   const parts = [out.action === 'create' ? m(`Usuario registrado en MariaDB: ${out.name} (${out.email}).`, `User recorded in MariaDB: ${out.name} (${out.email}).`)
     : m(`Cambios guardados en MariaDB: ${out.name} (versión ${out.version})${what}.`, `Changes saved in MariaDB: ${out.name} (version ${out.version})${what}.`)];
+  if (out.credential_mode === 'permanent') parts.push(m('Contraseña definitiva registrada: la persona ya puede iniciar sesión con ella. Entrégala por un canal seguro.', 'Permanent password recorded: the person can now sign in with it. Deliver it securely.'));
   if (out.temporary_password_set) parts.push(m(`Contraseña temporal registrada: entrégala por un canal seguro; al iniciar sesión deberá cambiarla${out.temporary_password_expires_at ? ` (vence ${new Date(out.temporary_password_expires_at).toLocaleString('es-MX')})` : ''}.`, 'Temporary password recorded: deliver it securely; it must be changed at sign-in.'));
   if (out.action === 'create' && !out.access_enabled) parts.push(m('Sin acceso al sistema (personal operativo).', 'No system access (operational staff).'));
   if (out.sessions_revoked) parts.push(m(`Se cerraron ${out.sessions_revoked} sesión(es) abiertas de la persona.`, `${out.sessions_revoked} open session(s) were closed.`));

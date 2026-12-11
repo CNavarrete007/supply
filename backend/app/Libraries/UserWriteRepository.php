@@ -15,8 +15,9 @@ use Throwable;
  *
  * Una transacción por operación: people, users, user_roles, user_permissions (permisos por documento y funciones operativas
  * declaradas), files + fotografía privada (volumen de la API, direccionada por SHA-256), revocación de sesiones del usuario
- * afectado, idempotencia y bitácora (módulo users). La contraseña que escribe el administrador se guarda como TEMPORAL
- * (Argon2id, reset_required, vence 72 h después de users.updated_at): al iniciar sesión, la persona elige la definitiva.
+ * afectado, idempotencia y bitácora (módulo users). La contraseña que escribe el administrador se guarda con Argon2id como
+ * DEFINITIVA (password_mode permanent → local_validated: inicia sesión con ella; autorizado el 11 dic 2026) o TEMPORAL
+ * (temporary → reset_required, vence 72 h después de users.updated_at: al iniciar sesión, la persona elige la definitiva).
  * Nunca se guarda en la bitácora ni en la respuesta de idempotencia; la huella de la solicitud solo contiene
  * SHA-256(clave de idempotencia ‖ contraseña), que no permite recuperarla.
  *
@@ -583,7 +584,7 @@ final class UserWriteRepository
                 return $replay;
             }
             if ($in['access'] && $in['password'] === null) {
-                throw new UserAccessConflict('PASSWORD_REQUIRED', 'Escribe la contraseña temporal: es obligatoria al habilitar el acceso al sistema.', 422);
+                throw new UserAccessConflict('PASSWORD_REQUIRED', 'Escribe la contraseña: es obligatoria al habilitar el acceso al sistema.', 422);
             }
             if (! $in['access'] && $in['password'] !== null) {
                 throw new UserAccessConflict('PASSWORD_NOT_ALLOWED', 'Sin acceso al sistema no se registra contraseña.', 422);
@@ -595,6 +596,7 @@ final class UserWriteRepository
             $this->emailFree($in['normalized_email'], null);
             $co = $this->companyTarget($org, $in['company'], ['company' => null, 'org' => false]);
             $now = self::now();
+            $permanent = $in['password'] !== null && $in['password_mode'] === 'permanent';
             $file = $photo ? $this->storePhoto($org, $actor, $photo, $now) : null;
             $personId = $this->insert('people', ['organization_id' => $org, 'public_id' => self::uuid(), 'display_name' => $in['name'], 'position_title' => $in['position'],
                 'email' => $in['email'], 'phone' => $in['phone'], 'active' => $in['status'] === 'inactive' ? 0 : 1, 'created_at' => $now, 'updated_at' => $now, 'photo_file_id' => $file['id'] ?? null]
@@ -603,7 +605,7 @@ final class UserWriteRepository
             try {
                 $userId = $this->insert('users', ['organization_id' => $org, 'person_id' => $personId, 'public_id' => $public, 'login_email' => $in['email'],
                     'normalized_login_email' => $in['normalized_email'], 'password_hash' => $in['password'] === null ? null : UserAccessInput::hash($in['password']),
-                    'credential_state' => 'reset_required', 'status_code' => $in['status'], 'access_enabled' => $in['access'] ? 1 : 0, 'created_at' => $now, 'updated_at' => $now, 'row_version' => 1]);
+                    'credential_state' => $permanent ? 'local_validated' : 'reset_required', 'status_code' => $in['status'], 'access_enabled' => $in['access'] ? 1 : 0, 'created_at' => $now, 'updated_at' => $now, 'row_version' => 1]);
             } catch (mysqli_sql_exception $e) {
                 if ($e->getCode() === 1062) {
                     throw new UserAccessConflict('EMAIL_TAKEN', 'Ya existe un usuario con ese correo.', 409);
@@ -619,10 +621,12 @@ final class UserWriteRepository
             $this->audit($org, $actor, $userId, 'users.create', [
                 'reason' => $in['reason'], 'name' => $in['name'], 'email' => $in['email'], 'position' => $in['position'], 'phone' => $in['phone'],
                 'company' => $co['company'] ? ['id' => $co['company']['id'], 'name' => $co['company']['name'], 'kind' => $co['company']['kind']] : null, 'role' => $role['code'],
-                'status' => $in['status'], 'access_enabled' => $in['access'], 'temporary_credential' => $in['password'] !== null, 'permissions' => $desired,
+                'status' => $in['status'], 'access_enabled' => $in['access'], 'temporary_credential' => $in['password'] !== null && ! $permanent,
+                'credential_mode' => $in['password'] !== null ? $in['password_mode'] : null, 'permissions' => $desired,
                 'photo_file' => $file['public_id'] ?? null, 'master_admin_distinct_person' => $role['code'] === 'master_admin' ? $in['distinct_person'] : null, 'user' => $public,
             ]);
-            $response = $out + ['action' => 'create', 'changed' => [], 'sessions_revoked' => 0, 'temporary_password_set' => $in['password'] !== null, 'replayed' => false];
+            $response = $out + ['action' => 'create', 'changed' => [], 'sessions_revoked' => 0, 'temporary_password_set' => $in['password'] !== null && ! $permanent,
+                'credential_mode' => $in['password'] !== null ? $in['password_mode'] : null, 'replayed' => false];
             $this->finish($org, $actor, $endpoint, $keyHash, 201, $response);
             $this->db->commit();
             return $response;
@@ -718,9 +722,10 @@ final class UserWriteRepository
             }
             if ($in['access'] && $in['password'] === null && $u['credential_state'] !== 'external'
                 && (! (int) $u['has_hash'] || (! $accessBefore && $u['credential_state'] !== 'local_validated'))) {
-                throw new UserAccessConflict('PASSWORD_REQUIRED', 'Escribe una contraseña temporal: la cuenta no tiene una contraseña activa para habilitar su acceso.', 422);
+                throw new UserAccessConflict('PASSWORD_REQUIRED', 'Escribe una contraseña: la cuenta no tiene una contraseña activa para habilitar su acceso.', 422);
             }
-            $credAfter = $in['password'] !== null ? 'reset_required' : (string) $u['credential_state'];
+            $newCred = $in['password_mode'] === 'permanent' ? 'local_validated' : 'reset_required';
+            $credAfter = $in['password'] !== null ? $newCred : (string) $u['credential_state'];
             $isAdminBefore = in_array('master_admin', $currentCodes, true);
             $isAdminAfter = in_array('master_admin', $afterCodes, true);
             $effectiveBefore = $isAdminBefore && $wasActiveKind === 'active' && $accessBefore && $u['credential_state'] === 'local_validated' && (int) $u['person_active'] === 1;
@@ -752,7 +757,7 @@ final class UserWriteRepository
             }
             if ($in['password'] !== null) {
                 $set['password_hash'] = UserAccessInput::hash($in['password']);
-                $set['credential_state'] = 'reset_required';
+                $set['credential_state'] = $newCred;
             }
             if ($in['password'] !== null || $u['credential_state'] !== 'reset_required') {
                 $set['updated_at'] = $now;
@@ -831,13 +836,16 @@ final class UserWriteRepository
             if ((int) $personActive !== (int) $out['person_active']) {
                 $diff['person_active'] = ['before' => (bool) $personActive, 'after' => $out['person_active']];
             }
-            if ($in['password'] !== null) {
+            if ($in['password'] !== null && $newCred === 'local_validated') {
+                $diff['permanent_credential'] = ['before' => $u['credential_state'], 'after' => 'local_validated'];
+            } elseif ($in['password'] !== null) {
                 $diff['temporary_credential'] = ['before' => $u['credential_state'], 'after' => 'reset_required'];
                 $diff['temporary_credential_expires_at'] = $out['temporary_password_expires_at'];
             }
             $this->audit($org, $actor, $target, 'users.update', $diff + ['logins_closed' => $revoked, 'master_admin_distinct_person' => $grantsAdmin ? true : null,
                 'changed' => $changed, 'user' => $u['public_id']]);
-            $response = $out + ['action' => 'update', 'changed' => $changed, 'sessions_revoked' => $revoked, 'temporary_password_set' => $in['password'] !== null, 'replayed' => false];
+            $response = $out + ['action' => 'update', 'changed' => $changed, 'sessions_revoked' => $revoked, 'temporary_password_set' => $in['password'] !== null && $newCred === 'reset_required',
+                'credential_mode' => $in['password'] !== null ? $in['password_mode'] : null, 'replayed' => false];
             $this->finish($org, $actor, $endpoint, $keyHash, 200, $response);
             $this->db->commit();
             return $response;

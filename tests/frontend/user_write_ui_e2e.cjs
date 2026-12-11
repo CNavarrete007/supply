@@ -1,5 +1,6 @@
 // Usuarios y roles · E2E de ESCRITURA en la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
-// Recorre el flujo real del formulario «Usuarios»: alta con fotografía y contraseña temporal (guardado directo con «Guardar
+// Recorre el flujo real del formulario «Usuarios»: alta con fotografía y contraseña DEFINITIVA (opción por defecto desde el 11 dic
+// 2026: la persona entra de inmediato), cambio a una TEMPORAL (al entrar pide cambiarla) (guardado directo con «Guardar
 // usuario»: sin panel, motivo ni contraseña del administrador; motivo automático en la bitácora), bloqueo del formulario tras el alta, fotografía en la matriz, actualización con
 // If-Match, «No hay cambios», fotografía propia en la barra lateral (y su retiro) y baja lógica del usuario sintético
 // (estatus Inactivo, sin acceso). Solo se permiten escrituras a POST /api/v1/users y POST /api/v1/users/{id}; cualquier
@@ -18,7 +19,7 @@ const results = [];
 const check = (name, ok, detail = '') => results.push([name, !!ok, detail]);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 const STAMP = Date.now().toString(36);
-const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.invalid`, position: 'Comprador de prueba UI', phone: '833 000 1234', temp: `Temporal-${STAMP}-9x` };
+const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.invalid`, position: 'Comprador de prueba UI', phone: '833 000 1234', pass: `Definitiva${STAMP}Ok7`, temp: `Temporal-${STAMP}-9x` };
 
 (async () => {
   const browser = await chromium.launch();
@@ -87,7 +88,11 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     await f.getByLabel('Teléfono').fill(NEW.phone);
     await f.getByLabel('Rol de acceso').selectOption('buyer');
     if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
-    await f.getByLabel('Contraseña', { exact: true }).fill(NEW.temp);
+    check('tipo de contraseña: «Definitiva» elegida por defecto', await f.getByLabel('Definitiva: la persona inicia sesión con ella').isChecked() && !(await f.getByLabel('Temporal: deberá cambiarla al iniciar sesión (vence en 72 h)').isChecked()));
+    await f.getByLabel('Contraseña', { exact: true }).fill('Corta123');
+    await page.getByRole('button', { name: 'Guardar usuario' }).click();
+    check('definitiva débil: aviso local (12 caracteres, letras y números) y sin POST', (await waitMsg('error')).includes('entre 12 y 128') && writes.length === 0);
+    await f.getByLabel('Contraseña', { exact: true }).fill(NEW.pass);
     await f.getByLabel('🛒 Comprador', { exact: true }).check();
     const photo1 = await pngOf('#2563eb');
     await f.getByLabel('Fotografía del personal').setInputFiles({ name: 'qa-ui.png', mimeType: 'image/png', buffer: photo1 });
@@ -99,28 +104,34 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     const body = req.body.toString('latin1');
     check('alta guardada con un clic (201): sin panel de confirmación y con mensaje de éxito', stOk === 201 && /registr/i.test(okText) && await confirmPanel.count() === 0 && writes.length === 1, `${stOk} ${okText}`);
     const sentAlta = JSON.parse(body.split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]);
-    check('el payload no lleva contraseña del administrador ni motivo', !('actor_password' in sentAlta) && !('reason' in sentAlta), Object.keys(sentAlta).join(','));
+    check('el payload no lleva contraseña del administrador ni motivo, y sí el tipo «permanent»', !('actor_password' in sentAlta) && !('reason' in sentAlta) && sentAlta.password_mode === 'permanent', Object.keys(sentAlta).join(','));
+    check('el mensaje confirma que ya puede iniciar sesión con la definitiva', /Contraseña definitiva registrada: la persona ya puede iniciar sesión con ella/.test(okText) && !okText.includes(NEW.pass), okText);
     check('petición multipart con CSRF, Idempotency-Key y fotografía', /multipart\/form-data/.test(req.headers['content-type'] || '') && !!req.headers['x-sf-csrf'] && /^[0-9a-f-]{36}$/.test(req.headers['idempotency-key'] || '') && body.includes('name="photo"') && body.includes('name="payload"'),
       JSON.stringify({ ct: req.headers['content-type'], k: !!req.headers['idempotency-key'] }));
     check('URL sin contraseñas ni parámetros', writes.every(w => !w.path.includes('?')));
     check('formulario limpio y bloqueado tras el alta', await f.getByLabel('Nombre completo').isDisabled() && (await f.getByLabel('Nombre completo').inputValue()) === '' && await page.getByRole('button', { name: 'Guardar usuario' }).isDisabled());
 
     const created = await userBy(NEW.email);
-    check('registro en MariaDB: rol Comprador, acceso, contraseña temporal y fotografía', !!created && (created.role_codes || []).includes('buyer') && created.access_enabled && created.credential_state === 'reset_required' && created.photo === true && created.position === NEW.position,
+    check('registro en MariaDB: rol Comprador, acceso, contraseña definitiva (validada, sin vencimiento) y fotografía', !!created && (created.role_codes || []).includes('buyer') && created.access_enabled && created.credential_state === 'local_validated' && !created.temporary_password_expires_at && created.photo === true && created.position === NEW.position,
       JSON.stringify(created && { r: created.role_codes, a: created.access_enabled, c: created.credential_state, p: created.photo }));
     check('función Comprador declarada como permiso allow', (created?.permission_overrides || []).some(o => o.code === 'function.buyer' && o.effect === 'allow'));
     const ph = await page.request.get(`${UI}/api/v1/users/${created.id}/photo?v=${created.version}`);
     const phBody = await ph.body();
     check('fotografía privada servida idéntica (PNG, no-store)', ph.status() === 200 && ph.headers()['content-type'] === 'image/png' && /no-store/.test(ph.headers()['cache-control'] || '') && Buffer.compare(phBody, photo1) === 0, `${ph.status()} ${phBody.length}/${photo1.length}`);
 
-    // ── Login del nuevo usuario con la contraseña temporal: debe pedir el cambio
-    const probe = await browser.newContext(); const pp = await probe.newPage();
-    await pp.goto(UI + '/');
-    const lr = pp.waitForResponse(r => /\/api\/v1\/auth\/login$/.test(r.url()), { timeout: 20000 });
-    await pp.locator('input[type=email]').fill(NEW.email); await pp.locator('input[type=password]').fill(NEW.temp); await pp.locator('button[type=submit]').click();
-    const lres = await lr; const lj = await lres.json().catch(() => ({}));
-    check('login con la contraseña temporal: 409 PASSWORD_CHANGE_REQUIRED (no entra sin cambiarla)', lres.status() === 409 && lj?.error?.code === 'PASSWORD_CHANGE_REQUIRED', `${lres.status()} ${lj?.error?.code}`);
-    await probe.close();
+    // ── Login del nuevo usuario (otro navegador)
+    const loginAs = async (email, pw) => {
+      const probe = await browser.newContext(); const pp = await probe.newPage();
+      await pp.goto(UI + '/');
+      const lr = pp.waitForResponse(r => /\/api\/v1\/auth\/login$/.test(r.url()), { timeout: 20000 });
+      await pp.locator('input[type=email]').fill(email); await pp.locator('input[type=password]').fill(pw); await pp.locator('button[type=submit]').click();
+      const lres = await lr; const lj = await lres.json().catch(() => ({}));
+      const inside = lres.status() === 200 ? await pp.locator('nav button').first().waitFor({ timeout: 20000 }).then(() => true, () => false) : false;
+      await probe.close();
+      return { status: lres.status(), code: lj?.error?.code, inside };
+    };
+    const l1 = await loginAs(NEW.email, NEW.pass);
+    check('login con la contraseña definitiva: entra de inmediato (200), sin pedir cambio', l1.status === 200 && l1.inside, JSON.stringify(l1));
 
     // ── Matriz: fotografía del nuevo usuario
     await page.getByRole('button', { name: 'Ver matriz' }).click();
@@ -147,6 +158,17 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
       `${stUp} ${upReq.headers['if-match']} ${upText}`);
     const nameOn = await f.getByLabel('Nombre completo').isEnabled(); const posNow = await f.getByLabel('Puesto de trabajo').inputValue();
     check('tras actualizar el formulario sigue en modo actualización y sin bloqueo', nameOn && posNow === 'Comprador senior de prueba UI', `habilitado=${nameOn} puesto=${posNow}`);
+
+    // ── Cambio a contraseña TEMPORAL: al entrar pide elegir una nueva; la definitiva anterior deja de servir
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await f.getByLabel('Temporal: deberá cambiarla al iniciar sesión (vence en 72 h)').check();
+    await f.getByLabel('Contraseña', { exact: true }).fill(NEW.temp);
+    const stTmp = await saveNow();
+    const tmpText = await waitMsg('ok');
+    const sentTmp = JSON.parse(writes[writes.length - 1].body.toString('latin1').split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]);
+    check('actualización a temporal (200): payload «temporary» y mensaje con vencimiento', stTmp === 200 && sentTmp.password_mode === 'temporary' && /: contraseña\./.test(tmpText) && /Contraseña temporal registrada/.test(tmpText), tmpText);
+    const l2 = await loginAs(NEW.email, NEW.temp); const l3 = await loginAs(NEW.email, NEW.pass);
+    check('con la temporal, el login pide cambiarla (409 PASSWORD_CHANGE_REQUIRED) y la definitiva anterior ya no entra (401)', l2.status === 409 && l2.code === 'PASSWORD_CHANGE_REQUIRED' && l3.status === 401, JSON.stringify([l2, l3]));
 
     // ── Fotografía propia → barra lateral; luego retirarla
     await selectUser('qa.admin.a@supplyflow.invalid');
@@ -179,8 +201,8 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     const ev = await api('/api/v1/audit-events?page=1&page_size=50&module=users');
     const evs = (ev.items || []).filter(e => /^users\.(create|update)$/.test(e.action) && e.subject_user_name === NEW.name);
     const raw = JSON.stringify(evs);
-    check('bitácora: alta y cambios registrados con motivo automático (guardado directo)', evs.length === 3 && evs.some(e => e.action === 'users.create') && raw.includes('Alta desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).') && raw.includes('Comprador senior de prueba UI'), `n=${evs.length}`);
-    check('bitácora sin contraseñas ni hashes', !raw.includes(NEW.temp) && !raw.includes(PASSWORD) && !/argon2/i.test(raw));
+    check('bitácora: alta y cambios registrados con motivo automático (guardado directo)', evs.length === 4 && evs.some(e => e.action === 'users.create') && raw.includes('Alta desde la ficha de Usuarios y roles (guardado directo, sin motivo escrito).') && raw.includes('Comprador senior de prueba UI'), `n=${evs.length}`);
+    check('bitácora sin contraseñas ni hashes', !raw.includes(NEW.temp) && !raw.includes(NEW.pass) && !raw.includes(PASSWORD) && !/argon2/i.test(raw));
 
     check('solo escrituras permitidas (POST /api/v1/users[/id])', blocked.length === 0, blocked.join(', '));
     check('sin errores JavaScript', jsErrors.length === 0, jsErrors.join(' | '));

@@ -8,9 +8,10 @@ use InvalidArgumentException;
 
 /**
  * Usuarios y roles · alta y actualización de usuarios (9 dic 2026): validación del cuerpo multipart.
- * Campo `payload` (JSON) + archivo opcional `photo`. La contraseña que escribe el administrador se guarda como TEMPORAL
- * (Argon2id, credential_state reset_required, vence a las 72 h): la persona debe elegir una nueva al iniciar sesión.
- * Nunca se registra en la bitácora ni en la huella de idempotencia.
+ * Campo `payload` (JSON) + archivo opcional `photo`. La contraseña que escribe el administrador se guarda con Argon2id como
+ * DEFINITIVA (`password_mode` = permanent → credential_state local_validated: la persona inicia sesión con ella; desde el
+ * 11 dic 2026) o TEMPORAL (temporary → reset_required, vence a las 72 h: debe elegir una nueva al iniciar sesión; es lo que se
+ * aplica si el campo no llega). Nunca se registra en la bitácora ni en la huella de idempotencia.
  */
 final class UserWriteInput
 {
@@ -34,7 +35,9 @@ final class UserWriteInput
     public const LIFECYCLE = ['block', 'activate', 'delete'];
     public const PHOTO_MAX = 2 * 1024 * 1024;
     public const PASSWORD_MIN = 8;
-    private const KEYS = ['name', 'email', 'position', 'phone', 'company', 'role', 'status', 'access', 'password', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
+    private const KEYS = ['name', 'email', 'position', 'phone', 'company', 'role', 'status', 'access', 'password', 'password_mode', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
+    /** Contraseña que escribe el Master Admin (11 dic 2026): definitiva (local_validated) o temporal (reset_required, 72 h). */
+    public const PASSWORD_MODES = ['permanent', 'temporary'];
 
     /** Todos los códigos administrados desde la ficha: código => descripción. */
     public static function managedPermissions(): array
@@ -88,7 +91,7 @@ final class UserWriteInput
 
     /**
      * @return array{name:string,email:string,normalized_email:string,position:string,phone:?string,role:string,status:string,access:bool,
-     *   password:?string,functions:array<string,bool>,perms:array<string,bool>,remove_photo:bool,actor_password:?string,reason:?string,distinct_person:bool}
+     *   password:?string,password_mode:string,functions:array<string,bool>,perms:array<string,bool>,remove_photo:bool,actor_password:?string,reason:?string,distinct_person:bool}
      */
     public static function payload(mixed $raw): array
     {
@@ -148,6 +151,15 @@ final class UserWriteInput
                 throw new InvalidArgumentException('password');
             }
         }
+        // Contraseña definitiva o temporal (11 dic 2026, autorizado por el usuario): sin el campo se conserva el contrato anterior
+        // (temporal). La definitiva cumple además la política de la contraseña que elige la persona (la revisa el controlador).
+        $mode = $j['password_mode'] ?? null;
+        if ($mode === null || $mode === '') {
+            $mode = 'temporary';
+        }
+        if (! in_array($mode, self::PASSWORD_MODES, true)) {
+            throw new InvalidArgumentException('password_mode');
+        }
         $functions = self::flags($j['functions'] ?? null, array_keys(self::FUNCTIONS), 'functions');
         $perms = self::flags($j['perms'] ?? null, array_keys(self::DOC_PERMISSIONS), 'perms');
         // Guardado directo (10 dic 2026, autorizado por el usuario): ni la contraseña del administrador ni el motivo son
@@ -162,7 +174,7 @@ final class UserWriteInput
         $reason = self::text($j['reason'] ?? null, 'reason', 10, 500, false);
         return [
             'name' => $name, 'email' => $email, 'normalized_email' => mb_strtolower($email, 'UTF-8'), 'position' => $position, 'phone' => $phone, 'company' => $company,
-            'role' => $role, 'status' => $j['status'], 'access' => $j['access'], 'password' => $password, 'functions' => $functions, 'perms' => $perms,
+            'role' => $role, 'status' => $j['status'], 'access' => $j['access'], 'password' => $password, 'password_mode' => $mode, 'functions' => $functions, 'perms' => $perms,
             'remove_photo' => (bool) ($j['remove_photo'] ?? false), 'actor_password' => $actor, 'reason' => $reason, 'distinct_person' => (bool) ($j['distinct_person'] ?? false),
         ];
     }
@@ -248,6 +260,7 @@ final class UserWriteInput
             'status' => 'Selecciona el estatus.',
             'access' => 'Indica si la persona tendrá acceso al sistema.',
             'password' => 'La contraseña debe tener entre 8 y 128 caracteres, sin caracteres de control y distinta del correo.',
+            'password_mode' => 'Indica si la contraseña es definitiva o temporal.',
             'functions' => 'Funciones operativas no válidas.',
             'perms' => 'Permisos por documento no válidos.',
             'remove_photo' => 'Datos no válidos.',
