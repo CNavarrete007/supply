@@ -148,13 +148,15 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const master = roles.find(r => r.code === 'master_admin');
     const card = code => page.locator(`[data-testid="role-card"][data-code="${code}"]`);
     await card('master_admin').waitFor();
-    check('catálogo con roles reales, conteo de usuarios, secciones y modo', (await card('master_admin').innerText()).includes(`${master.users} usuario(s)`) && (await card('master_admin').innerText()).includes('12 secciones') && (await card('master_admin').innerText()).includes('Edición')
+    // Desde que el servidor aplica los permisos por rol (11 dic 2026), Master Admin sin configuración registrada tiene acceso
+    // efectivo a las 19 secciones (antes la tarjeta contaba solo las 12 pantallas conectadas que exigían Master Admin).
+    check('catálogo con roles reales, conteo de usuarios, secciones y modo', (await card('master_admin').innerText()).includes(`${master.users} usuario(s)`) && (await card('master_admin').innerText()).includes('19 secciones') && (await card('master_admin').innerText()).includes('Edición')
       && (await card('buyer').innerText()).includes('0 secciones') && (await page.getByTestId('roles-badge').innerText()) === `${roles.length} roles`);
     check('nuevo rol: modo nueva captura con Inicio y Ayuda marcados', /Modo nueva captura activo/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Inicio y Dashboard', { exact: true }).isChecked() && await page.getByLabel('Ayuda e Instructivo', { exact: true }).isChecked() && !(await page.getByLabel('Clientes', { exact: true }).isChecked()));
     await card('master_admin').getByRole('button', { name: 'Editar' }).click();
     await page.getByTestId('role-mode').filter({ hasText: 'Modo edición' }).waitFor({ timeout: 5000 }).catch(() => {});
     for (let i = 0; i < 25 && !(await val('Nombre del rol') === master.name && await page.getByLabel('Clientes', { exact: true }).isChecked()); i++) await page.waitForTimeout(200); // el formulario se precarga en un efecto
-    check('editar rol: acceso efectivo por sección precargado', await val('Nombre del rol') === master.name && /Modo edición: Master Admin \(master_admin\)/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Clientes', { exact: true }).isChecked() && !(await page.getByLabel('Flujo del Proceso', { exact: true }).isChecked()));
+    check('editar rol: acceso efectivo por sección precargado', await val('Nombre del rol') === master.name && /Modo edición: Master Admin \(master_admin\)/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Clientes', { exact: true }).isChecked() && await page.getByLabel('Flujo del Proceso', { exact: true }).isChecked() && await page.getByLabel('Configuración', { exact: true }).isChecked());
     await page.getByRole('button', { name: /Guardar rol/ }).click();
     check('editar sin cambios: "No hay cambios que guardar"', (await page.getByTestId('role-save-msg').innerText()).includes('No hay cambios'));
     await page.getByLabel('Puede administrar usuarios y roles').uncheck();
