@@ -228,10 +228,10 @@ const png = (w, h, seed) => {
       await p2.locator('input[type=email]').fill(NONADMIN); await p2.locator('input[type=password]').fill(PASSWORD);
       await p2.locator('button[type=submit]').click(); await p2.locator('nav button, [data-testid=role-no-access]').first().waitFor({ timeout: 20000 });
       // 11 dic 2026: un rol SIN configuración (qa.buyer en la base sintética) conserva el menú completo, como antes; el servidor
-      // responde 403 y la pantalla explica cómo configurarlo (Roles y permisos o los 4 roles del diseño original).
+      // responde 403 y la pantalla explica cómo configurarlo (Usuarios y roles → Roles y permisos).
       await p2.locator('nav button').filter({ hasText: /Recepción y Entrega$/ }).click();
       check('rol sin configuración: aviso de rol sin secciones configuradas', await p2.getByTestId('role-unconfigured').isVisible()
-        && /4 roles del diseño original/.test(await p2.getByTestId('role-unconfigured').innerText()));
+        && /configurarlo en Usuarios y roles → Roles y permisos/.test(await p2.getByTestId('role-unconfigured').innerText()));
       await p2.getByRole('button', { name: /Registro de recepción/ }).click();
       await p2.getByTestId('reception-write-notice').waitFor();
       const notice = flat(await p2.getByTestId('reception-write-notice').innerText());

@@ -74,9 +74,5 @@ async function roleRequest(method, path, { version = null, key, data }) {
 }
 export const saveRole = ({ code = '', version = null, key, data }) => roleRequest('POST', code ? `/api/v1/roles/${encodeURIComponent(code)}` : '/api/v1/roles', { version: code ? version : null, key, data });
 export const deleteRole = ({ code, version, key, data }) => roleRequest('DELETE', `/api/v1/roles/${encodeURIComponent(code)}`, { version, key, data });
-// Los 4 roles del diseño original (11 dic 2026): plan (GET) y aplicación (POST, If-Match = versión del plan revisado), JSON
-// {reason, actor_password}, CSRF e Idempotency-Key.
-export const standardRolesPlan = signal => getJson('/api/v1/roles/standard', signal);
-export const applyStandardRoles = ({ version, key, data }) => roleRequest('POST', '/api/v1/roles/standard/apply', { version, key, data });
 /** Fotografía privada (Master Admin o la propia persona); `version` evita mostrar una imagen anterior. */
 export const photoUrl = (id, version) => `/api/v1/users/${encodeURIComponent(id)}/photo?v=${Number(version) || 0}`;

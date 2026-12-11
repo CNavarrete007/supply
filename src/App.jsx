@@ -357,7 +357,7 @@ export default function App() {
           )}
           {unconfigured(access) && (
             <div data-testid="role-unconfigured" role="status" className="mb-4 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
-              {language === 'es' ? 'Tu rol aún no tiene secciones configuradas: los módulos reservados responden «sin acceso». Un Master Admin (Administrador) puede aplicar los 4 roles del diseño original o configurarlo en Usuarios y roles → Roles y permisos.' : 'Your role has no sections configured yet: restricted modules answer "no access". A Master Admin (Administrator) can apply the 4 original roles or configure it in Users & roles → Roles & permissions.'}
+              {language === 'es' ? 'Tu rol aún no tiene secciones configuradas: los módulos reservados responden «sin acceso». Un Master Admin puede configurarlo en Usuarios y roles → Roles y permisos.' : 'Your role has no sections configured yet: restricted modules answer "no access". A Master Admin can configure it in Users & roles → Roles & permissions.'}
             </div>
           )}
           {readOnlyTab(access, shownTab) && (

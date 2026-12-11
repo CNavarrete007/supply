@@ -152,6 +152,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     // efectivo a las 19 secciones (antes la tarjeta contaba solo las 12 pantallas conectadas que exigían Master Admin).
     check('catálogo con roles reales, conteo de usuarios, secciones y modo', (await card('master_admin').innerText()).includes(`${master.users} usuario(s)`) && (await card('master_admin').innerText()).includes('19 secciones') && (await card('master_admin').innerText()).includes('Edición')
       && (await card('buyer').innerText()).includes('0 secciones') && (await page.getByTestId('roles-badge').innerText()) === `${roles.length} roles`);
+    check('tarjeta 3 sin el panel «Roles del diseño original» (quitado a petición del usuario, 11 dic 2026)', await page.getByTestId('standard-roles').count() === 0
+      && await page.getByText(/Aplicar los 4 roles/).count() === 0);
     check('nuevo rol: modo nueva captura con Inicio y Ayuda marcados', /Modo nueva captura activo/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Inicio y Dashboard', { exact: true }).isChecked() && await page.getByLabel('Ayuda e Instructivo', { exact: true }).isChecked() && !(await page.getByLabel('Clientes', { exact: true }).isChecked()));
     await card('master_admin').getByRole('button', { name: 'Editar' }).click();
     await page.getByTestId('role-mode').filter({ hasText: 'Modo edición' }).waitFor({ timeout: 5000 }).catch(() => {});

@@ -1,7 +1,7 @@
 // Usuarios y roles · tarjeta 3 "Roles y permisos": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SECTIONS, emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey, STANDARD_REASON, standardLine, standardState, standardConflictText, standardDone, standardConfirmProblem, standardBody } from '../../src/views/usersRoles/roleForm.mjs';
+import { DEFAULT_SECTIONS, emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from '../../src/views/usersRoles/roleForm.mjs';
 
 const MASTER = { code: 'master_admin', name: 'Master Admin', description: 'Sintético QA', is_system: true, users: 2, permissions: [] };
 const BUYER = { code: 'buyer', name: 'Comprador', description: 'Sintético', is_system: false, users: 1, permissions: [] };
@@ -118,34 +118,4 @@ test('mensajes del servidor: solo los conocidos; clave de idempotencia', () => {
   assert.equal(roleKeepKey({ status: 403, data: { error: { code: 'REAUTH_FAILED' } } }), true);
   assert.equal(roleKeepKey({ status: 0 }), true);
   assert.equal(roleKeepKey({ status: 409, data: { error: { code: 'ROLE_IN_USE' } } }), false);
-});
-
-// ---------------------------------------------------------------- los 4 roles del diseño original (11 dic 2026)
-test('plan de los 4 roles: líneas legibles por acción', () => {
-  const ALL = Array.from({ length: 19 }, (_, i) => `s${i}`);
-  const upd = { key: 'administrador', code: 'master_admin', action: 'update', matched_by: 'code', name_before: 'Master Admin', name: 'Administrador', users: 4,
-    config: { sections: ALL, can_edit: true, can_manage_users: true } };
-  assert.equal(standardLine(upd), '«Master Admin» pasa a «Administrador» (código master_admin · 4 usuario(s)): 19 sección(es), guarda, administra usuarios y roles.');
-  const create = { key: 'operaciones', code: 'operaciones', action: 'create', name: 'Operaciones', users: 0, config: { sections: ALL.slice(0, 11), can_edit: true, can_manage_users: false } };
-  assert.equal(standardLine(create), 'Se crea «Operaciones» (código operaciones): 11 sección(es), guarda.');
-  const byName = { key: 'consulta', code: 'consulta_x', action: 'update', matched_by: 'name', name_before: 'consulta', name: 'Consulta', users: 0, config: { sections: ALL.slice(0, 17), can_edit: false, can_manage_users: false } };
-  assert.match(standardLine(byName), /^«consulta» pasa a «Consulta» \(código consulta_x \(localizado por su nombre\)\): 17 sección\(es\), solo consulta\.$/);
-  assert.equal(standardLine({ ...byName, action: 'none', name_before: 'Consulta' }), '«Consulta» (consulta_x) ya está aplicado.');
-  assert.match(standardLine(create, true), /^"Operations"|^"Operaciones" is created/);
-});
-
-test('estado del plan, conflictos, confirmación y cuerpo', () => {
-  assert.equal(standardState(null), 'loading');
-  assert.equal(standardState({ status: 'error' }), 'error');
-  assert.equal(standardState({ status: 'ready', data: { applied: true, conflicts: [] } }), 'applied');
-  assert.equal(standardState({ status: 'ready', data: { applied: false, conflicts: [{ type: 'name' }] } }), 'conflict');
-  assert.equal(standardState({ status: 'ready', data: { applied: false, conflicts: [] } }), 'ready');
-  assert.match(standardConflictText({ type: 'name', code: 'ops', name: 'OPERACIONES', target: 'Operaciones', users: 2 }), /«OPERACIONES» \(código ops, 2 usuario\(s\)\) ya usa el nombre «Operaciones»/);
-  assert.match(standardConflictText({ type: 'code', code: 'consulta', target: 'Consulta' }), /El código consulta ya existe/);
-  assert.equal(standardConfirmProblem({ reason: STANDARD_REASON[0], password: '' }), 'Escribe tu contraseña para confirmar.');
-  assert.equal(standardConfirmProblem({ reason: 'corto', password: 'x' }), 'Escribe el motivo (10 a 500 caracteres).');
-  assert.equal(standardConfirmProblem({ reason: STANDARD_REASON[0], password: 'x' }), '');
-  assert.deepEqual(standardBody({ reason: '  Aplicar   roles  originales ', password: 'pw' }), { reason: 'Aplicar roles originales', actor_password: 'pw' });
-  assert.match(standardDone({ changed: [1, 2, 3, 4], users_affected: 183 }), /^Roles del diseño original aplicados en MariaDB \(4 cambio\(s\); 183 usuario/);
-  assert.equal(roleError({ status: 409, data: { error: { code: 'STANDARD_ROLE_CONFLICT', message: 'Otro rol ya usa uno de los 4 nombres.' } } }), 'Otro rol ya usa uno de los 4 nombres.');
 });

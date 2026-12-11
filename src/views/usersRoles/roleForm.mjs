@@ -131,7 +131,7 @@ export function roleDone(out, en = false) {
   return base + affected + m(' Se aplica de inmediato: quienes tienen este rol ven solo esas secciones desde su siguiente consulta.', ' It applies immediately: people with this role see only those sections from their next request.');
 }
 
-const KNOWN = ['STANDARD_ROLE_CONFLICT', 'MASTER_ROLE_MISSING', 'INVALID_ROLE', 'ROLE_NAME_TAKEN', 'ROLE_CODE_TAKEN', 'SYSTEM_ROLE_NAME', 'MASTER_ROLE_REQUIRED', 'NO_CHANGES', 'STALE_VERSION', 'SYSTEM_ROLE', 'ROLE_IMPORTED',
+const KNOWN = ['INVALID_ROLE', 'ROLE_NAME_TAKEN', 'ROLE_CODE_TAKEN', 'SYSTEM_ROLE_NAME', 'MASTER_ROLE_REQUIRED', 'NO_CHANGES', 'STALE_VERSION', 'SYSTEM_ROLE', 'ROLE_IMPORTED',
   'ROLE_IN_USE', 'NAME_CONFIRMATION_MISMATCH', 'REAUTH_FAILED', 'TOO_MANY_ATTEMPTS', 'IDEMPOTENCY_CONFLICT', 'IDEMPOTENCY_IN_PROGRESS', 'USERADMIN_NOT_PROVISIONED',
   'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'];
 /** Safe error message: the server text only for known codes. */
@@ -148,55 +148,3 @@ export function roleError(res, en = false) {
 
 /** Retry with the same Idempotency-Key only after a wrong password, the rate limit, an in-flight request or a lost answer. */
 export const roleKeepKey = res => !res?.status || res.status >= 500 || ['REAUTH_FAILED', 'TOO_MANY_ATTEMPTS', 'IDEMPOTENCY_IN_PROGRESS'].includes(res?.data?.error?.code);
-
-// ---------------------------------------------------------------- los 4 roles del diseño original (11 dic 2026)
-
-/** Motivo propuesto (el administrador puede cambiarlo; queda en la bitácora). */
-export const STANDARD_REASON = ['Aplicar los 4 roles del diseño original: Administrador, Compras, Operaciones y Consulta.',
-  'Apply the 4 original roles: Administrator, Purchasing, Operations and Read-only.'];
-
-/** Una línea legible por rol del plan (GET /roles/standard). */
-export function standardLine(t, en = false) {
-  const m = (es, e) => (en ? e : es);
-  const n = t?.config?.sections?.length || 0;
-  const what = [m(`${n} sección(es)`, `${n} section(s)`), t?.config?.can_edit ? m('guarda', 'saves') : m('solo consulta', 'view only')];
-  if (t?.config?.can_manage_users) what.push(m('administra usuarios y roles', 'manages users and roles'));
-  const users = t?.users ? m(` · ${t.users} usuario(s)`, ` · ${t.users} user(s)`) : '';
-  if (t?.action === 'create') return m(`Se crea «${t.name}» (código ${t.code}): ${what.join(', ')}.`, `"${t.name}" is created (code ${t.code}): ${what.join(', ')}.`);
-  if (t?.action === 'none') return m(`«${t.name}» (${t.code}) ya está aplicado${users}.`, `"${t.name}" (${t.code}) is already applied${users}.`);
-  const from = t?.name_before && t.name_before !== t.name ? m(`«${t.name_before}» pasa a «${t.name}»`, `"${t.name_before}" becomes "${t.name}"`) : m(`«${t?.name}» se actualiza`, `"${t?.name}" is updated`);
-  const by = t?.matched_by === 'name' ? m(' (localizado por su nombre)', ' (found by its name)') : '';
-  return `${from} (${m('código', 'code')} ${t?.code}${by}${users}): ${what.join(', ')}.`;
-}
-
-/** Estado del plan para la tarjeta: 'applied' | 'conflict' | 'ready' | 'loading' | 'error'. */
-export function standardState(plan) {
-  if (!plan || plan.status === 'loading') return 'loading';
-  if (plan.status === 'error') return 'error';
-  if (plan.data?.applied) return 'applied';
-  if (plan.data?.conflicts?.length) return 'conflict';
-  return 'ready';
-}
-
-/** Conflictos (otro rol ya usa uno de los 4 nombres o códigos). */
-export function standardConflictText(c, en = false) {
-  const m = (es, e) => (en ? e : es);
-  return c?.type === 'code'
-    ? m(`El código ${c.code} ya existe en otro rol: «${c.target}» no puede crearse.`, `Code ${c.code} already exists in another role: "${c.target}" cannot be created.`)
-    : m(`El rol «${c?.name}» (código ${c?.code}${c?.users ? `, ${c.users} usuario(s)` : ''}) ya usa el nombre «${c?.target}». Renómbralo con «Editar» o elimínalo y vuelve a revisar.`,
-      `Role "${c?.name}" (code ${c?.code}) already uses the name "${c?.target}". Rename it with "Edit" or delete it and review again.`);
-}
-
-/** Mensaje tras aplicar. */
-export function standardDone(out, en = false) {
-  const m = (es, e) => (en ? e : es);
-  const n = out?.changed?.length || 0;
-  return m(`Roles del diseño original aplicados en MariaDB (${n} cambio(s); ${out?.users_affected || 0} usuario(s) con Administrador o Compras). Se aplican de inmediato en el servidor; quien tenga la sesión abierta ve su menú nuevo al recargar la página.`,
-    `Original roles applied in MariaDB (${n} change(s)). They apply immediately on the server; people already signed in see their new menu after reloading the page.`);
-}
-
-/** Primer problema de la confirmación (motivo y contraseña). '' = listo. */
-export const standardConfirmProblem = ({ reason = '', password = '' } = {}, en = false) => roleConfirmProblem({ reason, password }, en);
-
-/** Cuerpo JSON de POST /roles/standard/apply. */
-export const standardBody = ({ reason = '', password = '' } = {}) => ({ reason: squash(reason), actor_password: password });

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, CheckCircle2, Save, ShieldCheck } from 'lucide-react';
-import { allUsers, listRoles, userFunctions, userCompanies, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest, standardRolesPlan, applyStandardRoles } from './usersRoles/api';
+import { allUsers, listRoles, userFunctions, userCompanies, auditEvents, authMe, writeStatus, saveUser as saveUserRequest, userLifecycle, photoUrl, roleWriteStatus, saveRole as saveRoleRequest, deleteRole as deleteRoleRequest } from './usersRoles/api';
 import { FUNCTIONS, STATUSES, PHOTO_TYPES, emptyUser, fromUser, validateUser, passwordRequired, credentialActive, changedFields, grantsMasterAdmin, userPayload, saveError, saveDone, companyControl } from './usersRoles/userForm.mjs';
-import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey, STANDARD_REASON, standardLine, standardState, standardConflictText, standardDone, standardConfirmProblem, standardBody } from './usersRoles/roleForm.mjs';
+import { emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from './usersRoles/roleForm.mjs';
 import { lastAccessText, matrixBadge, companyLine, accessPill, toggleAction, toggleBlock, reasonError, deleteBlock as userDeleteBlock, emailConfirmed, lifecycleProblem, lifecycleBody, lifecycleDone, lifecycleError } from './usersRoles/userMatrix.mjs';
 import {
   SECTIONS, MASTER, roleAccess, DOC_PERMISSIONS, effectivePermissions, isRoleConfigCode, statusKind, STATUS_LABEL, accessKind, functionsOf, accessSummary,
@@ -29,7 +29,7 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña definitiva, rol, estatus, acceso, funciones, permisos por documento y fotografía), para BLOQUEAR, ACTIVAR y ELIMINAR desde la matriz (eliminar solo procede sin historial) y para crear, editar y eliminar roles (tarjeta 3; eliminar solo roles sin usuarios, que no sean del sistema ni importados), con tu contraseña como confirmación, motivo y bitácora. La configuración de los roles SE APLICA: cada persona ve solo las secciones de su rol y guarda en ellas si el rol tiene «Puede editar registros» (Master Admin conserva todo; un rol sin configuración conserva el menú completo, como antes). «Aplicar los 4 roles del diseño original» (tarjeta 3) deja Administrador, Compras, Operaciones y Consulta como en el sistema original. Los permisos por documento quedan registrados, pero los módulos aún no los evalúan.', 'MariaDB saving is enabled for creating and updating users (card 1), for BLOCK, ACTIVATE and DELETE from the matrix (delete only without history) and for creating, editing and deleting roles (card 3). Role configuration and document permissions are recorded, but other modules do not evaluate them yet.');
+  const LOCK = tx('Guardado en MariaDB habilitado para el alta y la actualización de usuarios (tarjeta 1: ficha, contraseña definitiva, rol, estatus, acceso, funciones, permisos por documento y fotografía), para BLOQUEAR, ACTIVAR y ELIMINAR desde la matriz (eliminar solo procede sin historial) y para crear, editar y eliminar roles (tarjeta 3; eliminar solo roles sin usuarios, que no sean del sistema ni importados), con tu contraseña como confirmación, motivo y bitácora. La configuración de los roles SE APLICA: cada persona ve solo las secciones de su rol y guarda en ellas si el rol tiene «Puede editar registros» (Master Admin conserva todo; un rol sin configuración conserva el menú completo, como antes). Los permisos por documento quedan registrados, pero los módulos aún no los evalúan.', 'MariaDB saving is enabled for creating and updating users (card 1), for BLOCK, ACTIVATE and DELETE from the matrix (delete only without history) and for creating, editing and deleting roles (card 3). Role configuration and document permissions are recorded, but other modules do not evaluate them yet.');
   const tabs = [
     { id: 1, emoji: '👥', title: tx('Usuarios', 'Users'), desc: tx('Alta y actualización: ficha, funciones operativas, acceso y rol.', 'Create and update: record, operational functions, access and role.') },
     { id: 2, emoji: '📋', title: tx('Matriz de usuarios', 'Users Matrix'), desc: tx('Consulta y busca las cuentas registradas y su último acceso.', 'View and search registered accounts and their last access.') },
@@ -207,18 +207,6 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
   const rPrev = useRef('');
   const [rws, setRws] = useState(null); // GET /roles/write-status (cuenta useradmin con sus 44 permisos)
   useEffect(() => { const c = new AbortController(); roleWriteStatus(c.signal).then(r => { if (!c.signal.aborted) setRws(r); }).catch(() => {}); return () => c.abort(); }, [revision]);
-  // Los 4 roles del diseño original (11 dic 2026): plan del servidor (qué rol corresponde a cada uno y qué cambia) y aplicación con
-  // motivo y contraseña; If-Match = versión del plan mostrado, la misma Idempotency-Key al reintentar la MISMA aplicación.
-  const [std, setStd] = useState({ status: 'loading', data: null, error: null });
-  useEffect(() => {
-    if (tab !== 3) return undefined;
-    const c = new AbortController();
-    standardRolesPlan(c.signal).then(d => { if (!c.signal.aborted) setStd({ status: 'ready', data: d, error: null }); })
-      .catch(e => { if (!c.signal.aborted) setStd({ status: 'error', data: null, error: e }); });
-    return () => c.abort();
-  }, [tab, revision]);
-  const [stdC, setStdC] = useState(null); // { reason, password } — la contraseña solo vive en memoria
-  const [stdMsg, setStdMsg] = useState(null); const [stdBusy, setStdBusy] = useState(false); const stdPending = useRef(null);
   useEffect(() => { // rol elegido (o recargado tras guardar) → formulario; el aviso solo se limpia al cambiar de rol
     const changed = rPrev.current !== roleCode; rPrev.current = roleCode;
     const next = role ? fromRole(role) : emptyRole(); setRf(next); setROrig(role ? next : null); setRTried(false); setRConfirm(null); rPending.current = null;
@@ -269,34 +257,6 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
     if (res.status === 404 || code === 'STALE_VERSION') setRevision(r => r + 1);
     const text = roleError(res, en);
     setRMsg({ kind: 'error', text }); notify(tx('No se guardó el rol', 'Role not saved'), text, 'warning');
-  };
-  const openStd = () => { setStdMsg(null); setStdC({ reason: tx(STANDARD_REASON[0], STANDARD_REASON[1]), password: '' }); stdPending.current = null; };
-  const doStd = async () => {
-    if (stdBusy || !stdC || !std.data) return;
-    const problem = standardConfirmProblem(stdC, en);
-    if (problem) { setStdMsg({ kind: 'error', text: problem }); return; }
-    if (rws && !rws.enabled) { setStdMsg({ kind: 'error', text: roleWritesOff }); return; }
-    const data = standardBody(stdC);
-    const sig = JSON.stringify([std.data.version, { ...data, actor_password: '' }]);
-    if (!stdPending.current || stdPending.current.sig !== sig) stdPending.current = { sig, key: newKey() };
-    setStdBusy(true); setStdMsg({ kind: 'info', text: tx('Aplicando en MariaDB…', 'Applying in MariaDB…') });
-    let res;
-    try { res = await applyStandardRoles({ version: std.data.version, key: stdPending.current.key, data }); }
-    catch (e) { res = { ok: false, status: 0, data: { error: { message: e.message } } }; }
-    finally { setStdBusy(false); }
-    setStdC(c => (c ? { ...c, password: '' } : c)); // la contraseña del administrador nunca se conserva
-    if (res.ok) {
-      stdPending.current = null; setStdC(null);
-      const text = standardDone(res.data, en);
-      setStdMsg({ kind: 'ok', text }); notify(tx('Roles aplicados', 'Roles applied'), text, 'success');
-      setRevision(r => r + 1);
-      return;
-    }
-    const code = res.data?.error?.code;
-    if (!roleKeepKey(res)) stdPending.current = null;
-    if (['STALE_VERSION', 'STANDARD_ROLE_CONFLICT', 'NO_CHANGES'].includes(code)) { setStdC(null); setRevision(r => r + 1); }
-    const text = roleError(res, en);
-    setStdMsg({ kind: 'error', text }); notify(tx('No se aplicaron los roles', 'Roles not applied'), text, 'warning');
   };
   // Eliminar (catálogo): motivo, contraseña y nombre exacto; el servidor vuelve a comprobar sistema, importado y usuarios asignados.
   const [rDel, setRDel] = useState(null); const [rTyped, setRTyped] = useState(''); const [rDelMsg, setRDelMsg] = useState(null);
@@ -619,32 +579,6 @@ export function UsersRoles({ onNotify, lang = 'es', language, isEnglish }) {
 
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4" data-testid="role-catalog">
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100"><div><h3 className="text-base sm:text-lg font-black text-slate-900">{tx('Catálogo de roles', 'Roles catalog')}</h3><p className="text-[11px] text-slate-500 mt-0.5">{tx('Los roles del sistema, importados o en uso no pueden eliminarse.', 'System, imported or in-use roles cannot be deleted.')}</p></div><span data-testid="roles-badge" className="px-3 py-1 bg-purple-50 text-purple-800 border border-purple-100 rounded-full text-[10.5px] font-black shrink-0">{roles.items.length} {tx('roles', 'roles')}</span></div>
-        {(() => { const st = standardState(std); const d = std.data || {}; const others = d.others || [];
-          return <div data-testid="standard-roles" data-state={st} className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1"><h4 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0" />{tx('Roles del diseño original', 'Original design roles')}</h4>
-                <p className="text-[11px] text-slate-600 mt-0.5">{tx('Administrador, Compras, Operaciones y Consulta, con las secciones y casillas del sistema original. Conserva los códigos y los usuarios de cada rol y no elimina otros roles.', 'Administrator, Purchasing, Operations and Read-only, with the sections and checkboxes of the original system. Keeps each role\'s code and users and deletes no other role.')}</p></div>
-              {st === 'applied' && <span data-testid="standard-roles-applied" className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10.5px] font-black shrink-0">✓ {tx('Aplicados', 'Applied')}</span>}
-            </div>
-            {st === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Revisando los roles en MariaDB…', 'Checking roles in MariaDB…')}</p>}
-            {st === 'error' && <p role="alert" className="text-[11px] text-rose-700">{std.error?.message || tx('No se pudo revisar el plan de roles.', 'The roles plan could not be checked.')}</p>}
-            {(st === 'ready' || st === 'conflict') && <ul className="list-disc pl-5 space-y-1 text-[11px] text-slate-700">{(d.targets || []).map(t => <li key={t.key} data-testid="standard-line" data-action={t.action}>{standardLine(t, en)}</li>)}</ul>}
-            {st === 'conflict' && <div role="alert" data-testid="standard-roles-conflict" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">{d.conflicts.map(c => <p key={`${c.type}-${c.code}`}>{standardConflictText(c, en)}</p>)}</div>}
-            {others.length > 0 && <p data-testid="standard-roles-others" className="text-[10.5px] text-slate-500">{tx(`Otros roles que se conservan sin cambios: ${others.map(o => `${o.name} (${o.users} usuario(s)${o.configured ? '' : ', sin configuración'})`).join(', ')}. Si ya no los usas, reasigna a sus usuarios y elimínalos con «Eliminar».`, `Other roles kept unchanged: ${others.map(o => `${o.name} (${o.users} user(s))`).join(', ')}. If you no longer use them, reassign their users and delete them.`)}</p>}
-            {st === 'ready' && !stdC && <button type="button" data-testid="standard-roles-open" onClick={openStd} className="w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm text-xs font-black">{tx('Aplicar los 4 roles del diseño original', 'Apply the 4 original roles')}</button>}
-            {stdC && st === 'ready' && <div data-testid="standard-roles-confirm" className="p-3 sm:p-4 border-2 border-indigo-300 rounded-2xl bg-white space-y-3">
-              <p className="text-[11px] text-slate-700">{tx(`Se aplicarán ${d.changes} cambio(s) en una sola operación${d.users_affected ? `; ${d.users_affected} usuario(s) con Administrador o Compras verán su menú según su rol` : ''}. Queda en la bitácora.`, `${d.changes} change(s) will be applied in one operation. It is recorded in the activity log.`)}</p>
-              <label className="block"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Motivo (queda en la bitácora)', 'Reason (recorded in the activity log)')} *</span>
-                <textarea aria-label={tx('Motivo de los roles del diseño original', 'Reason for the original roles')} value={stdC.reason} maxLength={500} rows={2} onChange={e => { setStdC(c => ({ ...c, reason: e.target.value })); setStdMsg(null); }} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
-              <label className="block"><span className="block text-[11px] font-black text-slate-800 mb-1">{tx('Tu contraseña (confirmación)', 'Your password (confirmation)')} *</span>
-                <input type="password" autoComplete="current-password" aria-label={tx('Tu contraseña para aplicar los roles', 'Your password to apply the roles')} value={stdC.password} maxLength={1024} onChange={e => { setStdC(c => ({ ...c, password: e.target.value })); setStdMsg(null); }} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl" /></label>
-              <div className="flex flex-wrap gap-2 text-xs font-black">
-                <button type="button" data-testid="standard-roles-apply" onClick={doStd} disabled={stdBusy} className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md disabled:opacity-60">{stdBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Confirmar y aplicar', 'Confirm and apply')}</button>
-                <button type="button" onClick={() => { setStdC(null); setStdMsg(null); stdPending.current = null; }} disabled={stdBusy} className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl">{tx('Cancelar', 'Cancel')}</button>
-              </div>
-            </div>}
-            {stdMsg && <p role={stdMsg.kind === 'error' ? 'alert' : 'status'} data-testid="standard-roles-msg" data-kind={stdMsg.kind} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${stdMsg.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : stdMsg.kind === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>{stdMsg.kind === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}{stdMsg.kind === 'info' && stdBusy && <Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" />}<span>{stdMsg.text}</span></p>}
-          </div>; })()}
         {catalogMsg && <p role="status" data-testid="catalog-msg" data-kind={catalogMsg.kind} className="flex items-start gap-2 p-3 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /><span className="flex-1">{catalogMsg.text}</span><button type="button" aria-label={tx('Cerrar aviso', 'Close notice')} onClick={() => setCatalogMsg(null)} className="text-emerald-800 font-black px-1">✕</button></p>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[860px] overflow-y-auto pr-1">
           {roles.items.map(r => { const c = roleCardInfo(r, en); return <div key={r.code} data-testid="role-card" data-code={r.code} className={`p-4 rounded-2xl border space-y-3 transition-all ${roleCode === r.code ? 'border-blue-400 ring-2 ring-blue-100 bg-blue-50/20' : 'border-slate-200/80 bg-white hover:border-slate-300'} shadow-2xs`}>

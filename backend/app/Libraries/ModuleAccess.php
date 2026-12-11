@@ -16,7 +16,7 @@ namespace App\Libraries;
  *  - Master Admin conserva todo.
  *  - Respaldo (11 dic 2026, elegido por el usuario): un rol SIN configuración registrada conserva el comportamiento anterior: ve el
  *    menú completo (src/roleAccess.mjs) y el servidor sigue reservando los módulos a Master Admin (403 con la indicación de
- *    configurarlo). Los 4 roles del diseño original se aplican con POST api/v1/roles/standard (RoleWriteRepository::standard).
+ *    configurarlo en Usuarios y roles → Roles y permisos).
  * Las reglas de negocio (persona distinta, versión, idempotencia, bitácora) no cambian; esto solo decide quién entra.
  */
 final class ModuleAccess
@@ -123,7 +123,7 @@ final class ModuleAccess
     public static function denial(array $actor, array $sections, bool $write): array
     {
         if (! self::isMaster($actor) && isset($actor['access']) && empty($actor['access']['configured'])) {
-            return ['FORBIDDEN', 'Tu rol aún no tiene secciones configuradas: un Master Admin (Administrador) puede aplicar los 4 roles del diseño original o configurarlo en Usuarios y roles → Roles y permisos.'];
+            return ['FORBIDDEN', 'Tu rol aún no tiene secciones configuradas: un Master Admin puede configurarlo en Usuarios y roles → Roles y permisos.'];
         }
         if ($write && self::canRead($actor, $sections) && empty($actor['access']['can_edit'])) {
             return ['FORBIDDEN', 'Tu rol solo consulta esta sección: para guardar necesita «Puede editar registros» (Usuarios y roles → Roles y permisos).'];

@@ -71,7 +71,7 @@ test('texto de 403: el del servidor (o su equivalente en inglés) y, sin él, el
   assert.equal(forbiddenText('El registro de firmas solo la realiza un Master Admin.', fb), 'El registro de firmas solo la realiza un Master Admin.');
   assert.match(forbiddenText('Acceso no autorizado.', fb), /^Tu rol no permite registrar RFQ: .*Puede editar registros.*Master Admin/);
   assert.match(forbiddenText(undefined, fb, true), /^Your role cannot record RFQs/);
-  const nc = 'Tu rol aún no tiene secciones configuradas: un Master Admin (Administrador) puede aplicar los 4 roles del diseño original o configurarlo en Usuarios y roles → Roles y permisos.';
+  const nc = 'Tu rol aún no tiene secciones configuradas: un Master Admin puede configurarlo en Usuarios y roles → Roles y permisos.';
   assert.equal(forbiddenText(nc, fb), nc);
   assert.match(forbiddenText(nc, fb, true), /no sections configured yet/);
 });

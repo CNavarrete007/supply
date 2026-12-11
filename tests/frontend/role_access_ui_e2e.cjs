@@ -100,8 +100,8 @@ const menuLabels = async page => (await page.locator('aside nav button').allInne
       const pn = N.page; await pn.locator('aside nav button').first().waitFor({ timeout: 20000 });
       // Respaldo elegido por el usuario (11 dic 2026): un rol sin configuración conserva el menú completo, como antes.
       check('rol sin configuración: conserva el menú completo (18 pestañas) y no muestra «sin acceso a esta sección»', (await menuLabels(pn)).length === 18 && await pn.getByTestId('role-no-access').count() === 0, (await menuLabels(pn)).length);
-      check('rol sin configuración: aviso que explica cómo configurarlo (4 roles del diseño original)', await pn.getByTestId('role-unconfigured').isVisible()
-        && /4 roles del diseño original/.test(await pn.getByTestId('role-unconfigured').innerText()));
+      check('rol sin configuración: aviso que explica cómo configurarlo (Roles y permisos)', await pn.getByTestId('role-unconfigured').isVisible()
+        && /configurarlo en Usuarios y roles → Roles y permisos/.test(await pn.getByTestId('role-unconfigured').innerText()));
       await shot(pn, 'menu-sin-configuracion');
     }
     check('sin errores de JavaScript', [pa, pu].every(x => x.jsErrors.length === 0), [...pa.jsErrors, ...pu.jsErrors].join(' | '));

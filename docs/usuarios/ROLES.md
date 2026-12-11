@@ -35,11 +35,10 @@ acceso que aplica el servidor («N secciones», «Edición / Solo consulta / Sin
 («N registradas» o «Sin configuración registrada»). Al editar un rol con configuración guardada, el formulario la precarga; si aún
 no tiene, se precarga con su acceso efectivo (Master Admin: todas; los demás: ninguna).
 
-**Los 4 roles del diseño original (11 dic 2026):** el panel «Roles del diseño original» de la tarjeta 3 muestra el plan
-(`GET /api/v1/roles/standard`) y el botón «Aplicar los 4 roles del diseño original» (`POST /api/v1/roles/standard/apply`, motivo y tu
-contraseña) deja Administrador (`master_admin`), Compras (`buyer`), Operaciones (`operaciones`) y Consulta (`consulta`) con las
-secciones y casillas del sistema original, sin cambiar códigos ni usuarios y sin eliminar roles. Detalle, reglas y conflictos en
-`docs/usuarios/PERMISOS_POR_ROL.md`. Un rol sin configuración conserva el menú completo, como antes (los módulos le responden 403).
+**Roles del sistema original (11 dic 2026):** Administrador, Compras, Operaciones y Consulta se configuran con «Editar» en la
+tarjeta 3, con las secciones y casillas de la tabla de `docs/usuarios/PERMISOS_POR_ROL.md` (en la base del usuario ya existen como
+roles importados). El panel «Aplicar los 4 roles del diseño original» se quitó a petición del usuario. Un rol sin configuración
+conserva el menú completo, como antes (los módulos le responden 403).
 
 ## Servidor
 
