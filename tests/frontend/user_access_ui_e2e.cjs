@@ -101,11 +101,12 @@ async function signIn(browser, email, password) {
     await pc.locator('input[type=email]').fill(TARGET);
     await pc.getByRole('button', { name: '¿Cambiar contraseña?' }).click();
     await pc.getByLabel('Contraseña actual').fill(temp);
-    await pc.getByLabel('Nueva contraseña', { exact: true }).fill('corta1');
-    await pc.getByLabel('Confirmar nueva contraseña').fill('corta1');
+    await pc.getByLabel('Nueva contraseña', { exact: true }).fill(temp);
+    await pc.getByLabel('Confirmar nueva contraseña').fill(temp);
     await pc.getByRole('button', { name: /Guardar y entrar/ }).click();
-    check('regla de contraseña en el navegador', (await pc.getByTestId('password-change-error').innerText()).includes('entre 12 y 128'));
-    const newpw = 'Revisor-' + crypto.randomBytes(5).toString('hex') + '-7Q';
+    check('regla en el navegador: la nueva debe ser distinta de la actual', (await pc.getByTestId('password-change-error').innerText()).includes('distinta de la actual'));
+    check('el cambio indica que no hay requisitos de longitud ni de caracteres', (await pc.innerText('body')).includes('Sin requisitos de longitud ni de caracteres'));
+    const newpw = 'r' + crypto.randomBytes(2).toString('hex'); // 5 caracteres, sin mayúsculas: sin restricciones desde el 11 dic 2026
     await pc.getByLabel('Nueva contraseña', { exact: true }).fill(newpw);
     await pc.getByLabel('Confirmar nueva contraseña').fill(newpw);
     await shot(pc, 'access-02-cambio');

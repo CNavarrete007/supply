@@ -6,7 +6,8 @@ Verifica: diagnóstico 38 permisos; 401/403/CSRF/415/422/428/412/404/413; reaute
 (10 dic 2026, motivo automático en la bitácora); validación por campo; fotografía por
 contenido (PNG/JPG/WebP ≤ 2 MB) en almacenamiento privado con SHA-256; idempotencia (la misma clave repite la respuesta y otra
 contraseña con la misma clave es conflicto); correo único; rol existente; contraseña DEFINITIVA (11 dic 2026: la persona entra con
-ella; «temporary» ya no se admite) → login 200 de inmediato; cambio voluntario de contraseña por la persona
+ella; «temporary» ya no se admite) → login 200 de inmediato, sin restricciones de complejidad (1 carácter, solo letras o igual al
+correo se aceptan; solo se rechazan > 128 y caracteres de control); cambio voluntario de contraseña por la persona
 → cambio → sesión; Master Admin nuevo exige persona distinta; permisos por documento y funciones declaradas (allow/deny contra el
 rol); revocación de sesiones al cambiar rol, correo, contraseña, estatus o acceso; reglas sobre la propia cuenta; bitácora sin
 contraseñas ni hashes.
@@ -117,9 +118,9 @@ try:
     qb, qct = multipart(payload())
     check('parámetros en la URL: 422', adm.call('POST', '/api/v1/users?x=1', qb, ctype=qct)[0] == 422)
     bad = [(payload(name='Al'), 'name'), (payload(email='no-es-correo'), 'email'), (payload(position=''), 'position'), (payload(phone='12ab'), 'phone'), (payload(role='Rol Raro!'), 'role'),
-           (payload(status='suspended'), 'status'), (payload(access=True, password='corta'), 'password'), (payload(reason='corto'), 'reason'), (payload(actor_password=123), 'actor_password'),
+           (payload(status='suspended'), 'status'), (payload(access=True, password='con\ttabulador'), 'password'), (payload(reason='corto'), 'reason'), (payload(actor_password=123), 'actor_password'),
            (payload(perms={'customer_quote.prepare': True}), 'perms'), (payload(functions={**NOFN, 'god': True}), 'functions'), ({**payload(), 'organization_id': 9}, 'body'), ('{x', 'body'),
-           (payload(access=True, password=f'qa.uw.{RUN}.x@supplyflow.invalid'.upper()), 'password')]
+           (payload(access=True, password='x' * 129), 'password')]
     got = [(f, *adm.save(b)) for b, f in bad]
     check('validación por campo: 422 INVALID_USER con el campo', all(s == 422 and err(r) == 'INVALID_USER' and fld(r) == f for f, s, r in got), str([(f, s, fld(r)) for f, s, r in got if not (s == 422 and fld(r) == f)]))
     s, r = adm.save(payload(), photo=(b'esto no es una imagen' * 10, 'falsa.png', 'image/png'))
@@ -157,10 +158,22 @@ try:
     s, r = adm.save({**pm, 'password_mode': 'temporary'})
     check('contraseña temporal: ya no se registra → 422 INVALID_USER (password_mode) con la explicación, sin alta', s == 422 and fld(r) == 'password_mode'
           and 'definitiva' in r['error']['message'] and PEM not in users(), f'{s} {r}')
-    s, r = adm.save({**pm, 'password': 'sololetrasaqui'})
-    check('definitiva débil (sin números) → 422 WEAK_PASSWORD en «password», sin alta', s == 422 and err(r) == 'WEAK_PASSWORD' and fld(r) == 'password' and 'definitiva' in r['error']['message'] and PEM not in users(), f'{s} {r}')
-    s, r = adm.save({**pm, 'password': 'Corta12345'})
-    check('definitiva de menos de 12 caracteres → 422 WEAK_PASSWORD', s == 422 and err(r) == 'WEAK_PASSWORD', f'{s} {r}')
+    # Sin restricciones de complejidad (11 dic 2026): una contraseña de 1 carácter, sin números o igual al correo se guarda y sirve
+    # para entrar. Al terminar la cuenta queda sin acceso (no deja una cuenta activa con contraseña trivial en el sandbox).
+    SEM = f'qa.uw.{RUN}.simple@supplyflow.invalid'; SIMPLE = 'Q'
+    s, r = adm.save(payload(name=f'Simple Sintética QA {RUN}', email=SEM, access=True, password=SIMPLE))
+    cs = S(SEM, SIMPLE)
+    check('sin restricciones: contraseña de 1 carácter → 201 local_validated y entra (200)', s == 201 and r.get('credential_state') == 'local_validated' and cs.login_status == 200
+          and cs.get('/api/v1/auth/me')[0] == 200, f'{s} {r} {cs.login_status}')
+    su = users().get(SEM)
+    s, r = adm.save({**of(su), 'password': 'sololetras'}, su['id'], su['version']) if su else (0, {})
+    check('sin restricciones: solo letras → 200 y entra; la anterior ya no', s == 200 and S(SEM, 'sololetras').login_status == 200 and S(SEM, SIMPLE).login_status == 401, f'{s} {r}')
+    su = users().get(SEM)
+    s, r = adm.save({**of(su), 'password': SEM.upper()}, su['id'], su['version']) if su else (0, {})
+    check('sin restricciones: igual al correo (contiene el usuario) → 200 y entra', s == 200 and S(SEM, SEM.upper()).login_status == 200, f'{s} {r}')
+    su = users().get(SEM)
+    s, r = adm.save({**of(su), 'access': False}, su['id'], su['version']) if su else (0, {})
+    check('cuenta simple: queda sin acceso al terminar (200) y ya no entra', s == 200 and S(SEM, SEM.upper()).login_status == 401, f'{s} {r}')
     s, r = adm.save(pm)
     check('alta con contraseña definitiva: 201, credencial validada, sin vencimiento ni cambio pendiente, credential_mode permanent', s == 201 and r.get('credential_state') == 'local_validated'
           and r.get('credential_set') is True and r.get('temporary_password_expires_at') is None and r.get('temporary_password_set') is False and r.get('credential_mode') == 'permanent'

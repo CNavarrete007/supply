@@ -47,8 +47,9 @@ test('contraseña: obligatoria solo con acceso y sin credencial activada', () =>
   assert.equal(passwordRequired({ access: true }, B), false); assert.equal(credentialActive(B), true);
   assert.equal(passwordRequired({ access: true }, { ...B, credential_state: 'reset_required' }), true);
   assert.equal(validateUser({ ...ok, access: false, password: '' }, { users: USERS, roles: ROLES }).ok, true);
-  assert.match(validateUser({ ...ok, password: 'corta' }, { users: USERS, roles: ROLES }).errors.password, /entre 12 y 128/);
-  assert.match(validateUser({ ...ok, password: 'nueva@grupogerez.com' }, { users: USERS, roles: ROLES }).errors.password, /letras y números|usuario|igual al correo/);
+  assert.match(validateUser({ ...ok, password: '' }, { users: USERS, roles: ROLES }).errors.password, /obligatoria/);
+  assert.equal(validateUser({ ...ok, password: 'corta' }, { users: USERS, roles: ROLES }).errors.password, undefined, 'sin mínimo');
+  assert.equal(validateUser({ ...ok, password: 'nueva@grupogerez.com' }, { users: USERS, roles: ROLES }).errors.password, undefined, 'puede ser igual al correo');
   assert.equal(validateUser({ ...fromUser(B, ROLES), position: 'Comprador' }, { users: USERS, editing: B, roles: ROLES }).ok, true, 'conserva la contraseña actual');
 });
 
@@ -222,18 +223,14 @@ test('empresa: carga, cambios, validación y payload (solo se envía si cambia)'
 
 // Contraseña definitiva (11 dic 2026): ya no hay contraseña temporal en la ficha.
 import { PERMANENT_PASSWORD_MIN, PASSWORD_MIN as PW_MIN, permanentPasswordProblem, userPayload as payloadOf } from '../../src/views/usersRoles/userForm.mjs';
-test('contraseña: siempre definitiva, con la política de la que elige la persona', () => {
-  assert.equal(PERMANENT_PASSWORD_MIN, 12); assert.equal(PW_MIN, 12); assert.equal('pwMode' in emptyUser(), false, 'sin selector de tipo');
+test('contraseña: siempre definitiva y sin restricciones de complejidad (11 dic 2026)', () => {
+  assert.equal(PERMANENT_PASSWORD_MIN, 1); assert.equal(PW_MIN, 1); assert.equal('pwMode' in emptyUser(), false, 'sin selector de tipo');
   const v = (password, extra = {}) => validateUser({ ...ok, password, ...extra }, { users: USERS, roles: ROLES }).errors.password;
-  assert.equal(v('SeguraCompra2026'), undefined);
-  assert.match(v('Segura123'), /entre 12 y 128/, 'exige 12');
-  assert.match(v('Segura123', { pwMode: 'temporary' }), /entre 12 y 128/, 'un tipo «temporal» residual no relaja la regla');
-  assert.match(v('sololetrasaqui'), /letras y números/);
-  assert.match(v('aaaaaaaaaaa1'), /repite demasiados/);
-  assert.match(v('nueva-clave-2026'), /no puede contener el usuario/);
-  assert.equal(permanentPasswordProblem('Definitiva2026Qx', 'juanperez@x.com'), '');
-  assert.match(permanentPasswordProblem('juanperez1234', 'juanperez@x.com'), /usuario/);
-  assert.match(permanentPasswordProblem('Clave2026Larga', 'x@x.com', true), /^$/);
+  for (const pw of ['SeguraCompra2026', '1', 'abc', 'Segura123', 'sololetrasaqui', '123456', 'aaaaaaaaaaa1', 'nueva-clave-2026', '   ']) assert.equal(v(pw), undefined, pw);
+  assert.match(v('x'.repeat(129)), /máximo 128/);
+  assert.match(v('a\u0007b'), /no permitidos/);
+  assert.equal(permanentPasswordProblem('juanperez', 'juanperez@x.com'), '', 'puede contener el usuario');
+  assert.equal(permanentPasswordProblem('1', 'x@x.com', true), '');
 });
 test('payload: «permanent» viaja solo si se escribe una contraseña', () => {
   assert.equal(payloadOf({ ...ok }, false).password_mode, 'permanent');

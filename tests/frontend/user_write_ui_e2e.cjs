@@ -19,7 +19,7 @@ const results = [];
 const check = (name, ok, detail = '') => results.push([name, !!ok, detail]);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 const STAMP = Date.now().toString(36);
-const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.invalid`, position: 'Comprador de prueba UI', phone: '833 000 1234', pass: `Definitiva${STAMP}Ok7`, pass2: `Segunda${STAMP}Clave8` };
+const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.invalid`, position: 'Comprador de prueba UI', phone: '833 000 1234', pass: `Definitiva${STAMP}Ok7`, pass2: `s${STAMP}` }; // pass2: corta y simple (sin restricciones desde el 11 dic 2026)
 
 (async () => {
   const browser = await chromium.launch();
@@ -89,9 +89,7 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     await f.getByLabel('Rol de acceso').selectOption('buyer');
     if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
     check('sin opción de contraseña temporal: la ficha explica que es la definitiva', await page.getByTestId('password-mode').count() === 0 && (await f.innerText()).includes('Es la contraseña definitiva: la persona inicia sesión con ella desde ahora'));
-    await f.getByLabel('Contraseña', { exact: true }).fill('Corta123');
-    await page.getByRole('button', { name: 'Guardar usuario' }).click();
-    check('definitiva débil: aviso local (12 caracteres, letras y números) y sin POST', (await waitMsg('error')).includes('entre 12 y 128') && writes.length === 0);
+    check('sin restricciones: la ficha indica que no hay requisitos de longitud ni de caracteres', (await f.innerText()).includes('Sin requisitos de longitud ni de caracteres') && writes.length === 0);
     await f.getByLabel('Contraseña', { exact: true }).fill(NEW.pass);
     await f.getByLabel('🛒 Comprador', { exact: true }).check();
     const photo1 = await pngOf('#2563eb');

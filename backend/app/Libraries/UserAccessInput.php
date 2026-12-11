@@ -13,7 +13,14 @@ use InvalidArgumentException;
 final class UserAccessInput
 {
     public const ACTIONS = ['grant_master_admin', 'reset_password', 'revoke_master_admin'];
-    public const MIN_LENGTH = 12;
+    /**
+     * Política de contraseña SIN restricciones de complejidad (11 dic 2026, autorizado por el usuario: «quítale las
+     * restricciones al crear una contraseña»): sin mínimo de caracteres, sin exigir letras y números, sin límite de repetición
+     * y puede contener el usuario o ser igual al correo. Solo quedan los límites técnicos: no vacía, como máximo 128 bytes
+     * (Argon2id y el formulario) y sin caracteres de control (invisibles; no se pueden escribir en el campo).
+     */
+    public const MIN_LENGTH = 1;
+    public const MAX_BYTES = 128;
     private const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // sin 0/O, 1/l/I
 
     /** @return array{action:string,actor_password:string,reason:string} */
@@ -41,25 +48,20 @@ final class UserAccessInput
         return ['action' => $j['action'], 'actor_password' => $pw, 'reason' => $reason];
     }
 
-    /** Why a new password is not acceptable (Spanish), or null. */
+    /**
+     * Why a new password is not acceptable (Spanish), or null. Sin reglas de complejidad desde el 11 dic 2026; `$email` se
+     * conserva en la firma por compatibilidad. En el cambio de contraseña la nueva debe ser distinta de la actual.
+     */
     public static function passwordProblem(string $new, string $email, ?string $current = null): ?string
     {
         if (! preg_match('//u', $new) || preg_match('/[\x00-\x1F\x7F]/', $new)) {
             return 'La contraseña contiene caracteres no permitidos.';
         }
-        $len = mb_strlen($new);
-        if ($len < self::MIN_LENGTH || strlen($new) > 128) {
-            return 'La contraseña debe tener entre 12 y 128 caracteres.';
+        if ($new === '') {
+            return 'Escribe la contraseña.';
         }
-        if (! preg_match('/\p{L}/u', $new) || ! preg_match('/\p{N}/u', $new)) {
-            return 'La contraseña debe combinar letras y números.';
-        }
-        if (count(array_unique(preg_split('//u', $new, -1, PREG_SPLIT_NO_EMPTY))) < 5) {
-            return 'La contraseña repite demasiados caracteres.';
-        }
-        $local = mb_strtolower((string) strstr($email, '@', true));
-        if (mb_strlen($local) >= 4 && str_contains(mb_strtolower($new), $local)) {
-            return 'La contraseña no puede contener tu usuario.';
+        if (strlen($new) > self::MAX_BYTES) {
+            return 'La contraseña admite como máximo 128 caracteres.';
         }
         if ($current !== null && hash_equals($current, $new)) {
             return 'La nueva contraseña debe ser distinta de la actual.';

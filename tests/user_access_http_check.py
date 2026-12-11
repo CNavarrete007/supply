@@ -5,7 +5,8 @@ qa.reviewer.c@supplyflow.invalid, sin rol ni credencial al sembrarse) y, opciona
 SF_SYNTHETIC_WRITES=1. Al terminar el objetivo queda SIN rol Master Admin y sin acceso.
 Verifica: estado de la cuenta useradmin; 401/403/CSRF/415/422/428/404; reautenticación del administrador; nunca sobre la propia
 cuenta ni sobre inactivos; versión (412); idempotencia (la contraseña temporal NO se repite al reintentar); login con contraseña
-temporal → 409 PASSWORD_CHANGE_REQUIRED sin sesión; reglas de la contraseña nueva; cambio → acceso como Master Admin; restablecer
+temporal → 409 PASSWORD_CHANGE_REQUIRED sin sesión; contraseña nueva sin restricciones de complejidad (11 dic 2026: solo > 128,
+caracteres de control o igual a la actual se rechazan); cambio → acceso como Master Admin; restablecer
 revoca sesiones; retirar el rol deshabilita el acceso; bitácora sin contraseñas ni hashes.
 Uso: SF_API=http://127.0.0.1:8090 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_ACCESS_TARGET=<correo>] [SF_INACTIVE_TARGET=<correo>] [SF_NONADMIN_USER=<correo>] python3 tests/user_access_http_check.py
 """
@@ -95,9 +96,9 @@ try:
     c = S(TARGET, temp)
     check('login con la contraseña temporal: 409 PASSWORD_CHANGE_REQUIRED y sin sesión', c.login_status == 409 and c.login_body['error']['code'] == 'PASSWORD_CHANGE_REQUIRED' and c.get('/api/v1/auth/me')[0] == 401, f'{c.login_status} {c.login_body}')
     check('login con contraseña incorrecta: 401 (no revela que existe una temporal)', S(TARGET, 'NoEs-' + uuid.uuid4().hex).login_status == 401)
-    weak = [('corta1A', 'entre 12'), ('soloLetrasSinNumeros', 'letras y números'), (temp, 'distinta'), ('qa.reviewer.c-2026x', 'usuario')]
+    weak = [('x' * 129, 'máximo 128'), ('con\ttab', 'no permitidos'), (temp, 'distinta'), ('', 'Escribe')]
     w_res = [c.call('POST', '/api/v1/auth/password/change', {'email': TARGET, 'current_password': temp, 'new_password': n}, key=None) for n, _ in weak]
-    check('contraseña nueva débil: 422 WEAK_PASSWORD con el motivo', all(s == 422 and r['error']['code'] == 'WEAK_PASSWORD' and m in r['error']['message'] for (s, r), (_, m) in zip(w_res, weak)), str([(s, r.get('error', {}).get('message')) for s, r in w_res]))
+    check('contraseña nueva no válida (> 128, control, igual a la actual, vacía): 422 WEAK_PASSWORD con el motivo', all(s == 422 and r['error']['code'] == 'WEAK_PASSWORD' and m in r['error']['message'] for (s, r), (_, m) in zip(w_res, weak)), str([(s, r.get('error', {}).get('message')) for s, r in w_res]))
     check('cambio con la contraseña actual incorrecta: 401', c.call('POST', '/api/v1/auth/password/change', {'email': TARGET, 'current_password': 'x' + temp, 'new_password': 'Nueva-Clave-2026-QA'}, key=None)[0] == 401)
     newpw = 'Revisor-' + uuid.uuid4().hex[:10] + '-9Q'
     s, r = c.call('POST', '/api/v1/auth/password/change', {'email': TARGET, 'current_password': temp, 'new_password': newpw}, key=None)

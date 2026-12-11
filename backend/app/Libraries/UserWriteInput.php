@@ -35,7 +35,7 @@ final class UserWriteInput
     /** Acciones de la matriz de usuarios (9 dic 2026). */
     public const LIFECYCLE = ['block', 'activate', 'delete'];
     public const PHOTO_MAX = 2 * 1024 * 1024;
-    public const PASSWORD_MIN = 8;
+    public const PASSWORD_MIN = UserAccessInput::MIN_LENGTH; // sin mínimo de complejidad (11 dic 2026)
     private const KEYS = ['name', 'email', 'position', 'phone', 'company', 'role', 'status', 'access', 'password', 'password_mode', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
     /** Contraseña que escribe el Master Admin (11 dic 2026): siempre definitiva (local_validated); la temporal ya no se registra. */
     public const PASSWORD_MODES = ['permanent'];
@@ -148,12 +148,12 @@ final class UserWriteInput
         }
         if ($password !== null) {
             if (! is_string($password) || ! preg_match('//u', $password) || preg_match('/[\x00-\x1F\x7F]/', $password)
-                || mb_strlen($password) < self::PASSWORD_MIN || strlen($password) > 128 || mb_strtolower($password) === mb_strtolower($email)) {
+                || strlen($password) > UserAccessInput::MAX_BYTES) {
                 throw new InvalidArgumentException('password');
             }
         }
         // Contraseña definitiva (11 dic 2026, autorizado por el usuario): sin el campo, «permanent»; «temporary» ya no se admite.
-        // Cumple la política de la contraseña que elige la persona (la revisa el controlador).
+        // Sin restricciones de complejidad (11 dic 2026): solo no vacía, ≤ 128 bytes y sin caracteres de control.
         $mode = $j['password_mode'] ?? null;
         if ($mode === null || $mode === '') {
             $mode = 'permanent';
@@ -260,7 +260,7 @@ final class UserWriteInput
             'role' => 'Selecciona el rol de acceso.',
             'status' => 'Selecciona el estatus.',
             'access' => 'Indica si la persona tendrá acceso al sistema.',
-            'password' => 'La contraseña debe tener entre 8 y 128 caracteres, sin caracteres de control y distinta del correo.',
+            'password' => 'La contraseña admite como máximo 128 caracteres y no puede contener caracteres de control.',
             'password_mode' => 'La contraseña temporal ya no se registra: escribe la contraseña definitiva con la que entrará la persona.',
             'functions' => 'Funciones operativas no válidas.',
             'perms' => 'Permisos por documento no válidos.',

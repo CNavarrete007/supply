@@ -31,9 +31,18 @@ ELIMINAR** de la matriz (`docs/usuarios/BLOQUEAR_ACTIVAR_ELIMINAR.md`) y guardar
   la cual no se guarda permanentemente ni para iniciar sesión» y, después, «que el usuario entre ya con la contraseña
   definitiva, sin usar una temporalmente». La contraseña que escribe el Master Admin en la ficha es **siempre la definitiva**:
   se guarda con Argon2id como credencial validada (`local_validated`), **sin vencimiento**, y la persona **inicia sesión con
-  ella de inmediato**, sin pantalla de «Elige tu nueva contraseña». Debe cumplir la misma regla que la contraseña que elige
-  cada persona: 12 a 128 caracteres, con letras y números, sin repetir demasiado y sin incluir su usuario (la parte del correo
-  antes de @); si no, `422 WEAK_PASSWORD` (campo `password`) y la ficha lo avisa antes de enviar.
+  ella de inmediato**, sin pantalla de «Elige tu nueva contraseña».
+  - **Sin restricciones de complejidad (11 dic 2026).** Autorización del usuario: «quítale las restricciones al crear una
+    contraseña». Ya no hay mínimo de caracteres, no se exigen letras y números, no se limita la repetición y puede contener el
+    usuario o ser igual al correo; aplica igual a la ficha y al cambio de contraseña del inicio de sesión
+    (`UserAccessInput::passwordProblem`, espejo en `accessModel.mjs` y `userForm.mjs`). Solo quedan los límites técnicos: no
+    vacía cuando se habilita el acceso, **como máximo 128 bytes** y **sin caracteres de control** (invisibles; no se pueden
+    escribir en el campo), y al cambiarla, distinta de la actual. Fuera de eso: `422 INVALID_USER` (campo `password`) en la
+    ficha o `422 WEAK_PASSWORD` en el cambio. `write-status` informa `password_min: 1`, `password_max_bytes: 128` y
+    `password_rules: "none"`.
+  - Con contraseñas cortas o simples la cuenta es más fácil de adivinar; siguen activos el límite de intentos del inicio de
+    sesión (`429 TOO_MANY_ATTEMPTS`), Argon2id y la publicación solo en `127.0.0.1`. Para los Master Admin conviene usar una
+    contraseña larga.
   - La ficha ya no ofrece «Tipo de contraseña». El campo `password_mode` es opcional y solo acepta `"permanent"` (ausente =
     definitiva); `"temporary"` responde `422 INVALID_USER` (campo `password_mode`) con «La contraseña temporal ya no se
     registra…» y no guarda nada.
@@ -191,7 +200,7 @@ antes de tocar nada (no borrar ni recrear el volumen).
 1. Usuarios y roles → **Usuarios**. Para una persona nueva deja «— Nueva captura —»; para actualizar, elige a la persona (o
    EDITAR en la matriz).
 2. Captura los datos. Con «Permitir acceso al sistema», escribe la contraseña **definitiva** con la que entrará la persona
-   (mínimo 12 caracteres con letras y números, sin incluir su usuario). No hay contraseña temporal ni cambio obligatorio.
+   (sin requisitos de longitud ni de caracteres, hasta 128). No hay contraseña temporal ni cambio obligatorio.
 3. Si el usuario será **Master Admin con acceso**, marca en la ficha «Confirmo que esta persona es distinta de mí» (un nuevo
    Master Admin debe ser otra persona; sin la casilla no se envía nada y el aviso aparece junto a ella).
 4. **Guardar usuario.** Guarda directamente en MariaDB (el botón muestra «Guardando…»); no hay panel de confirmación ni se
@@ -227,6 +236,9 @@ antes de tocar nada (no borrar ni recrear el volumen).
 | Solo definitiva · `tests/frontend/user_write_ui_e2e.cjs` · `users_roles_ui_e2e.cjs` | Sin «Tipo de contraseña» en la ficha; aviso de la regla de 12 sin enviar; alta con `password_mode: permanent` y login en otro navegador; actualización con otra definitiva → la nueva entra (200) y la anterior no (401); bitácora sin contraseñas | 34/34 · 62/62 |
 | Solo definitiva · `tests/frontend/user_access_ui_e2e.cjs` | Segundo Master Admin desde la ficha → `local_validated`; **entra de inmediato** sin «Elige tu nueva contraseña»; cambio voluntario con «¿Cambiar contraseña?» (regla de 12 en el navegador) → entra; ficha vencida → 412; retirar rol y acceso cierra su sesión | 14/14 |
 | Solo definitiva · regresión | Roles 58/58 y 18/18, contrato 28/28, matriz 42/42 y 19/19, acceso HTTP 34/34, bitácora 24/24, empresa 46/46 y 23/23, Contratista 20/20 y 29/29, Gestión HTTP 36/36, alta de empresas 21/21, INT03 16/16, mapa de clases 0 problemas, unidades 514/514, build OK (`contractor_mgmt_ui_e2e.cjs`, igual que antes, sin datos sintéticos) | PASS |
+| **Sin restricciones (11 dic 2026)** · `tests/user_write_http_check.py` | Alta con una contraseña de **1 carácter** → 201 `local_validated` y login 200; cambio a una de solo letras → entra (la anterior no); igual al correo → entra; la cuenta queda sin acceso al terminar; rechazos solo por > 128 o caracteres de control (`422 INVALID_USER password`) | 81/81 |
+| Sin restricciones · `tests/user_access_http_check.py` | Cambio de contraseña: solo se rechazan > 128, caracteres de control, igual a la actual o vacía (`422 WEAK_PASSWORD`); el resto del flujo igual | 34/34 |
+| Sin restricciones · `users_roles_ui_e2e.cjs` · `user_write_ui_e2e.cjs` · `user_access_ui_e2e.cjs` · unidades | «corta» sin error en la ficha y el texto «Sin requisitos de longitud ni de caracteres»; alta y cambio a una contraseña de 9 caracteres → entra en otro navegador; cambio voluntario a una de 5 caracteres → entra; «distinta de la actual» en el navegador; unidades de la política (1 carácter, solo letras, igual al correo; > 128 bytes y control rechazados) | 62/62 · 34/34 · 15/15 · 514/514 |
 
 ## Limitaciones
 

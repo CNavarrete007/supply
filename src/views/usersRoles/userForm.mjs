@@ -17,9 +17,11 @@ export const STATUSES = [['active', 'Activo', 'Active'], ['inactive', 'Inactivo'
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const PHOTO_MAX = 2 * 1024 * 1024;
 // Contraseña que escribe el Master Admin (11 dic 2026): siempre DEFINITIVA (la persona entra con ella, sin cambiarla ni
-// vencimiento), con la misma política que la contraseña que elige cada persona. Ya no se registran contraseñas temporales.
-export const PERMANENT_PASSWORD_MIN = 12;
+// vencimiento). Sin restricciones de complejidad (11 dic 2026, autorizado por el usuario: «quítale las restricciones al crear una
+// contraseña»): sin mínimo, sin exigir letras y números y puede contener el usuario; solo ≤ 128 bytes y sin caracteres de control.
+export const PERMANENT_PASSWORD_MIN = 1;
 export const PASSWORD_MIN = PERMANENT_PASSWORD_MIN;
+export const PASSWORD_MAX_BYTES = 128;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = v => String(v ?? '').trim();
 const fold = v => clean(v).toLowerCase();
@@ -83,16 +85,16 @@ export function companyControl(catalog, listState, editing = null, me = null, en
 
 export const credentialActive = u => u?.credential_state === 'local_validated';
 
-/** Why a PERMANENT password is not acceptable (same rule as the server: UserAccessInput::passwordProblem), or ''. */
+/**
+ * Why a PERMANENT password is not acceptable (same rule as the server: UserAccessInput::passwordProblem), or ''. Sin
+ * restricciones de complejidad: solo los límites técnicos (≤ 128 bytes, sin caracteres de control). `email` se conserva en la
+ * firma por compatibilidad.
+ */
 export function permanentPasswordProblem(pw, email, en = false) {
   const m = (es, e) => (en ? e : es);
-  const chars = [...String(pw ?? '')];
-  if (/[\u0000-\u001f\u007f]/.test(pw)) return m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
-  if (chars.length < PERMANENT_PASSWORD_MIN || new TextEncoder().encode(pw).length > 128) return m(`La contraseña definitiva debe tener entre ${PERMANENT_PASSWORD_MIN} y 128 caracteres.`, `The permanent password must have ${PERMANENT_PASSWORD_MIN} to 128 characters.`);
-  if (!/\p{L}/u.test(pw) || !/\p{N}/u.test(pw)) return m('La contraseña definitiva debe combinar letras y números.', 'The permanent password must combine letters and numbers.');
-  if (new Set(chars).size < 5) return m('La contraseña repite demasiados caracteres.', 'The password repeats too many characters.');
-  const local = fold(String(email ?? '').split('@')[0]);
-  if (local.length >= 4 && String(pw).toLowerCase().includes(local)) return m('La contraseña no puede contener el usuario (la parte del correo antes de @).', 'The password cannot contain the user name (the part of the email before @).');
+  const s = String(pw ?? '');
+  if (/[\u0000-\u001f\u007f]/.test(s)) return m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
+  if (new TextEncoder().encode(s).length > PASSWORD_MAX_BYTES) return m('La contraseña admite como máximo 128 caracteres.', 'The password allows at most 128 characters.');
   return '';
 }
 
@@ -167,9 +169,6 @@ export function validateUser(f, { users = [], editing = null, original = null, m
     const strong = pw ? permanentPasswordProblem(pw, email, en) : '';
     if (passwordRequired(f, editing) && !pw) errors.password = m('La contraseña es obligatoria al habilitar el acceso al sistema.', 'The password is required when system access is enabled.');
     else if (strong) errors.password = strong;
-    else if (pw.length > 128) errors.password = m('Máximo 128 caracteres.', 'Maximum 128 characters.');
-    else if (pw && /[\u0000-\u001f\u007f]/.test(pw)) errors.password = m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
-    else if (pw && fold(pw) === fold(email)) errors.password = m('La contraseña no puede ser igual al correo.', 'The password cannot equal the email.');
     else if (pw && editing?.credential_state === 'external') errors.password = m('Se autentica con un proveedor externo: su contraseña no se administra aquí.', 'Authenticates with an external provider: its password is not managed here.');
   }
   if (f.photo) {

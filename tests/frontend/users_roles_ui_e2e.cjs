@@ -125,10 +125,10 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.getByLabel('Puesto de trabajo').fill('Analista de compras');
     await page.getByLabel('Rol de acceso', { exact: true }).selectOption('buyer');
     await page.getByLabel('Contraseña', { exact: true }).fill('corta');
-    await page.getByRole('button', { name: /Guardar usuario/ }).click();
-    check('contraseña definitiva: mínimo 12 caracteres con letras y números', await form.getByText('La contraseña definitiva debe tener entre 12 y 128 caracteres.').count() >= 1);
+    check('contraseña sin restricciones (11 dic 2026): «corta» no muestra error y la ficha lo explica', await form.getByText(/entre 12 y 128|letras y números|La contraseña es obligatoria/).count() === 0
+      && (await form.innerText()).includes('Sin requisitos de longitud ni de caracteres'));
     check('sin opción de contraseña temporal en la ficha', await page.getByTestId('password-mode').count() === 0 && await form.getByText(/Temporal:/).count() === 0);
-    check('con la contraseña inválida no se envió nada', writes.length === 0, writes.join(','));
+    check('hasta aquí no se envió nada', writes.length === 0, writes.join(','));
     await page.getByLabel('Permitir acceso al sistema').uncheck();
     check('sin acceso: la contraseña se deshabilita y deja de ser obligatoria', await page.getByLabel('Contraseña', { exact: true }).isDisabled());
     await page.getByLabel('Fotografía del personal').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex') });

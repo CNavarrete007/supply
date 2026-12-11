@@ -38,11 +38,12 @@ test('mensajes: reautenticación, versión, cuenta sin aprovisionar y resultado'
   assert.match(accessDone({ ...out, action: 'revoke_master_admin', access_enabled: false, temporary_password_issued: false }), /ya no es Master Admin\. Su acceso quedó deshabilitado/);
 });
 
-test('contraseña nueva: mismas reglas que el servidor', () => {
+test('contraseña nueva: mismas reglas que el servidor (sin restricciones de complejidad desde el 11 dic 2026)', () => {
   assert.equal(passwordProblem('Compras2026Seguro', 'ana.lopez@x.invalid', 'Temp-1234'), null);
-  assert.match(passwordProblem('Corta1', 'a@x.invalid'), /entre 12 y 128/);
-  assert.match(passwordProblem('soloLetrasSinNumero', 'a@x.invalid'), /letras y números/);
-  assert.match(passwordProblem('111111111111a', 'a@x.invalid'), /repite/);
-  assert.match(passwordProblem('ana.lopez2026XYZ', 'ana.lopez@x.invalid'), /usuario/);
+  for (const pw of ['1', 'Corta1', 'soloLetrasSinNumero', '111111111111a', 'ana.lopez2026XYZ', 'ana.lopez@x.invalid', '   ']) assert.equal(passwordProblem(pw, 'ana.lopez@x.invalid'), null, pw);
+  assert.match(passwordProblem('', 'a@x.invalid'), /Escribe la contraseña/);
+  assert.match(passwordProblem('x'.repeat(129), 'a@x.invalid'), /máximo 128/);
+  assert.match(passwordProblem('ñ'.repeat(65), 'a@x.invalid'), /máximo 128/, '128 bytes, como el servidor');
+  assert.match(passwordProblem('a\tb', 'a@x.invalid'), /no permitidos/);
   assert.match(passwordProblem('Compras2026Seguro', 'a@x.invalid', 'Compras2026Seguro'), /distinta/);
 });

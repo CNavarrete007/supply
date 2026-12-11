@@ -45,8 +45,8 @@ En **Usuarios y roles → Usuarios → «Actualizar un usuario registrado»** ap
   - **Vence en 72 horas.**
   - Se guarda solo como hash Argon2id; nunca en texto, en bitácora ni en registros.
 - **Primer inicio de sesión**: con la contraseña temporal no se entra. La pantalla pide **«Elige tu nueva contraseña»**:
-  - Mínimo 12 caracteres, con letras y números.
-  - No puede contener el usuario ni ser igual a la temporal.
+  - Sin requisitos de longitud ni de caracteres desde el 11 dic 2026 (hasta 128, sin caracteres de control).
+  - No puede ser igual a la temporal.
   - Al guardarla entra al sistema, y la temporal deja de servir.
 - **«¿Cambiar contraseña?»** en el inicio de sesión permite a cualquier usuario cambiar la suya con su contraseña actual.
 - **Bitácora** (Usuarios y roles → Bitácora de actividad, módulo «Usuarios»): `users.access.grant_master_admin`,

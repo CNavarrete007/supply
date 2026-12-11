@@ -80,17 +80,17 @@ export function accessDone(out, en = false) {
     : m(`${who} ya es Master Admin y conserva su contraseña actual.${s}`, `${who} is now a Master Admin and keeps the current password.${s}`);
 }
 
-/** Same rules as the server (UserAccessInput::passwordProblem). */
+/**
+ * Same rules as the server (UserAccessInput::passwordProblem). Sin restricciones de complejidad desde el 11 dic 2026
+ * (autorizado por el usuario: «quítale las restricciones al crear una contraseña»): solo no vacía, ≤ 128 bytes, sin caracteres
+ * de control y, al cambiarla, distinta de la actual. `email` se conserva en la firma por compatibilidad.
+ */
 export function passwordProblem(next, email = '', current = '', en = false) {
   const m = (es, e) => (en ? e : es);
-  const s = String(next || '');
+  const s = String(next ?? '');
   if (/[\u0000-\u001f\u007f]/.test(s)) return m('La contraseña contiene caracteres no permitidos.', 'The password contains invalid characters.');
-  const chars = [...s];
-  if (chars.length < 12 || new TextEncoder().encode(s).length > 128) return m('La contraseña debe tener entre 12 y 128 caracteres.', 'The password must have 12 to 128 characters.');
-  if (!/\p{L}/u.test(s) || !/\p{N}/u.test(s)) return m('La contraseña debe combinar letras y números.', 'The password must combine letters and numbers.');
-  if (new Set(chars).size < 5) return m('La contraseña repite demasiados caracteres.', 'The password repeats too many characters.');
-  const local = String(email || '').split('@')[0].toLowerCase();
-  if (local.length >= 4 && s.toLowerCase().includes(local)) return m('La contraseña no puede contener tu usuario.', 'The password cannot contain your username.');
+  if (!s) return m('Escribe la contraseña.', 'Type the password.');
+  if (new TextEncoder().encode(s).length > 128) return m('La contraseña admite como máximo 128 caracteres.', 'The password allows at most 128 characters.');
   if (current && s === current) return m('La nueva contraseña debe ser distinta de la actual.', 'The new password must be different from the current one.');
   return null;
 }
