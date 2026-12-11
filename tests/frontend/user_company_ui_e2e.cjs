@@ -21,7 +21,7 @@ const check = (name, ok, detail = '') => results.push([name, !!ok, detail]);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 const STAMP = Date.now().toString(36).toUpperCase();
 const CO = `Empresa UI U1 ${STAMP} S.A. de C.V.`;
-const NEW = { name: `QA UI Empresa ${STAMP}`, email: `qa.ui.co.${STAMP.toLowerCase()}@supplyflow.invalid`, position: 'Comprador de empresa UI', temp: `Temporal-${STAMP}-9x` };
+const NEW = { name: `QA UI Empresa ${STAMP}`, email: `qa.ui.co.${STAMP.toLowerCase()}@supplyflow.invalid`, position: 'Comprador de empresa UI', temp: `Inicial-${STAMP}-9xQ7` };
 const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).';
 
 (async () => {

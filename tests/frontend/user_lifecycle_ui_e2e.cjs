@@ -20,7 +20,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
 const STAMP = Date.now().toString(36);
 const mail = n => `qa.ul.ui.${STAMP}.${n}@supplyflow.invalid`;
 const U = { open: { name: `UL UI Sesión ${STAMP}`, email: mail('sesion') }, fresh: { name: `UL UI Sin Historial ${STAMP}`, email: mail('nuevo') }, changed: { name: `UL UI Cambió Clave ${STAMP}`, email: mail('clave') } };
-const TEMP = `Temporal-${STAMP}-Qx7`, FINAL = `Definitiva-${STAMP}-Zk9`;
+const TEMP = `Inicial-${STAMP}-Qx7`, FINAL = `Definitiva-${STAMP}-Zk9`;
 const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.review', 'customer_quote.authorize', 'purchase_order.prepare', 'purchase_order.review', 'purchase_order.authorize'].map(k => [k, false]));
 
 (async () => {

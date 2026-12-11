@@ -5,7 +5,8 @@ crea usuarios nuevos con correo qa.uw.<corrida>.*@supplyflow.invalid y al final 
 Verifica: diagnóstico 38 permisos; 401/403/CSRF/415/422/428/412/404/413; reautenticación opcional (si se envía, se verifica) y guardado directo sin contraseña ni motivo
 (10 dic 2026, motivo automático en la bitácora); validación por campo; fotografía por
 contenido (PNG/JPG/WebP ≤ 2 MB) en almacenamiento privado con SHA-256; idempotencia (la misma clave repite la respuesta y otra
-contraseña con la misma clave es conflicto); correo único; rol existente; contraseña temporal → login 409 PASSWORD_CHANGE_REQUIRED
+contraseña con la misma clave es conflicto); correo único; rol existente; contraseña DEFINITIVA (11 dic 2026: la persona entra con
+ella; «temporary» ya no se admite) → login 200 de inmediato; cambio voluntario de contraseña por la persona
 → cambio → sesión; Master Admin nuevo exige persona distinta; permisos por documento y funciones declaradas (allow/deny contra el
 rol); revocación de sesiones al cambiar rol, correo, contraseña, estatus o acceso; reglas sobre la propia cuenta; bitácora sin
 contraseñas ni hashes.
@@ -148,14 +149,18 @@ try:
           and f'qa.uw.{RUN}.madm@supplyflow.invalid' not in users(), f'{s} {r}')
 
     # --- contraseña definitiva (11 dic 2026): la persona inicia sesión de inmediato con la que escribe el Master Admin
-    PEM = f'qa.uw.{RUN}.perm@supplyflow.invalid'; PERM = f'Definitiva{RUN}Qx'; PERM2 = f'Otra{RUN}Definitiva'; T3 = f'Tmp3-{uuid.uuid4().hex[:10]}'; SECRETS.extend([PERM, PERM2, T3])
-    pm = payload(name='Definitiva Sintética QA', email=PEM, access=True, password=PERM, password_mode='permanent'); pm.pop('actor_password'); pm.pop('reason')
+    PEM = f'qa.uw.{RUN}.perm@supplyflow.invalid'; PERM = f'Definitiva{RUN}Qx'; PERM2 = f'Otra{RUN}Definitiva'; PERM3 = f'Tercera{RUN}Clave'; SECRETS.extend([PERM, PERM2, PERM3])
+    PNAME = f'Definitiva Sintética QA {RUN}'
+    pm = payload(name=PNAME, email=PEM, access=True, password=PERM, password_mode='permanent'); pm.pop('actor_password'); pm.pop('reason')
     s, r = adm.save({**pm, 'password_mode': 'forever'})
     check('modo de contraseña desconocido → 422 INVALID_USER (password_mode)', s == 422 and err(r) == 'INVALID_USER' and fld(r) == 'password_mode', f'{s} {r}')
+    s, r = adm.save({**pm, 'password_mode': 'temporary'})
+    check('contraseña temporal: ya no se registra → 422 INVALID_USER (password_mode) con la explicación, sin alta', s == 422 and fld(r) == 'password_mode'
+          and 'definitiva' in r['error']['message'] and PEM not in users(), f'{s} {r}')
     s, r = adm.save({**pm, 'password': 'sololetrasaqui'})
     check('definitiva débil (sin números) → 422 WEAK_PASSWORD en «password», sin alta', s == 422 and err(r) == 'WEAK_PASSWORD' and fld(r) == 'password' and 'definitiva' in r['error']['message'] and PEM not in users(), f'{s} {r}')
     s, r = adm.save({**pm, 'password': 'Corta12345'})
-    check('definitiva de menos de 12 caracteres → 422 WEAK_PASSWORD (la temporal admite 8)', s == 422 and err(r) == 'WEAK_PASSWORD', f'{s} {r}')
+    check('definitiva de menos de 12 caracteres → 422 WEAK_PASSWORD', s == 422 and err(r) == 'WEAK_PASSWORD', f'{s} {r}')
     s, r = adm.save(pm)
     check('alta con contraseña definitiva: 201, credencial validada, sin vencimiento ni cambio pendiente, credential_mode permanent', s == 201 and r.get('credential_state') == 'local_validated'
           and r.get('credential_set') is True and r.get('temporary_password_expires_at') is None and r.get('temporary_password_set') is False and r.get('credential_mode') == 'permanent'
@@ -167,16 +172,13 @@ try:
     check('actualización con otra definitiva: 200, cierra su sesión; la anterior ya no entra y la nueva sí', s == 200 and r.get('credential_state') == 'local_validated' and r.get('sessions_revoked', 0) >= 1
           and r.get('credential_mode') == 'permanent' and c.get('/api/v1/auth/me')[0] == 401 and S(PEM, PERM).login_status == 401 and S(PEM, PERM2).login_status == 200, f'{s} {r}')
     pu = users().get(PEM)
-    s, r = adm.save({**of(pu), 'password': T3, 'password_mode': 'temporary'}, pu['id'], pu['version']) if pu else (0, {})
-    check('actualización con temporal: reset_required con vencimiento a 72 h; al entrar pide cambiarla (409)', s == 200 and r.get('credential_state') == 'reset_required'
-          and bool(r.get('temporary_password_expires_at')) and r.get('temporary_password_set') is True and S(PEM, T3).login_status == 409, f'{s} {r}')
-    pu = users().get(PEM)
-    s, r = adm.save({**of(pu), 'password': PERM, 'password_mode': ''}, pu['id'], pu['version']) if pu else (0, {})
-    check('sin modo (clientes anteriores): se conserva el contrato previo, contraseña temporal', s == 200 and r.get('credential_state') == 'reset_required' and r.get('credential_mode') == 'temporary', f'{s} {r}')
+    s, r = adm.save({k: v for k, v in {**of(pu), 'password': PERM3}.items() if k != 'password_mode'}, pu['id'], pu['version']) if pu else (0, {})
+    check('sin el campo password_mode también es definitiva: local_validated y entra de inmediato', s == 200 and r.get('credential_state') == 'local_validated' and r.get('credential_mode') == 'permanent'
+          and r.get('temporary_password_set') is False and S(PEM, PERM3).login_status == 200, f'{s} {r}')
     st, logp = adm.get('/api/v1/audit-events?module=users&page_size=50')
-    pd = json.dumps([e for e in logp.get('items', []) if e.get('subject_user_name') == 'Definitiva Sintética QA'], ensure_ascii=False)
-    check('bitácora: alta con credential_mode «permanent» y actualizaciones con permanent_credential / temporary_credential, sin contraseñas',
-          'credential_mode' in pd and 'permanent' in pd and 'permanent_credential' in pd and 'temporary_credential' in pd and not any(x in pd for x in (PERM, PERM2, T3)), pd[:300])
+    pd = json.dumps([e for e in logp.get('items', []) if e.get('subject_user_name') == PNAME], ensure_ascii=False)
+    check('bitácora: alta con credential_mode «permanent» y actualizaciones con permanent_credential (nunca temporal), sin contraseñas',
+          'credential_mode' in pd and 'permanent' in pd and 'permanent_credential' in pd and 'temporary_credential' not in pd and not any(x in pd for x in (PERM, PERM2, PERM3)), pd[:300])
 
     # --- alta sin acceso (personal operativo) con fotografía, permisos y funciones
     P1 = png(48, 48, seed=int(RUN[-4:]) % 200); sha1 = hashlib.sha256(P1).hexdigest()
@@ -210,19 +212,19 @@ try:
     if NONADMIN: check('fotografía de otra persona sin Master Admin: 403', o_s.raw(f"/api/v1/users/{u1['id']}/photo")[0] == 403)
     check('sin acceso no puede iniciar sesión', S(p1['email'], 'cualquier-cosa-123').login_status == 401)
 
-    # --- alta con acceso y contraseña temporal → primer inicio de sesión
-    T1 = f'Tmp-{uuid.uuid4().hex[:10]}'; SECRETS.append(T1)
+    # --- alta con acceso y contraseña definitiva → entra de inmediato; después la cambia ella misma
+    T1 = f'Inicial{uuid.uuid4().hex[:8]}Qa7'; SECRETS.append(T1)
     p2 = payload(name='Comprador Sintético Dos', email=f'qa.uw.{RUN}.buyer@supplyflow.invalid', access=True, password=T1, perms={**NOPERMS, 'customer_quote.prepare': True, 'customer_quote.review': True})
     s, u2 = adm.save(p2)
     created.append(u2.get('id'))
-    check('alta con acceso: 201, contraseña temporal (reset_required, vence en 72 h), sin foto, sin contraseña en la respuesta',
-          s == 201 and u2.get('access_enabled') is True and u2.get('credential_set') is True and u2.get('credential_state') == 'reset_required' and u2.get('temporary_password_set') is True
-          and bool(u2.get('temporary_password_expires_at')) and u2.get('photo') is False and T1 not in json.dumps(u2), json.dumps(u2))
+    check('alta con acceso: 201, contraseña definitiva (local_validated, sin vencimiento), sin foto, sin contraseña en la respuesta',
+          s == 201 and u2.get('access_enabled') is True and u2.get('credential_set') is True and u2.get('credential_state') == 'local_validated' and u2.get('temporary_password_set') is False
+          and u2.get('temporary_password_expires_at') is None and u2.get('photo') is False and T1 not in json.dumps(u2), json.dumps(u2))
     c = S(p2['email'], T1)
-    check('login con la contraseña temporal: 409 PASSWORD_CHANGE_REQUIRED sin sesión', c.login_status == 409 and err(c.login_body) == 'PASSWORD_CHANGE_REQUIRED' and c.get('/api/v1/auth/me')[0] == 401, f'{c.login_status} {c.login_body}')
+    check('login con la contraseña definitiva: 200 y /auth/me, sin pedir cambio', c.login_status == 200 and c.get('/api/v1/auth/me')[0] == 200, f'{c.login_status} {c.login_body}')
     N1 = f'Definitiva-{uuid.uuid4().hex[:8]}-2026'; SECRETS.append(N1)
     s, r = c.call('POST', '/api/v1/auth/password/change', {'email': p2['email'], 'current_password': T1, 'new_password': N1}, key=None)
-    check('cambio de la contraseña temporal: 200', s == 200, f'{s} {r}')
+    check('la persona cambia ella misma su contraseña («¿Cambiar contraseña?»): 200 y la anterior deja de servir', s == 200 and S(p2['email'], T1).login_status == 401, f'{s} {r}')
     c = S(p2['email'], N1); st, me = c.get('/api/v1/auth/me')
     check('inicia sesión con la definitiva; /auth/me con rol Comprador, sin foto y versión', c.login_status == 200 and st == 200 and [x['code'] for x in me['user']['roles']] == ['buyer']
           and me['user'].get('photo') is False and isinstance(me['user'].get('version'), int), f'{c.login_status} {me}')
@@ -266,25 +268,23 @@ try:
     cur = users()[p2['email']]
     s, r = adm.save({**of(cur), 'role': 'buyer'}, cur['id'], cur['version'])
     check('regresar a Comprador: 200', s == 200 and r.get('role_codes') == ['buyer'], f'{s} {r}')
-    # correo y contraseña nueva (temporal otra vez), revocan sesiones
+    # correo y contraseña nueva (definitiva), revocan sesiones
     c = S(p2['email'], N1); cur = users()[p2['email']]
-    NEWMAIL = f'qa.uw.{RUN}.buyer2@supplyflow.invalid'; T2 = f'Tmp2-{uuid.uuid4().hex[:10]}'; SECRETS.append(T2)
+    NEWMAIL = f'qa.uw.{RUN}.buyer2@supplyflow.invalid'; T2 = f'Nueva{uuid.uuid4().hex[:8]}Def9'; SECRETS.append(T2)
     s, r = adm.save({**of(cur), 'email': NEWMAIL, 'password': T2}, cur['id'], cur['version'])
-    check('cambiar correo y fijar contraseña temporal: 200, revoca sesiones, credencial temporal', s == 200 and r.get('email') == NEWMAIL and r.get('credential_state') == 'reset_required'
+    check('cambiar correo y fijar otra contraseña definitiva: 200, revoca sesiones, credencial validada', s == 200 and r.get('email') == NEWMAIL and r.get('credential_state') == 'local_validated'
           and set(r.get('changed', [])) == {'email', 'password'} and c.get('/api/v1/auth/me')[0] == 401 and T2 not in json.dumps(r), json.dumps(r))
-    exp_before = r.get('temporary_password_expires_at')
-    check('el correo anterior ya no inicia sesión; el nuevo pide cambiar la temporal', S(p2['email'], N1).login_status == 401 and S(NEWMAIL, T2).login_status == 409)
-    time.sleep(1.1)
+    check('el correo anterior ya no inicia sesión; el nuevo entra de inmediato con la nueva', S(p2['email'], N1).login_status == 401 and S(NEWMAIL, T2).login_status == 200)
     cur = users()[NEWMAIL]
     s, r = adm.save({**of(cur), 'phone': '+52 833 999 0000'}, cur['id'], cur['version'])
-    check('editar a un usuario con contraseña temporal no exige otra contraseña ni alarga su plazo de 72 h', s == 200 and bool(exp_before) and r.get('temporary_password_expires_at') == exp_before, f'{s} {exp_before} {r}')
+    check('editar sin escribir contraseña conserva la definitiva (sigue entrando)', s == 200 and r.get('credential_state') == 'local_validated' and S(NEWMAIL, T2).login_status == 200, f'{s} {r}')
     # estatus y acceso
     cur = users()[NEWMAIL]
     s, r = adm.save({**of(cur), 'status': 'blocked'}, cur['id'], cur['version'])
     check('bloquear: 200, estatus blocked (persona activa)', s == 200 and r.get('status') == 'blocked' and r.get('person_active') is True, f'{s} {r}')
     check('bloqueado no inicia sesión', S(NEWMAIL, T2).login_status == 401)
     cur = users()[NEWMAIL]
-    s, r = adm.save({**of(cur), 'access': False, 'password': 'Otra-Temporal-1'}, cur['id'], cur['version'])
+    s, r = adm.save({**of(cur), 'access': False, 'password': 'Otra-Definitiva-1'}, cur['id'], cur['version'])
     check('quitar acceso con contraseña: 422 PASSWORD_NOT_ALLOWED', s == 422 and err(r) == 'PASSWORD_NOT_ALLOWED', f'{s} {r}')
     s, r = adm.save({**of(cur), 'access': False, 'status': 'inactive', 'remove_photo': True}, cur['id'], cur['version'])
     check('inactivar, quitar acceso y fotografía: 200, persona inactiva, sin foto', s == 200 and r.get('access_enabled') is False and r.get('status') == 'inactive'
@@ -292,7 +292,11 @@ try:
     check('sin fotografía: 404', adm.raw(f"/api/v1/users/{cur['id']}/photo")[0] == 404)
     cur = users()[NEWMAIL]
     s, r = adm.save({**of(cur), 'access': True, 'status': 'active'}, cur['id'], cur['version'])
-    check('reactivar acceso con credencial temporal pendiente sin contraseña nueva: 422 PASSWORD_REQUIRED', s == 422 and err(r) == 'PASSWORD_REQUIRED', f'{s} {r}')
+    check('reactivar acceso con su contraseña definitiva guardada: 200 sin escribir otra, y vuelve a entrar con ella', s == 200 and r.get('access_enabled') is True
+          and r.get('credential_state') == 'local_validated' and S(NEWMAIL, T2).login_status == 200, f'{s} {r}')
+    cur = users()[NEWMAIL]
+    s, r = adm.save({**of(cur), 'access': False, 'status': 'inactive'}, cur['id'], cur['version'])
+    check('se deja inactivo y sin acceso de nuevo', s == 200 and r.get('access_enabled') is False, f'{s} {r}')
 
     # --- la propia cuenta
     me = users()[USER]

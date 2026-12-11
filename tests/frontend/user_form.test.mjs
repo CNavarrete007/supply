@@ -7,7 +7,7 @@ const ROLES = [{ code: 'master_admin', name: 'Master Admin', permissions: [] }, 
 const A = { id: 'a', name: 'QA Admin A', email: 'qa.admin.a@x.invalid', status: 'active', access_enabled: true, credential_state: 'local_validated', role_codes: ['master_admin'], permission_overrides: [] };
 const B = { id: 'b', name: 'QA Comprador', email: 'qa.buyer@x.invalid', position: 'Comprador', phone: '833 000 0000', status: 'active', access_enabled: true, credential_state: 'local_validated', role_codes: ['buyer'], permission_overrides: [{ code: 'customer_quote.review', effect: 'allow' }] };
 const USERS = [A, B];
-const ok = { ...emptyUser(), name: 'Nueva Persona', email: 'nueva@grupogerez.com', position: 'Compradora', role: 'buyer', password: 'SeguraCompra2026' }; // definitiva (por defecto)
+const ok = { ...emptyUser(), name: 'Nueva Persona', email: 'nueva@grupogerez.com', position: 'Compradora', role: 'buyer', password: 'SeguraCompra2026' }; // siempre definitiva
 
 test('catálogos del diseño', () => {
   assert.deepEqual(FUNCTIONS.map(f => f[1]), ['🛒 Comprador', '✍️ Preparó / Revisó', '✅ Autorizó']);
@@ -47,8 +47,8 @@ test('contraseña: obligatoria solo con acceso y sin credencial activada', () =>
   assert.equal(passwordRequired({ access: true }, B), false); assert.equal(credentialActive(B), true);
   assert.equal(passwordRequired({ access: true }, { ...B, credential_state: 'reset_required' }), true);
   assert.equal(validateUser({ ...ok, access: false, password: '' }, { users: USERS, roles: ROLES }).ok, true);
-  assert.match(validateUser({ ...ok, pwMode: 'temporary', password: 'corta' }, { users: USERS, roles: ROLES }).errors.password, /mínimo 8/);
-  assert.match(validateUser({ ...ok, pwMode: 'temporary', password: 'nueva@grupogerez.com' }, { users: USERS, roles: ROLES }).errors.password, /igual al correo/);
+  assert.match(validateUser({ ...ok, password: 'corta' }, { users: USERS, roles: ROLES }).errors.password, /entre 12 y 128/);
+  assert.match(validateUser({ ...ok, password: 'nueva@grupogerez.com' }, { users: USERS, roles: ROLES }).errors.password, /letras y números|usuario|igual al correo/);
   assert.equal(validateUser({ ...fromUser(B, ROLES), position: 'Comprador' }, { users: USERS, editing: B, roles: ROLES }).ok, true, 'conserva la contraseña actual');
 });
 
@@ -90,7 +90,7 @@ test('contraseña temporal: misma regla que el servidor (credential_set)', () =>
   assert.equal(passwordRequired({ access: true }, { ...B, credential_set: false }), true, 'sin contraseña guardada');
   assert.equal(passwordRequired({ access: true }, { ...B, credential_set: true, access_enabled: false }), false, 'credencial activa: reactivar sin contraseña nueva');
   assert.equal(passwordRequired({ access: true }, { ...B, credential_state: 'external', credential_set: false }), false, 'proveedor externo');
-  assert.match(validateUser({ ...fromUser({ ...B, credential_state: 'external' }, ROLES), password: 'Temporal123', pwMode: 'temporary' }, { users: USERS, editing: { ...B, credential_state: 'external' }, roles: ROLES }).errors.password, /proveedor externo/);
+  assert.match(validateUser({ ...fromUser({ ...B, credential_state: 'external' }, ROLES), password: 'Externa2026Clave' }, { users: USERS, editing: { ...B, credential_state: 'external' }, roles: ROLES }).errors.password, /proveedor externo/);
 });
 
 test('Master Admin nuevo: exige confirmar persona distinta solo al otorgarlo', () => {
@@ -109,8 +109,8 @@ test('propia cuenta: solo nombre, puesto, teléfono y fotografía', () => {
   assert.match(validateUser({ ...fa, password: 'Nueva12345' }, ctx).errors.self, /solo puedes cambiar nombre/);
   assert.match(validateUser({ ...fa, email: 'otro@x.invalid' }, ctx).errors.self, /solo puedes cambiar nombre/);
   assert.deepEqual(changedKeys({ ...fa, removePhoto: true, photoStored: true }, { ...fa, photoStored: true }), ['photo']);
-  assert.match(validateUser({ ...fa, password: 'Nueva12345', pwMode: 'temporary' }, { ...ctx, me: { public_id: 'z' }, activeAdmins: 1 }).errors.self, /al menos un Master Admin/, 'contraseña TEMPORAL nueva al último Master Admin la vuelve temporal');
-  assert.equal(validateUser({ ...fa, password: 'NuevaDefinitiva2026' }, { ...ctx, me: { public_id: 'z' }, activeAdmins: 1 }).errors.self, undefined, 'una DEFINITIVA nueva no le quita el acceso');
+  assert.equal(validateUser({ ...fa, password: 'NuevaDefinitiva2026' }, { ...ctx, me: { public_id: 'z' }, activeAdmins: 1 }).errors.self, undefined, 'la contraseña nueva (definitiva) no le quita el acceso al último Master Admin');
+  assert.match(validateUser({ ...fa, status: 'blocked' }, { ...ctx, me: { public_id: 'z' }, activeAdmins: 1 }).errors.self, /al menos un Master Admin/, 'bloquear al último sí');
 });
 
 test('carga de foto y funciones declaradas; las observadas no se envían como declaradas', () => {
@@ -220,14 +220,14 @@ test('empresa: carga, cambios, validación y payload (solo se envía si cambia)'
   assert.equal(userPayload({ ...ok, company: CA }, false, null).company, CA);
 });
 
-// Contraseña definitiva o temporal (11 dic 2026).
-import { PASSWORD_MODES, PERMANENT_PASSWORD_MIN, permanentPasswordProblem, userPayload as payloadOf } from '../../src/views/usersRoles/userForm.mjs';
-test('contraseña: definitiva por defecto, con la política de la que elige la persona', () => {
-  assert.deepEqual(PASSWORD_MODES.map(x => x[0]), ['permanent', 'temporary']); assert.equal(emptyUser().pwMode, 'permanent'); assert.equal(PERMANENT_PASSWORD_MIN, 12);
+// Contraseña definitiva (11 dic 2026): ya no hay contraseña temporal en la ficha.
+import { PERMANENT_PASSWORD_MIN, PASSWORD_MIN as PW_MIN, permanentPasswordProblem, userPayload as payloadOf } from '../../src/views/usersRoles/userForm.mjs';
+test('contraseña: siempre definitiva, con la política de la que elige la persona', () => {
+  assert.equal(PERMANENT_PASSWORD_MIN, 12); assert.equal(PW_MIN, 12); assert.equal('pwMode' in emptyUser(), false, 'sin selector de tipo');
   const v = (password, extra = {}) => validateUser({ ...ok, password, ...extra }, { users: USERS, roles: ROLES }).errors.password;
   assert.equal(v('SeguraCompra2026'), undefined);
-  assert.match(v('Segura123'), /entre 12 y 128/, 'la definitiva exige 12');
-  assert.equal(v('Segura123', { pwMode: 'temporary' }), undefined, 'la temporal admite 8');
+  assert.match(v('Segura123'), /entre 12 y 128/, 'exige 12');
+  assert.match(v('Segura123', { pwMode: 'temporary' }), /entre 12 y 128/, 'un tipo «temporal» residual no relaja la regla');
   assert.match(v('sololetrasaqui'), /letras y números/);
   assert.match(v('aaaaaaaaaaa1'), /repite demasiados/);
   assert.match(v('nueva-clave-2026'), /no puede contener el usuario/);
@@ -235,9 +235,9 @@ test('contraseña: definitiva por defecto, con la política de la que elige la p
   assert.match(permanentPasswordProblem('juanperez1234', 'juanperez@x.com'), /usuario/);
   assert.match(permanentPasswordProblem('Clave2026Larga', 'x@x.com', true), /^$/);
 });
-test('payload: el tipo de contraseña viaja solo si se escribe una', () => {
+test('payload: «permanent» viaja solo si se escribe una contraseña', () => {
   assert.equal(payloadOf({ ...ok }, false).password_mode, 'permanent');
-  assert.equal(payloadOf({ ...ok, pwMode: 'temporary' }, false).password_mode, 'temporary');
+  assert.equal(payloadOf({ ...ok, pwMode: 'temporary' }, false).password_mode, 'permanent', 'nunca se envía «temporary»');
   assert.equal('password_mode' in payloadOf({ ...ok, password: '' }, false), false, 'sin contraseña nueva no se envía');
   assert.equal('password_mode' in payloadOf({ ...ok, access: false }, false), false, 'sin acceso no hay contraseña');
 });

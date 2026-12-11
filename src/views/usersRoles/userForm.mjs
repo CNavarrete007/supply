@@ -16,13 +16,10 @@ export const FUNCTIONS = [
 export const STATUSES = [['active', 'Activo', 'Active'], ['inactive', 'Inactivo', 'Inactive'], ['blocked', 'Bloqueado', 'Blocked']];
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const PHOTO_MAX = 2 * 1024 * 1024;
-export const PASSWORD_MIN = 8; // contraseña temporal
-export const PERMANENT_PASSWORD_MIN = 12; // contraseña definitiva: la misma política que la que elige la persona
-/** Tipo de la contraseña que escribe el Master Admin (11 dic 2026): definitiva (inicia sesión con ella) o temporal (72 h). */
-export const PASSWORD_MODES = [
-  ['permanent', 'Definitiva: la persona inicia sesión con ella', 'Permanent: the person signs in with it'],
-  ['temporary', 'Temporal: deberá cambiarla al iniciar sesión (vence en 72 h)', 'Temporary: must be changed at sign-in (expires in 72 h)'],
-];
+// Contraseña que escribe el Master Admin (11 dic 2026): siempre DEFINITIVA (la persona entra con ella, sin cambiarla ni
+// vencimiento), con la misma política que la contraseña que elige cada persona. Ya no se registran contraseñas temporales.
+export const PERMANENT_PASSWORD_MIN = 12;
+export const PASSWORD_MIN = PERMANENT_PASSWORD_MIN;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = v => String(v ?? '').trim();
 const fold = v => clean(v).toLowerCase();
@@ -30,7 +27,7 @@ const squash = v => String(v ?? '').replace(/\s+/g, ' ').trim();
 const NO_FN = () => ({ buyer: false, preparer: false, authorizer: false });
 
 export const emptyUser = () => ({
-  id: '', name: '', email: '', position: '', phone: '', company: '', role: '', status: 'active', access: true, password: '', pwMode: 'permanent', photo: null,
+  id: '', name: '', email: '', position: '', phone: '', company: '', role: '', status: 'active', access: true, password: '', photo: null,
   photoStored: false, removePhoto: false, distinct: false, observed: NO_FN(), declaredBase: NO_FN(),
   functions: NO_FN(), perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], false])),
 });
@@ -167,11 +164,9 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   if (!STATUSES.some(s => s[0] === f.status)) errors.status = m('Selecciona el estatus.', 'Select the status.');
   const pw = String(f.password ?? '');
   if (f.access) {
-    const temporary = f.pwMode === 'temporary';
-    const strong = pw && !temporary ? permanentPasswordProblem(pw, email, en) : '';
+    const strong = pw ? permanentPasswordProblem(pw, email, en) : '';
     if (passwordRequired(f, editing) && !pw) errors.password = m('La contraseña es obligatoria al habilitar el acceso al sistema.', 'The password is required when system access is enabled.');
     else if (strong) errors.password = strong;
-    else if (pw && pw.length < PASSWORD_MIN) errors.password = m(`La contraseña debe tener mínimo ${PASSWORD_MIN} caracteres.`, `The password must have at least ${PASSWORD_MIN} characters.`);
     else if (pw.length > 128) errors.password = m('Máximo 128 caracteres.', 'Maximum 128 characters.');
     else if (pw && /[\u0000-\u001f\u007f]/.test(pw)) errors.password = m('La contraseña contiene caracteres no permitidos.', 'The password contains characters that are not allowed.');
     else if (pw && fold(pw) === fold(email)) errors.password = m('La contraseña no puede ser igual al correo.', 'The password cannot equal the email.');
@@ -185,7 +180,7 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   if (editing) {
     const self = me && editing.id === me.public_id;
     const losesRole = f.role !== MASTER || !f.access || f.status !== 'active';
-    const losesAdmin = losesRole || (!!pw && f.pwMode === 'temporary'); // una contraseña TEMPORAL nueva deja de contar como Master Admin activo
+    const losesAdmin = losesRole; // la contraseña nueva es definitiva: sigue contando como Master Admin activo
     if (self && original && changedKeys(f, original).some(k => SELF_FIELDS.includes(k))) errors.self = m('En tu propia cuenta solo puedes cambiar nombre, puesto, teléfono y fotografía: rol, estatus, acceso, correo, contraseña, funciones y permisos los cambia otro Master Admin.', 'On your own account you can only change name, job title, phone and photo; another Master Admin changes role, status, access, email, password, functions and permissions.');
     else if (self && isMaster(editing.role_codes) && losesRole) errors.self = m('No puedes quitarte el rol de Master Admin, desactivarte ni retirarte el acceso a ti mismo.', 'You cannot remove your own Master Admin role, deactivate yourself or remove your own access.');
     else if (isMaster(editing.role_codes) && editing.access_enabled && credentialActive(editing) && statusKind(editing) === 'active' && activeAdmins <= 1 && losesAdmin) errors.self = m('Debe quedar al menos un Master Admin activo con acceso al sistema.', 'At least one active Master Admin with system access must remain.');
@@ -220,7 +215,7 @@ export function userPayload(f, needDistinct, original = null) {
   return {
     name: squash(f.name), email: clean(f.email), position: squash(f.position), phone: clean(f.phone), ...(sendCompany ? { company } : {}), role: f.role, status: f.status, access: !!f.access,
     password: f.access ? String(f.password || '') : '',
-    ...(f.access && f.password ? { password_mode: f.pwMode === 'temporary' ? 'temporary' : 'permanent' } : {}),
+    ...(f.access && f.password ? { password_mode: 'permanent' } : {}),
     functions: Object.fromEntries(FUNCTIONS.map(([k]) => [k, f.observed?.[k] ? !!f.declaredBase?.[k] : !!f.functions[k]])),
     perms: Object.fromEntries(DOC_PERMISSIONS.map(d => [d[0], !!f.perms[d[0]]])),
     remove_photo: !f.photo && !!f.removePhoto, distinct_person: !!(needDistinct && f.distinct),

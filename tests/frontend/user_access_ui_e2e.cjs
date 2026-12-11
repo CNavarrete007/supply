@@ -1,6 +1,7 @@
-// Usuarios y roles · segundo Master Admin DESDE LA FICHA + primer inicio de sesión con contraseña temporal · E2E (Chromium)
-// contra Vite + API + MariaDB SINTÉTICAS. El bloque «Acceso y rol Master Admin» se retiró de la ficha (10 dic 2026, a petición
-// del usuario): la ficha («Guardar usuario») asigna y retira el rol, el acceso y la contraseña temporal. ESCRIBE: da de alta por
+// Usuarios y roles · segundo Master Admin DESDE LA FICHA + inicio de sesión con su contraseña DEFINITIVA y cambio voluntario
+// («¿Cambiar contraseña?») · E2E (Chromium) contra Vite + API + MariaDB SINTÉTICAS. El bloque «Acceso y rol Master Admin» se
+// retiró de la ficha (10 dic 2026) y desde el 11 dic 2026 la ficha solo registra contraseñas definitivas (a petición del usuario):
+// «Guardar usuario» asigna y retira el rol, el acceso y la contraseña. ESCRIBE: da de alta por
 // la API un usuario sintético propio de cada corrida (qa.access.ui.<marca>@supplyflow.invalid, Comprador sin acceso), lo hace
 // Master Admin con la ficha y lo deja como Comprador SIN acceso al terminar (no toca a qa.reviewer.c, que usa la prueba HTTP).
 // Exige SF_SYNTHETIC_WRITES=1.
@@ -61,7 +62,7 @@ async function signIn(browser, email, password) {
     check('la ficha ya no muestra «Acceso y rol Master Admin» y «Guardar usuario» guarda directo', await pa.getByTestId('user-access').count() === 0 && await pa.getByText('Acceso y rol Master Admin').count() === 0
       && await pa.getByRole('button', { name: 'Guardar usuario' }).isEnabled());
 
-    // Segundo Master Admin con la ficha: rol, acceso y contraseña temporal escrita por el administrador.
+    // Segundo Master Admin con la ficha: rol, acceso y contraseña definitiva escrita por el administrador.
     const confirm = pa.getByTestId('user-confirm');
     const msg = pa.getByTestId('user-save-msg');
     const waitMsg = async kind => { await pa.locator(`[data-testid="user-save-msg"][data-kind="${kind}"]`).waitFor({ timeout: 20000 }); return msg.innerText(); };
@@ -70,11 +71,10 @@ async function signIn(browser, email, password) {
       await pa.getByRole('button', { name: 'Guardar usuario' }).click();
       return (await resp).status();
     };
-    const temp = 'Temporal-' + crypto.randomBytes(4).toString('hex') + '-8K';
+    const temp = 'Inicial-' + crypto.randomBytes(4).toString('hex') + '-8K'; // definitiva: con ella entra de inmediato
     await f.getByLabel('Rol de acceso').selectOption('master_admin');
     if (!(await f.getByLabel('Permitir acceso al sistema').isChecked())) await f.getByLabel('Permitir acceso al sistema').check();
     await f.getByLabel('Contraseña', { exact: true }).fill(temp);
-    await f.getByLabel('Temporal: deberá cambiarla al iniciar sesión (vence en 72 h)').check(); // desde el 11 dic 2026 la definitiva es la opción por defecto
     await pa.getByRole('button', { name: 'Guardar usuario' }).click();
     check('nuevo Master Admin: la ficha exige la casilla «persona distinta» (sin panel y sin enviar)', (await waitMsg('error')).includes('persona es distinta') && writes.length === 0
       && await confirm.count() === 0 && await pa.getByTestId('distinct-person').count() === 1);
@@ -82,15 +82,25 @@ async function signIn(browser, email, password) {
     const sGrant = await saveNow();
     await waitMsg('ok');
     const g = await findTarget();
-    check('ficha guardada (200): Master Admin con acceso y contraseña temporal pendiente', sGrant === 200 && JSON.stringify(g.role_codes) === '["master_admin"]' && g.access_enabled === true && g.credential_state === 'reset_required',
+    check('ficha guardada (200): Master Admin con acceso y contraseña definitiva (sin cambio pendiente)', sGrant === 200 && JSON.stringify(g.role_codes) === '["master_admin"]' && g.access_enabled === true && g.credential_state === 'local_validated',
       JSON.stringify({ sGrant, r: g.role_codes, a: g.access_enabled, c: g.credential_state }));
     await shot(pa, 'access-01-ficha-master');
 
-    // Primer inicio de sesión del nuevo Master Admin.
-    C = await signIn(browser, TARGET, temp);
-    const pc = C.page;
-    await pc.getByTestId('password-change').waitFor({ timeout: 15000 });
-    check('login con contraseña temporal: pide elegir una nueva (sin entrar)', (await pc.getByRole('heading', { name: 'Elige tu nueva contraseña' }).count()) === 1 && await pc.locator('nav button').count() === 0);
+    // Primer inicio de sesión del nuevo Master Admin: entra de inmediato con la definitiva (sin «Elige tu nueva contraseña»).
+    const C0 = await signIn(browser, TARGET, temp);
+    await C0.page.locator('nav button').first().waitFor({ timeout: 20000 });
+    check('login con la contraseña definitiva: entra de inmediato, sin pedir cambio', await C0.page.getByTestId('password-change').count() === 0
+      && JSON.stringify((await (await C0.page.request.get(UI + '/api/v1/auth/me')).json()).user.roles.map(r => r.code)) === '["master_admin"]');
+    await C0.context.close();
+
+    // Cambio voluntario con «¿Cambiar contraseña?» del inicio de sesión (la persona elige la suya y entra).
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } }); const pc = await ctx.newPage();
+    pc.jsErrors = []; pc.on('pageerror', e => pc.jsErrors.push(String(e)));
+    C = { context: ctx, page: pc };
+    await pc.goto(UI + '/');
+    await pc.locator('input[type=email]').fill(TARGET);
+    await pc.getByRole('button', { name: '¿Cambiar contraseña?' }).click();
+    await pc.getByLabel('Contraseña actual').fill(temp);
     await pc.getByLabel('Nueva contraseña', { exact: true }).fill('corta1');
     await pc.getByLabel('Confirmar nueva contraseña').fill('corta1');
     await pc.getByRole('button', { name: /Guardar y entrar/ }).click();

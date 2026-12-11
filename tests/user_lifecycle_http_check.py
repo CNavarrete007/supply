@@ -18,7 +18,7 @@ if not re.match(r'^http://(127\.0\.0\.1|localhost)(:\d+)?$', API) or not PASSWOR
 results = []; check = lambda n, ok, d='': results.append((n, bool(ok), d))
 RUN = time.strftime('%m%d%H%M%S')
 REASON = 'Prueba sintética de bloqueo, activación y eliminación de usuarios.'
-TEMP, FINAL = f'Temporal-{RUN}-Qx7', f'Definitiva-{RUN}-Zk9'
+TEMP, FINAL = f'Inicial-{RUN}-Qx7', f'Definitiva-{RUN}-Zk9'  # la inicial es definitiva (11 dic 2026); la persona la cambia voluntariamente
 
 class S:
     def __init__(self, email=None, password=None):
@@ -73,7 +73,7 @@ try:
     check('altas sintéticas (201)', (s1, s2, s3) == (201, 201, 201), f'{s1} {s2} {s3} {u1} {u2} {u3}')
     pc = S().call('POST', '/api/v1/auth/password/change', {'email': E1, 'current_password': TEMP, 'new_password': FINAL}, key=None)
     t1 = S(E1, FINAL)
-    check('el usuario con acceso cambia su temporal e inicia sesión', pc[0] == 200 and t1.login_status == 200 and t1.get('/api/v1/auth/me')[0] == 200, f'{pc} {t1.login_status}')
+    check('el usuario con acceso cambia su contraseña inicial e inicia sesión', pc[0] == 200 and t1.login_status == 200 and t1.get('/api/v1/auth/me')[0] == 200, f'{pc} {t1.login_status}')
     u1 = user(E1)
 
     # --- guardas

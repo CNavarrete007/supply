@@ -16,8 +16,9 @@ use Throwable;
  * Una transacción por operación: people, users, user_roles, user_permissions (permisos por documento y funciones operativas
  * declaradas), files + fotografía privada (volumen de la API, direccionada por SHA-256), revocación de sesiones del usuario
  * afectado, idempotencia y bitácora (módulo users). La contraseña que escribe el administrador se guarda con Argon2id como
- * DEFINITIVA (password_mode permanent → local_validated: inicia sesión con ella; autorizado el 11 dic 2026) o TEMPORAL
- * (temporary → reset_required, vence 72 h después de users.updated_at: al iniciar sesión, la persona elige la definitiva).
+ * DEFINITIVA (local_validated): la persona inicia sesión con ella (autorizado el 11 dic 2026). Las cuentas con una contraseña
+ * temporal anterior (reset_required, vence 72 h después de users.updated_at) conservan su regla hasta que se les escriba una
+ * definitiva; la rama temporal de este código solo atiende ese estado heredado (UserWriteInput ya no admite «temporary»).
  * Nunca se guarda en la bitácora ni en la respuesta de idempotencia; la huella de la solicitud solo contiene
  * SHA-256(clave de idempotencia ‖ contraseña), que no permite recuperarla.
  *
@@ -621,7 +622,7 @@ final class UserWriteRepository
             $this->audit($org, $actor, $userId, 'users.create', [
                 'reason' => $in['reason'], 'name' => $in['name'], 'email' => $in['email'], 'position' => $in['position'], 'phone' => $in['phone'],
                 'company' => $co['company'] ? ['id' => $co['company']['id'], 'name' => $co['company']['name'], 'kind' => $co['company']['kind']] : null, 'role' => $role['code'],
-                'status' => $in['status'], 'access_enabled' => $in['access'], 'temporary_credential' => $in['password'] !== null && ! $permanent,
+                'status' => $in['status'], 'access_enabled' => $in['access'],
                 'credential_mode' => $in['password'] !== null ? $in['password_mode'] : null, 'permissions' => $desired,
                 'photo_file' => $file['public_id'] ?? null, 'master_admin_distinct_person' => $role['code'] === 'master_admin' ? $in['distinct_person'] : null, 'user' => $public,
             ]);

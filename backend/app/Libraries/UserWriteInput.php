@@ -9,9 +9,10 @@ use InvalidArgumentException;
 /**
  * Usuarios y roles · alta y actualización de usuarios (9 dic 2026): validación del cuerpo multipart.
  * Campo `payload` (JSON) + archivo opcional `photo`. La contraseña que escribe el administrador se guarda con Argon2id como
- * DEFINITIVA (`password_mode` = permanent → credential_state local_validated: la persona inicia sesión con ella; desde el
- * 11 dic 2026) o TEMPORAL (temporary → reset_required, vence a las 72 h: debe elegir una nueva al iniciar sesión; es lo que se
- * aplica si el campo no llega). Nunca se registra en la bitácora ni en la huella de idempotencia.
+ * DEFINITIVA (credential_state local_validated): la persona inicia sesión con ella, sin cambiarla ni vencimiento (11 dic 2026,
+ * autorizado por el usuario: «que el usuario entre ya con la contraseña definitiva, sin usar una temporalmente»). Ya no se
+ * registran contraseñas temporales desde la ficha: `password_mode` es opcional y solo admite «permanent».
+ * Nunca se registra en la bitácora ni en la huella de idempotencia.
  */
 final class UserWriteInput
 {
@@ -36,8 +37,8 @@ final class UserWriteInput
     public const PHOTO_MAX = 2 * 1024 * 1024;
     public const PASSWORD_MIN = 8;
     private const KEYS = ['name', 'email', 'position', 'phone', 'company', 'role', 'status', 'access', 'password', 'password_mode', 'functions', 'perms', 'remove_photo', 'actor_password', 'reason', 'distinct_person'];
-    /** Contraseña que escribe el Master Admin (11 dic 2026): definitiva (local_validated) o temporal (reset_required, 72 h). */
-    public const PASSWORD_MODES = ['permanent', 'temporary'];
+    /** Contraseña que escribe el Master Admin (11 dic 2026): siempre definitiva (local_validated); la temporal ya no se registra. */
+    public const PASSWORD_MODES = ['permanent'];
 
     /** Todos los códigos administrados desde la ficha: código => descripción. */
     public static function managedPermissions(): array
@@ -151,11 +152,11 @@ final class UserWriteInput
                 throw new InvalidArgumentException('password');
             }
         }
-        // Contraseña definitiva o temporal (11 dic 2026, autorizado por el usuario): sin el campo se conserva el contrato anterior
-        // (temporal). La definitiva cumple además la política de la contraseña que elige la persona (la revisa el controlador).
+        // Contraseña definitiva (11 dic 2026, autorizado por el usuario): sin el campo, «permanent»; «temporary» ya no se admite.
+        // Cumple la política de la contraseña que elige la persona (la revisa el controlador).
         $mode = $j['password_mode'] ?? null;
         if ($mode === null || $mode === '') {
-            $mode = 'temporary';
+            $mode = 'permanent';
         }
         if (! in_array($mode, self::PASSWORD_MODES, true)) {
             throw new InvalidArgumentException('password_mode');
@@ -260,7 +261,7 @@ final class UserWriteInput
             'status' => 'Selecciona el estatus.',
             'access' => 'Indica si la persona tendrá acceso al sistema.',
             'password' => 'La contraseña debe tener entre 8 y 128 caracteres, sin caracteres de control y distinta del correo.',
-            'password_mode' => 'Indica si la contraseña es definitiva o temporal.',
+            'password_mode' => 'La contraseña temporal ya no se registra: escribe la contraseña definitiva con la que entrará la persona.',
             'functions' => 'Funciones operativas no válidas.',
             'perms' => 'Permisos por documento no válidos.',
             'remove_photo' => 'Datos no válidos.',
