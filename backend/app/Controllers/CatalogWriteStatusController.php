@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Libraries\ModuleAccess;
 use App\Libraries\CatalogWriteBase;
 use App\Libraries\CatalogWriteProbe;
 use App\Libraries\CatalogWriteUnavailable;
@@ -21,12 +20,6 @@ use Throwable;
  */
 final class CatalogWriteStatusController extends ReadOnlyModuleController
 {
-    /** Secciones del rol que consultan este módulo (11 dic 2026). */
-    protected function readSections(): array
-    {
-        return [ModuleAccess::CLIENTS, ModuleAccess::SUPPLIERS, ModuleAccess::SUPPLIES, ModuleAccess::CONTRACTOR, ModuleAccess::REQUISITION];
-    }
-
     public function index(): ResponseInterface
     {
         if ($denied = $this->guard()) {

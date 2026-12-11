@@ -3,7 +3,7 @@
 10 dic 2026). ESCRIBE roles: úsese SOLO contra la base sintética (exige SF_SYNTHETIC_WRITES=1). Crea roles «QA Roles <corrida> …»
 (código qa_roles_<corrida>_…) y un usuario qa.rw.<corrida>@supplyflow.invalid sin historial; al terminar, los roles sintéticos quedan
 eliminados y el usuario eliminado lógicamente.
-Verifica: write-status (44 permisos; permissions_enforced: true desde el 11 dic 2026); GET /roles con versión y configuración; 401/403/CSRF/415/422/428/412/404; reautenticación;
+Verifica: write-status (44 permisos); GET /roles con versión y configuración; 401/403/CSRF/415/422/428/412/404; reautenticación;
 validación (nombre, secciones, «administrar usuarios» sin su sección, motivo, campos extra); alta con código derivado del nombre
 (acentos y ñ), configuración registrada en role_permissions; idempotencia y conflicto; nombre/código duplicados; edición (versión,
 sin cambios, renombre, código fijo); reglas de Master Admin (nombre fijo y conservar edición/administración/sección); ELIMINAR solo
@@ -68,8 +68,8 @@ created = []
 try:
     check('sesión del administrador sintético', adm.login_status == 200, adm.login_status)
     s, ws = adm.get('/api/v1/roles/write-status')
-    check('write-status: habilitado con 44 permisos, 19 secciones, configuración aplicada (11 dic 2026)', s == 200 and ws.get('enabled') and ws.get('expected_grants') == 44
-          and ws.get('missing_grants') == [] and len(ws.get('sections', [])) == 19 and len(ws.get('managed_permissions', [])) == 21 and ws.get('permissions_enforced') is True, f'{s} {ws}')
+    check('write-status: habilitado con 44 permisos, 19 secciones, sin evaluar permisos', s == 200 and ws.get('enabled') and ws.get('expected_grants') == 44
+          and ws.get('missing_grants') == [] and len(ws.get('sections', [])) == 19 and len(ws.get('managed_permissions', [])) == 21 and ws.get('permissions_enforced') is False, f'{s} {ws}')
     before = roles()
     m = before.get('master_admin', {})
     check('GET /roles: versión, configuración, sistema e importado', re.fullmatch(r'[a-f0-9]{16}', m.get('version', '')) and set(m.get('config', {}).get('sections', {})) == set(SECTIONS)

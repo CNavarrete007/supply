@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 
 /**
  * Shared guard for the read-only operational modules (Órdenes de Compra, Cotizaciones, Recepción, Factura, ...):
- * valid server session + Master Admin or a role with one of the module's sections (11 dic 2026, ModuleAccess), no-store responses and a
+ * valid server session + Master Admin role (same rule as the other connected modules), no-store responses and a
  * strict allowlist of query parameters (unknown or non-string parameters → 422). Never performs writes.
  */
 abstract class ReadOnlyModuleController extends BaseController
@@ -31,35 +30,20 @@ abstract class ReadOnlyModuleController extends BaseController
         return $this->respond($status, ['error' => ['code' => $code, 'message' => $message]]);
     }
 
-    /**
-     * Secciones del rol que consultan este módulo (11 dic 2026, ModuleAccess). Vacío = solo Master Admin. Cada módulo la
-     * declara; un método puede pasar otras a guard().
-     *
-     * @return list<string>
-     */
-    protected function readSections(): array
-    {
-        return [];
-    }
-
-    /**
-     * Returns a response when access is denied, null when allowed: Master Admin, or a role with one of the sections that read
-     * this module (Usuarios y roles → Roles y permisos).
-     *
-     * @param list<string>|null $sections
-     */
-    protected function guard(?array $sections = null): ?ResponseInterface
+    /** Returns a response when access is denied, null when allowed. */
+    protected function guard(): ?ResponseInterface
     {
         $actor = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
         if (! $actor) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Se requiere iniciar sesión.');
         }
-        $sections ??= $this->readSections();
-        if (ModuleAccess::canRead($actor, $sections)) {
-            $this->actor = $actor;
-            return null;
+        foreach (($actor['roles'] ?? []) as $role) {
+            if (($role['code'] ?? '') === 'master_admin') {
+                $this->actor = $actor;
+                return null;
+            }
         }
-        return $this->fail(403, 'FORBIDDEN', 'No tienes acceso a este módulo: tu rol no tiene esta sección (Usuarios y roles → Roles y permisos).');
+        return $this->fail(403, 'FORBIDDEN', 'No tienes acceso a este módulo.');
     }
 
     /**

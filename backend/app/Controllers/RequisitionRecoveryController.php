@@ -9,7 +9,6 @@ use App\Libraries\RequisitionRegularizationInput;
 use App\Libraries\RequisitionRecoveryRepository;
 use App\Libraries\RecoveryConflict;
 use App\Libraries\RecoveryStale;
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
@@ -21,17 +20,11 @@ final class RequisitionRecoveryController extends BaseController
     private array $actor=[];
     private function reply(int $code,array $body):ResponseInterface{return $this->response->setStatusCode($code)->setHeader('Cache-Control','private, no-store')->setHeader('X-Content-Type-Options','nosniff')->setJSON($body);}
     private function fail(int $code,string $error,string $message):ResponseInterface{return $this->reply($code,['error'=>['code'=>$error,'message'=>$message]]);}
-    /**
-     * 11 dic 2026 (ModuleAccess): leer = Master Admin o un rol con una sección que consulta requisiciones (Solicitud /
-     * Requisición, Matriz General, Reportes, Inicio, Servicios Operativos, Cotizaciones); guardar (alta, edición, regularización,
-     * crear desde historial) = Master Admin o un rol con «Solicitud / Requisición» y «Puede editar registros».
-     */
-    private function authorize(bool $write=false):?ResponseInterface
+    private function authorize():?ResponseInterface
     {
         try{$user=(new SupplyAuthRepository())->currentUser($_COOKIE['sf_session']??null);}catch(Throwable){return $this->fail(503,'AUTH_UNAVAILABLE','No es posible validar la sesión.');}
         if(!$user)return $this->fail(401,'NOT_AUTHENTICATED','Inicia sesión para continuar.');
-        $sections=$write?[ModuleAccess::REQUISITION]:ModuleAccess::REQUISITION_READERS;
-        if(!($write?ModuleAccess::canWrite($user,$sections):ModuleAccess::canRead($user,$sections))){[$code,$msg]=ModuleAccess::denial($user,$sections,$write);return $this->fail(403,$code,$msg);}
+        if(!in_array('master_admin',array_column($user['roles']??[],'code'),true))return $this->fail(403,'FORBIDDEN','No cuentas con permisos para esta operación.');
         $this->actor=$user;return null;
     }
     private function error(Throwable $e):ResponseInterface
@@ -116,7 +109,7 @@ final class RequisitionRecoveryController extends BaseController
     }
     public function regularize(string $id):ResponseInterface
     {
-        if($f=$this->authorize(true))return $f;
+        if($f=$this->authorize())return $f;
         if(!$this->csrf())return $this->fail(403,'CSRF_INVALID','Solicitud no autorizada.');
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Requisición no encontrada.');
         if(!str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')),'application/json'))return $this->fail(415,'JSON_REQUIRED','Se requiere JSON.');
@@ -138,7 +131,7 @@ final class RequisitionRecoveryController extends BaseController
      */
     public function createFromHistory():ResponseInterface
     {
-        if($f=$this->authorize(true))return $f;
+        if($f=$this->authorize())return $f;
         if(!$this->csrf())return $this->fail(403,'CSRF_INVALID','Solicitud no autorizada.');
         if(!str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')),'application/json'))return $this->fail(415,'JSON_REQUIRED','Se requiere JSON.');
         if(strlen((string)$this->request->getBody())>2097152)return $this->fail(413,'PAYLOAD_TOO_LARGE','La solicitud excede el límite técnico.');
@@ -158,7 +151,7 @@ final class RequisitionRecoveryController extends BaseController
     public function update(string $id):ResponseInterface{return $this->write($id);}
     private function write(?string $id):ResponseInterface
     {
-        if($f=$this->authorize(true))return $f;
+        if($f=$this->authorize())return $f;
         if(!$this->csrf())return $this->fail(403,'CSRF_INVALID','Solicitud no autorizada.');
         if($id!==null&&!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Requisición no encontrada.');
         if(!str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')),'application/json'))return $this->fail(415,'JSON_REQUIRED','Se requiere JSON.');

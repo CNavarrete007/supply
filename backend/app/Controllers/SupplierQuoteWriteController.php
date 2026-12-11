@@ -18,7 +18,6 @@ use App\Libraries\RfqInput;
 use App\Libraries\RfqWriteRepository;
 use App\Libraries\SupplierQuoteInput;
 use App\Libraries\SupplierQuoteWriteRepository;
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
@@ -54,11 +53,7 @@ final class SupplierQuoteWriteController extends BaseController
         return $this->reply($status, ['error' => ['code' => $code, 'message' => $message] + $extra]);
     }
 
-    /** Sección del rol dueña de estos registros (11 dic 2026, ModuleAccess). */
-    private const ROLE_SECTIONS = [ModuleAccess::QUOTES];
-
-    /** @param 'write'|'read'|'master' $mode */
-    private function authorize(string $mode = 'write'): ?ResponseInterface
+    private function authorize(): ?ResponseInterface
     {
         try {
             $user = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
@@ -68,16 +63,8 @@ final class SupplierQuoteWriteController extends BaseController
         if (! $user) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
         }
-        // 11 dic 2026 (ModuleAccess): guardar = Master Admin o un rol con la sección y «Puede editar registros»; 'read' = la
-        // sección; 'master' = solo Master Admin.
-        $ok = match ($mode) {
-            'master' => ModuleAccess::isMaster($user),
-            'read' => ModuleAccess::canRead($user, self::ROLE_SECTIONS),
-            default => ModuleAccess::canWrite($user, self::ROLE_SECTIONS),
-        };
-        if (! $ok) {
-            [$code, $msg] = $mode === 'master' ? ModuleAccess::masterOnly('Esta operación') : ModuleAccess::denial($user, self::ROLE_SECTIONS, $mode !== 'read');
-            return $this->fail(403, $code, $msg);
+        if (! in_array('master_admin', array_column($user['roles'] ?? [], 'code'), true)) {
+            return $this->fail(403, 'FORBIDDEN', 'No cuentas con permisos para esta operación.');
         }
         $this->actor = $user;
         return null;
@@ -280,10 +267,6 @@ final class SupplierQuoteWriteController extends BaseController
         $b = $this->boundary();
         if ($b instanceof ResponseInterface) {
             return $b;
-        }
-        if (! ModuleAccess::isMaster($this->actor)) { // control interno (validar comprador, revisar, autorizar, devolver): solo Master Admin
-            [$code, $msg] = ModuleAccess::masterOnly('El control interno de la cotización (validar, revisar, autorizar o devolver)');
-            return $this->fail(403, $code, $msg);
         }
         [$json, $key] = $b;
         if (! in_array($action, CustomerQuoteApprovalRepository::ACTIONS, true) || ! CustomerQuoteInput::uuid(strtolower($id))) {

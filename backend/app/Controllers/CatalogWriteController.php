@@ -10,7 +10,6 @@ use App\Libraries\CatalogStale;
 use App\Libraries\CatalogWriteBase;
 use App\Libraries\CatalogWriteUnavailable;
 use App\Libraries\ClientInput;
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
@@ -34,8 +33,6 @@ abstract class CatalogWriteController extends BaseController
     protected const UNAVAILABLE_MESSAGE = 'No se pudo guardar. No se confirmaron cambios parciales.';
     /** If-Match "version": business_entities.row_version (≤ 9 digits); subclasses may allow longer tokens. */
     protected const VERSION_PATTERN = '/^"([1-9][0-9]{0,8})"$/D';
-    /** Secciones de «Roles y permisos» dueñas del catálogo (guardar exige una de ellas y «Puede editar registros»). */
-    protected const ROLE_SECTIONS = [];
     protected array $actor = [];
 
     /** @return array<string,mixed> validated payload (throws InvalidArgumentException with the field name) */
@@ -54,11 +51,7 @@ abstract class CatalogWriteController extends BaseController
         return $this->reply($status, ['error' => ['code' => $code, 'message' => $message] + $extra]);
     }
 
-    /**
-     * 11 dic 2026 (ModuleAccess, «Ver y guardar en sus secciones»): guardar exige la sección dueña del catálogo
-     * (ROLE_SECTIONS) y «Puede editar registros»; ver un logotipo, cualquier sección. Master Admin conserva todo.
-     */
-    protected function authorize(bool $write = true): ?ResponseInterface
+    protected function authorize(): ?ResponseInterface
     {
         try {
             $user = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
@@ -68,13 +61,13 @@ abstract class CatalogWriteController extends BaseController
         if (! $user) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
         }
-        $sections = $write ? static::ROLE_SECTIONS : ModuleAccess::ANY;
-        if ($write ? ModuleAccess::canWrite($user, $sections) : ModuleAccess::canRead($user, $sections)) {
-            $this->actor = $user;
-            return null;
+        foreach (($user['roles'] ?? []) as $role) {
+            if (($role['code'] ?? '') === 'master_admin') {
+                $this->actor = $user;
+                return null;
+            }
         }
-        [$code, $message] = ModuleAccess::denial($user, $sections, $write);
-        return $this->fail(403, $code, $message);
+        return $this->fail(403, 'FORBIDDEN', 'No cuentas con permisos para esta operación.');
     }
 
     protected function csrfValid(): bool
@@ -220,7 +213,7 @@ abstract class CatalogWriteController extends BaseController
     /** Current client logo: image bytes only, never a storage path; strict headers so it can only render as an image. */
     public function logo(string $id): ResponseInterface
     {
-        if ($denied = $this->authorize(false)) {
+        if ($denied = $this->authorize()) {
             return $denied;
         }
         if (! ClientInput::uuidValid($id) || $this->request->getGet() !== []) {

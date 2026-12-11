@@ -38,8 +38,7 @@ controller=(root/'backend/app/Controllers/RequisitionChangeController.php').read
 route=(root/'backend/app/Config/Routes.php').read_text()
 checks={
  'different reviewer': 'ce.created_by<>?' in repo,
- # 11 dic 2026 (ModuleAccess): la decisión R3B sigue siendo solo de Master Admin (authorize('master')).
- 'auth required': ("master_admin" in controller or "authorize('master')" in controller) and "writeHeaders()" in controller,
+ 'auth required': "master_admin" in controller and "writeHeaders()" in controller,
  'immutable imports': 're.imported_at IS NULL' in repo,
  'RF1 provenance only': "supplyflow_recovery_rf1" in repo,
  'database transaction': all(v in repo for v in ['begin_transaction()','commit()','rollback()']),

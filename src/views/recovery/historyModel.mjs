@@ -5,7 +5,6 @@
 // fixed_client_*). El servidor resuelve cada partida del historial contra el catálogo aprobado: el navegador solo envía la
 // referencia (artículo + versión de la cotización), la cantidad y la ruta elegida; nunca el precio, el costo ni el proveedor.
 import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from '../clients/form.mjs';
-import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const STEPS = [
   ['1', 'Cliente', 'SupplyFlow lee su política comercial.'],
@@ -175,7 +174,7 @@ export function createdText(out, clientName) {
 export function historySaveError(status, code, message) {
   if (!status) return { tone: 'danger', text: `No se confirmó el resultado (${message || 'sin respuesta del servidor'}). Presiona «Crear requisición nueva» para reintentar exactamente la misma solicitud; no se duplicará.`, retry: true };
   if (status === 401) return { tone: 'danger', text: 'Tu sesión expiró. Inicia sesión nuevamente; no se creó la requisición.' };
-  if (status === 403) return { tone: 'danger', text: code === 'CSRF_INVALID' ? 'La sesión de seguridad cambió. Vuelve a intentarlo.' : forbiddenText(message, roleDenied('crear requisiciones', 'create requisitions')) };
+  if (status === 403) return { tone: 'danger', text: code === 'CSRF_INVALID' ? 'La sesión de seguridad cambió. Vuelve a intentarlo.' : 'Solo un Master Admin puede crear requisiciones.' };
   if (code === 'HISTORY_CHANGED' || code === 'HISTORY_INCOMPLETE') return { tone: 'warn', text: `${message} No se creó la requisición.`, reload: true };
   if (code === 'BUSY' || code === 'OPERATION_PENDING') return { tone: 'warn', text: `${message || 'La operación está ocupada.'} Presiona «Crear requisición nueva» para reintentarla sin duplicar.`, retry: true };
   if (status === 409 || status === 422) return { tone: 'danger', text: `${message || 'Revisa los datos.'} No se creó la requisición.` };

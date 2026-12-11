@@ -4,7 +4,6 @@
 // cotizaciones u OC. La validación aquí solo ayuda al usuario: el servidor vuelve a validar todo.
 
 // Mismos textos que RequisitionChangeInput::SOURCES / ::TYPES (el servidor compara exacto).
-import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 export const SOURCES = [
   ['Correo del cliente', 'Client email'], ['PO / OC modificada del cliente', 'Client modified PO'], ['Orden de Servicio revisada', 'Revised service order'],
   ['Portal del cliente', 'Client portal'], ['Minuta', 'Minutes'], ['Llamada confirmada por escrito', 'Call confirmed in writing'], ['Otro', 'Other'],
@@ -113,7 +112,7 @@ export function changeOutcome(e, en = false) {
   if (!s || s >= 500) return { keep: true, reload: false, message: m('No se confirmó el resultado. Presiona Registrar solicitud para reintentar exactamente la misma solicitud; no se duplicará.', 'The result was not confirmed. Press Register request to retry exactly the same request; it will not be duplicated.') };
   if (s === 401) return { keep: false, reload: false, message: m('Tu sesión expiró. Inicia sesión nuevamente; la solicitud no se registró.', 'Your session expired. Sign in again; the request was not registered.') };
   if (s === 403 && c === 'CSRF_INVALID') return { keep: true, reload: false, message: m('La protección de la solicitud expiró. Presiona Registrar solicitud para reintentar la misma operación.', 'The request protection expired. Press Register request to retry the same operation.') };
-  if (s === 403) return { keep: false, reload: false, message: forbiddenText(e?.message, roleDenied('solicitar modificaciones', 'request changes'), en) };
+  if (s === 403) return { keep: false, reload: false, message: m('Solo un Master Admin puede solicitar modificaciones.', 'Only a Master Admin can request changes.') };
   if (s === 412) return { keep: false, reload: true, message: m('La requisición cambió desde que abriste el formulario. Se cargó la versión vigente; revisa y vuelve a registrar. No se sobrescribió nada.', 'The requisition changed since you opened the form. The current version was loaded; review and register again. Nothing was overwritten.') };
   if (s === 409 && ['BUSY', 'OPERATION_PENDING'].includes(c)) return { keep: true, reload: false, message: m('La operación está ocupada o en proceso. Reintenta en unos segundos con la misma solicitud.', 'The operation is busy or in progress. Retry in a few seconds with the same request.') };
   if (s === 409 && c === 'CHANGE_ALREADY_EXISTS') return { keep: false, reload: true, message: m('La requisición ya tiene una solicitud de cambio pendiente de revisión. Concílala antes de registrar otra.', 'The requisition already has a change request pending review. Resolve it before filing another.') };

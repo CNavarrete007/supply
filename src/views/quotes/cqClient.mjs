@@ -4,7 +4,6 @@
 // Solo las cotizaciones creadas en SupplyFlow y en su revisión vigente; las importadas se consultan y no se modifican.
 // El servidor vuelve a validar todo (permisos, orden, fechas, versión, idempotencia); aquí solo se guía al usuario.
 import { RETRY_SAME_KEY } from './model.mjs';
-import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 /** Mismo límite que el servidor (CustomerQuoteClientInput::FILE_MAX_BYTES): 8 MB por archivo. */
 export const FILE_MAX = 8 * 1024 * 1024;
@@ -150,7 +149,7 @@ export function clientResult(status, body, action, en = false) {
   }
   if (!status) return { kind: 'error', retry: true, text: m('No se confirmó (sin respuesta del servidor). Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'Not confirmed (no server response). Try again: the same operation is repeated without duplicating it.') };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente.', 'Your session expired. Sign in again.') };
-  if (status === 403) return { kind: 'error', text: err.code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(err.message, roleDenied('registrar la entrega al cliente', 'record client delivery'), en) };
+  if (status === 403) return { kind: 'error', text: err.code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar la entrega al cliente.', 'Only a Master Admin can record client delivery.') };
   if (status === 412) return { kind: 'warn', reload: true, text: m('La cotización cambió desde que se abrió (otra persona registró un paso). Se recargó; revisa y vuelve a intentarlo.', 'The quote changed since it was opened (someone recorded a step). It was reloaded; review and try again.') };
   if (status === 413) return { kind: 'error', text: m('El archivo es demasiado grande para enviarlo (máximo 8 MB).', 'The file is too large to upload (maximum 8 MB).') };
   if (status === 422 && FIELD[err.field]) return { kind: 'error', field: err.field, text: FIELD[err.field][en ? 1 : 0] };

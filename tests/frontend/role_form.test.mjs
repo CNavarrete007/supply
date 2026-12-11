@@ -18,7 +18,7 @@ test('nuevo rol: secciones del diseño marcadas por defecto', () => {
 
 test('rol registrado: acceso efectivo del servidor', () => {
   const m = fromRole(MASTER);
-  assert.equal(m.canEdit, true); assert.equal(m.canManageUsers, true); assert.equal(sectionCount(m), 19); assert.equal(m.sections.usuariosRoles, true);
+  assert.equal(m.canEdit, true); assert.equal(m.canManageUsers, true); assert.equal(sectionCount(m), 12); assert.equal(m.sections.usuariosRoles, true);
   const b = fromRole(BUYER);
   assert.equal(b.canEdit, false); assert.equal(sectionCount(b), 0);
 });
@@ -57,11 +57,7 @@ test('cambios de una edición', () => {
 });
 
 test('tarjetas del catálogo y eliminación', () => {
-  assert.deepEqual([roleCardInfo(MASTER).sections, roleCardInfo(MASTER).modeText, roleCardInfo(MASTER).users], [19, 'Edición', 2]);
-  // 11 dic 2026: la tarjeta muestra el acceso que aplica el servidor con la configuración registrada
-  assert.deepEqual([roleCardInfo(CONFIGURED).sections, roleCardInfo(CONFIGURED).mode], [3, 'edit']);
-  const ro = { ...CONFIGURED, config: { ...CONFIGURED.config, can_edit: false } };
-  assert.deepEqual([roleCardInfo(ro).sections, roleCardInfo(ro).mode, roleCardInfo(ro).modeText], [3, 'read', 'Solo consulta']);
+  assert.deepEqual([roleCardInfo(MASTER).sections, roleCardInfo(MASTER).modeText, roleCardInfo(MASTER).users], [12, 'Edición', 2]);
   assert.equal(roleCardInfo(BUYER).modeText, 'Sin acceso efectivo');
   assert.match(roleDeleteBlock(MASTER), /rol del sistema/);
   assert.match(roleDeleteBlock(BUYER), /en uso por 1 usuario/);

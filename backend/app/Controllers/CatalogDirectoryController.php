@@ -6,7 +6,6 @@ namespace App\Controllers;
 
 use App\Libraries\CatalogReadRepository;
 use App\Libraries\SupplierOfferingReadRepository;
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -28,17 +27,15 @@ final class CatalogDirectoryController extends BaseController
         return $repo->currentUser($_COOKIE['sf_session'] ?? null);
     }
 
-    /**
-     * 11 dic 2026 (ModuleAccess): Master Admin o un rol con alguna sección que consulta el catálogo. Clientes: Clientes (y el
-     * Portal), Inicio y Dashboard (filtros), Matriz General y Reportes. Proveedores y suministros: Proveedores, Suministros de
-     * proveedores y Cotizaciones (selección de proveedores de la RFQ).
-     */
-    private function canRead(array $actor, string $kind): bool
+    private function canRead(array $actor): bool
     {
-        $sections = $kind === 'clients'
-            ? [ModuleAccess::CLIENTS, ModuleAccess::DASHBOARD, ModuleAccess::MATRIX, ModuleAccess::REPORTS]
-            : [ModuleAccess::SUPPLIERS, ModuleAccess::SUPPLIES, ModuleAccess::QUOTES];
-        return ModuleAccess::canRead($actor, $sections);
+        // Deliberately Master Admin only until the catalog permission matrix is approved.
+        foreach ($actor['roles'] ?? [] as $role) {
+            if (($role['code'] ?? '') === 'master_admin') {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function params(): ?array
@@ -69,7 +66,7 @@ final class CatalogDirectoryController extends BaseController
             if (! $user) {
                 return $this->respond(401, ['error' => ['code' => 'NOT_AUTHENTICATED', 'message' => 'Se requiere iniciar sesión.']]);
             }
-            if (! $this->canRead($user, $kind)) {
+            if (! $this->canRead($user)) {
                 return $this->respond(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes acceso a este catálogo.']]);
             }
             $params = $this->params();
@@ -91,7 +88,7 @@ final class CatalogDirectoryController extends BaseController
             if (! $user) {
                 return $this->respond(401, ['error' => ['code' => 'NOT_AUTHENTICATED', 'message' => 'Se requiere iniciar sesión.']]);
             }
-            if (! $this->canRead($user, $kind)) {
+            if (! $this->canRead($user)) {
                 return $this->respond(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes acceso a este catálogo.']]);
             }
             if (! preg_match('/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/D', $id)) {
@@ -117,7 +114,7 @@ final class CatalogDirectoryController extends BaseController
             if (! $user) {
                 return $this->respond(401, ['error' => ['code' => 'NOT_AUTHENTICATED', 'message' => 'Se requiere iniciar sesión.']]);
             }
-            if (! $this->canRead($user, 'offerings')) {
+            if (! $this->canRead($user)) {
                 return $this->respond(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes acceso a este catálogo.']]);
             }
             if ($this->request->getGet() !== [] || ! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D', $id)) {
@@ -138,7 +135,7 @@ final class CatalogDirectoryController extends BaseController
             if (! $user) {
                 return $this->respond(401, ['error' => ['code' => 'NOT_AUTHENTICATED', 'message' => 'Se requiere iniciar sesión.']]);
             }
-            if (! $this->canRead($user, 'offerings')) {
+            if (! $this->canRead($user)) {
                 return $this->respond(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes acceso a este catálogo.']]);
             }
             $query = $this->request->getGet();

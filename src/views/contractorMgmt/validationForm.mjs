@@ -4,7 +4,6 @@
 // requisition_reviews). Desde el 25 nov 2026 «Guardar validación» registra la validación (POST /validations, folio SCI automático)
 // y «Guardar cambios» edita una registrada en SupplyFlow (PUT /validations/{id} con If-Match); las importadas no se editan.
 import { mgmtConfigErrorText } from './writeStatus.mjs';
-import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const TECH_RESULTS = [['Pendiente', 'Pending'], ['Conforme', 'Compliant'], ['Con observaciones', 'With observations'], ['No conforme', 'Non-compliant']];
 export const CONTRACT_RESULTS = TECH_RESULTS;
@@ -140,7 +139,7 @@ export function reviewSaveError(status, body, en = false) {
   const code = body?.error?.code; const message = body?.error?.message; const field = FORM_FIELD[body?.error?.field] || null;
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('registrar validaciones', 'record validations'), en) };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar validaciones.', 'Only a Master Admin can record validations.') };
   const cfg = mgmtConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (status === 412) return { kind: 'warn', text: m('Otra persona modificó la validación. Ciérrala y vuelve a abrirla desde la matriz.', 'Someone else changed the validation. Reopen it from the matrix.') };
   if (status === 422) return { kind: 'error', text: code === 'BUYER_UNAVAILABLE' ? message : m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field.'), field };

@@ -164,27 +164,8 @@ final class SupplyAuthRepository
             return null;
         }
         $roles = $this->roles((int) $row['organization_id'], (int) $row['id']);
-        // Acceso efectivo por rol (11 dic 2026): secciones y «Puede editar registros» de la configuración de sus roles.
-        $access = ModuleAccess::compute($roles, $this->roleConfigCodes((int) $row['organization_id'], (int) $row['id']));
         return ['id' => (int) $row['id'], 'organization_id' => (int) $row['organization_id'], 'session_id' => (int) $row['session_id'], 'public_id' => (string) $row['public_id'], 'email' => (string) $row['login_email'], 'name' => (string) $row['display_name'], 'roles' => $roles,
-            'version' => (int) $row['row_version'], 'photo' => (bool) $row['has_photo'], 'access' => $access];
-    }
-
-    /**
-     * Códigos de configuración (`section.*`, `role.edit_records`, `role.manage_users`) de TODOS los roles del usuario.
-     *
-     * @return list<string>
-     */
-    private function roleConfigCodes(int $orgId, int $userId): array
-    {
-        $stmt = $this->db->prepare("SELECT DISTINCT p.code FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id AND rp.organization_id=ur.organization_id JOIN permissions p ON p.id=rp.permission_id WHERE ur.organization_id=? AND ur.user_id=? AND (p.code LIKE 'section.%' OR p.code IN ('role.edit_records','role.manage_users'))");
-        try {
-            $stmt->bind_param('ii', $orgId, $userId);
-            $stmt->execute();
-            return array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'code');
-        } finally {
-            $stmt->close();
-        }
+            'version' => (int) $row['row_version'], 'photo' => (bool) $row['has_photo']];
     }
 
     /** @return list<array{code:string,name:string}> */
@@ -207,9 +188,13 @@ final class SupplyAuthRepository
 
     public function canReadUsers(array $user): bool
     {
-        // 11 dic 2026: consulta de Usuarios y roles con la sección «Usuarios y roles» del rol (las escrituras siguen siendo de
-        // Master Admin).
-        return ModuleAccess::canRead($user, [ModuleAccess::USERS]);
+        foreach ($user['roles'] as $role) {
+            if ($role['code'] === 'master_admin') {
+                return true;
+            }
+        }
+        // Future role permissions must be evaluated with user deny overrides.
+        return false;
     }
 
     public function logout(int $sessionId, int $orgId, int $userId): void

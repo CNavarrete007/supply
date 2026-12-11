@@ -99,8 +99,7 @@ volver a escribir. La contraseña nunca forma parte de la huella guardada en `id
 - No guarda roles desde la ficha. **Desde el 10 dic 2026** la tarjeta «Roles y permisos» guarda, edita y elimina roles
   (`docs/usuarios/ROLES.md`; la cuenta `useradmin` pasa a 44 permisos).
 - **Los módulos todavía no evalúan los permisos por documento ni las funciones declaradas** (`permissions_enforced: false`):
-  quedan registrados. **Desde el 11 dic 2026 sí se aplica el ROL** (`role_sections_enforced: true`): la persona ve las secciones de
-  su rol y guarda en ellas si el rol tiene «Puede editar registros» (`docs/usuarios/PERMISOS_POR_ROL.md`).
+  quedan registrados, pero Cotizaciones, Órdenes de Compra, etc. siguen exigiendo Master Admin.
 - La empresa / contratista se guarda **desde el 10 dic 2026** con la migración U1 (campo `company`; sin U1 el select queda en
   «Sin empresa específica / uso general»): `docs/usuarios/EMPRESA_CONTRATISTA.md`; la cuenta `useradmin` pasa a 46 permisos.
 - No sirve las fotografías importadas del Apps Script (solo las guardadas en SupplyFlow).

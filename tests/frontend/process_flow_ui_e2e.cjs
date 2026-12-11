@@ -113,16 +113,13 @@ async function login(page, email) {
 
     if (NONADMIN) {
       const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 1400 } }); const p2 = await ctx2.newPage(); p2.on('pageerror', e2 => jsErrors.push(String(e2)));
-      // 11 dic 2026: el menú muestra solo las secciones del rol; un rol sin configuración no ve ninguna (aviso role-no-access).
-      await p2.goto(UI + '/'); await p2.locator('input[type=email]').fill(NONADMIN); await p2.locator('input[type=password]').fill(PASSWORD);
-      await p2.locator('button[type=submit]').click(); await p2.locator('nav button, [data-testid=role-no-access]').first().waitFor({ timeout: 20000 });
+      await login(p2, NONADMIN);
       const nav = p2.locator('nav button').filter({ hasText: /Flujo del Proceso$/ });
       if (await nav.count()) {
         await nav.click(); await p2.getByTestId('pf-status').filter({ hasText: /acceso/ }).waitFor();
         const t = flat(await p2.getByTestId('pf-status').innerText());
         check('sin Master Admin: error de acceso sin "Reintentar" y KPI sin datos', t.includes('No tienes acceso a este módulo') && !t.includes('Reintentar') && (await p2.getByTestId('pf-map-kpi').first().innerText()).startsWith('—'));
-      } else check('rol sin la sección: «Flujo del Proceso» no aparece en el menú y la pantalla lo explica', await p2.getByTestId('role-no-access').isVisible()
-        && /Roles y permisos/.test(await p2.getByTestId('role-no-access').innerText()));
+      } else check('sin Master Admin: la opción no aparece', true);
       await ctx2.close();
     }
   } catch (err) {

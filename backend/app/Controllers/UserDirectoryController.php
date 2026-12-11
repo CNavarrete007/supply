@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use App\Libraries\UserActivityReadRepository;
 use App\Libraries\UserCompanyRepository;
@@ -26,8 +25,7 @@ final class UserDirectoryController extends BaseController
             if (! $user) {
                 return $this->deny(401, 'NOT_AUTHENTICATED');
             }
-            // 11 dic 2026 (ModuleAccess): la lista también la consulta Órdenes de Compra (autorizador de la solicitud de modificación).
-            if (! ModuleAccess::canRead($user, [ModuleAccess::USERS, ModuleAccess::PURCHASE_ORDERS])) {
+            if (! $repo->canReadUsers($user)) {
                 return $this->deny(403, 'FORBIDDEN');
             }
             $page = filter_var($this->request->getGet('page') ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 10000]]);
@@ -67,7 +65,7 @@ final class UserDirectoryController extends BaseController
         return [$items, $code];
     }
 
-    /** Sesión válida y sección «Usuarios y roles» del rol (Master Admin siempre). Returns null when allowed. */
+    /** Same guard as users(): valid session + Master Admin (users.read). Returns null when allowed. */
     private function guard(): ?ResponseInterface
     {
         $repo = new SupplyAuthRepository();

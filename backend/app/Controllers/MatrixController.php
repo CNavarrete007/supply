@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\MatrixReadRepository;
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -27,12 +26,13 @@ final class MatrixController extends BaseController
         if (! $actor) {
             return $this->jsonResponse(401, ['error' => ['code' => 'NOT_AUTHENTICATED', 'message' => 'Inicia sesión para consultar la Matriz.']]);
         }
-        // 11 dic 2026 (ModuleAccess): Matriz General, Reportes, Inicio y Dashboard y Clientes (resumen por cliente) la consultan.
-        if (ModuleAccess::canRead($actor, [ModuleAccess::MATRIX, ModuleAccess::REPORTS, ModuleAccess::DASHBOARD, ModuleAccess::CLIENTS])) {
-            $this->actor = $actor;
-            return null;
+        foreach (($actor['roles'] ?? []) as $role) {
+            if (($role['code'] ?? '') === 'master_admin') {
+                $this->actor = $actor;
+                return null;
+            }
         }
-        return $this->jsonResponse(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes permisos para consultar la Matriz: tu rol no tiene esa sección (Usuarios y roles → Roles y permisos).']]);
+        return $this->jsonResponse(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes permisos para consultar la Matriz.']]);
     }
 
     /** @var array<string,mixed> */

@@ -226,15 +226,13 @@ const png = (w, h, seed) => {
     try {
       await p2.goto(UI + '/');
       await p2.locator('input[type=email]').fill(NONADMIN); await p2.locator('input[type=password]').fill(PASSWORD);
-      await p2.locator('button[type=submit]').click(); await p2.locator('nav button, [data-testid=role-no-access]').first().waitFor({ timeout: 20000 });
-      // 11 dic 2026 («Ver y guardar en sus secciones»): sin la sección en su rol, Recepción y Entrega no aparece en el menú ni se carga
-      // por URL; el servidor responde 403 a sus consultas y guardados (tests/role_access_http_check.py).
-      check('rol sin la sección: Recepción y Entrega no aparece en el menú', await p2.locator('nav button').filter({ hasText: /Recepción y Entrega$/ }).count() === 0);
-      await p2.goto(UI + '/?view=reception'); await p2.locator('nav button, [data-testid=role-no-access]').first().waitFor({ timeout: 20000 });
-      check('rol sin la sección: abrirla por URL no carga el módulo y explica cómo habilitarla', await p2.getByTestId('reception-write-notice').count() === 0
-        && /Roles y permisos/.test(await p2.getByTestId('role-no-access').innerText()));
-      const st = await p2.evaluate(async () => (await fetch('/api/v1/reception/write-status', { credentials: 'same-origin' })).status);
-      check('rol sin la sección: el servidor responde 403 al estado del guardado', st === 403, st);
+      await p2.locator('button[type=submit]').click(); await p2.locator('nav button').first().waitFor({ timeout: 20000 });
+      await p2.locator('nav button').filter({ hasText: /Recepción y Entrega$/ }).click();
+      await p2.getByRole('button', { name: /Registro de recepción/ }).click();
+      await p2.getByTestId('reception-write-notice').waitFor();
+      check('no Master Admin: aviso «no puede guardar» (lecturas y escrituras son solo de Master Admin)', flat(await p2.getByTestId('reception-write-notice').innerText()).includes('Tu usuario no puede guardar en Recepción y Entrega'));
+      check('no Master Admin: el aviso explica que solo un Master Admin consulta y guarda, y la consulta muestra el acceso denegado', flat(await p2.getByTestId('reception-write-notice').innerText()).includes('Solo un Master Admin consulta y registra recepciones')
+        && await p2.getByTestId('reception-form').getByRole('alert').first().isVisible());
     } catch (e) { check('flujo no Master Admin sin excepciones', false, String(e).slice(0, 400)); }
     await c2.close();
   }

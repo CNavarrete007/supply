@@ -10,7 +10,6 @@ use App\Libraries\PurchaseOrderInputError;
 use App\Libraries\PurchaseOrderWriteInput;
 use App\Libraries\PurchaseOrderWriteRepository;
 use App\Libraries\PurchaseOrderWriteUnavailable;
-use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -41,11 +40,7 @@ final class PurchaseOrderWriteController extends BaseController
         return $this->reply($status, ['error' => ['code' => $code, 'message' => $message] + $extra]);
     }
 
-    /** Sección del rol dueña de estos registros (11 dic 2026, ModuleAccess). */
-    private const ROLE_SECTIONS = [ModuleAccess::PURCHASE_ORDERS];
-
-    /** @param 'write'|'read'|'master' $mode */
-    private function authorize(string $mode = 'write'): ?ResponseInterface
+    private function authorize(): ?ResponseInterface
     {
         try {
             $user = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
@@ -55,16 +50,8 @@ final class PurchaseOrderWriteController extends BaseController
         if (! $user) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
         }
-        // 11 dic 2026 (ModuleAccess): guardar = Master Admin o un rol con la sección y «Puede editar registros»; 'read' = la
-        // sección; 'master' = solo Master Admin.
-        $ok = match ($mode) {
-            'master' => ModuleAccess::isMaster($user),
-            'read' => ModuleAccess::canRead($user, self::ROLE_SECTIONS),
-            default => ModuleAccess::canWrite($user, self::ROLE_SECTIONS),
-        };
-        if (! $ok) {
-            [$code, $msg] = $mode === 'master' ? ModuleAccess::masterOnly('Esta operación') : ModuleAccess::denial($user, self::ROLE_SECTIONS, $mode !== 'read');
-            return $this->fail(403, $code, $msg);
+        if (! in_array('master_admin', array_column($user['roles'] ?? [], 'code'), true)) {
+            return $this->fail(403, 'FORBIDDEN', 'No cuentas con permisos para esta operación.');
         }
         $this->actor = $user;
         return null;
@@ -196,10 +183,6 @@ final class PurchaseOrderWriteController extends BaseController
         if ($b instanceof ResponseInterface) {
             return $b;
         }
-        if (! ModuleAccess::isMaster($this->actor)) { // firma registrada a nombre de otra persona: solo Master Admin (11 dic 2026)
-            [$code, $msg] = ModuleAccess::masterOnly('El registro de firmas «Compró», «Preparó» y «Autorizó»');
-            return $this->fail(403, $code, $msg);
-        }
         [$json, $key] = $b;
         if (! PurchaseOrderWriteInput::uuid($id)) {
             return $this->fail(404, 'PO_NOT_FOUND', 'La orden de compra no existe o ya no está disponible.');
@@ -220,7 +203,7 @@ final class PurchaseOrderWriteController extends BaseController
     /** Imagen de la firma de un rol registrada en SupplyFlow (data URL) para la vista previa y la impresión. */
     public function signature(string $id = '', string $role = ''): ResponseInterface
     {
-        if ($denied = $this->authorize('read')) {
+        if ($denied = $this->authorize()) {
             return $denied;
         }
         if ($this->request->getGet() !== []) {

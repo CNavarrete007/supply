@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Libraries\ModuleAccess;
 use App\Libraries\RequisitionHistoryReadRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -18,12 +17,6 @@ use Throwable;
  */
 final class RequisitionHistoryController extends ReadOnlyModuleController
 {
-    /** Secciones del rol que consultan este módulo (11 dic 2026). */
-    protected function readSections(): array
-    {
-        return [ModuleAccess::REQUISITION];
-    }
-
     public function catalog(): ResponseInterface
     {
         try {

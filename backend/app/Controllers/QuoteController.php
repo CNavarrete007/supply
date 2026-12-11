@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Libraries\ModuleAccess;
 use App\Libraries\QuoteReadRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -12,12 +11,6 @@ use Throwable;
 /** Cotizaciones y Comparativo · read-only. Recording supplier quotes is in SupplierQuoteWriteController; sending RFQs, awarding or recording client decisions is NOT exposed. */
 final class QuoteController extends ReadOnlyModuleController
 {
-    /** Secciones del rol que consultan este módulo (11 dic 2026). */
-    protected function readSections(): array
-    {
-        return [ModuleAccess::QUOTES];
-    }
-
     private function run(array $spec, callable $fn, bool $paged = true): ResponseInterface
     {
         try {
@@ -35,10 +28,10 @@ final class QuoteController extends ReadOnlyModuleController
         }
     }
 
-    private function one(string $id, callable $fn, ?array $sections = null): ResponseInterface
+    private function one(string $id, callable $fn): ResponseInterface
     {
         try {
-            if ($denied = $this->guard($sections)) {
+            if ($denied = $this->guard()) {
                 return $denied;
             }
             if ($this->request->getGet() !== []) {
@@ -139,8 +132,7 @@ final class QuoteController extends ReadOnlyModuleController
             'status' => ['/^(all|draft|review|authorized|sent|approved|rejected|change_requested|superseded|expired|other)$/D', 'all'],
             'group' => ['/^(all|attention|prep|client|approved|change|rejected)$/D', 'all']], fn ($r, $o, $f) => $r->customerQuotes($o, $f, (int) $this->actor['id']));
     }
-    /** También la abre Órdenes de Compra (documento de la cotización ligada a la OC; ModuleAccess, 11 dic 2026). */
-    public function customerQuote(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->customerQuote($o, $i), [ModuleAccess::QUOTES, ModuleAccess::PURCHASE_ORDERS]); }
+    public function customerQuote(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->customerQuote($o, $i)); }
     /** Tarjeta 6: datos internos (costos, gasto y margen) de un borrador registrado en SupplyFlow para seguir editándolo. */
     public function customerQuoteDraft(string $id): ResponseInterface { return $this->one($id, fn ($r, $o, $i) => $r->customerQuoteDraft($o, $i)); }
     /** Tarjeta 6 · datos internos de cualquier versión, para abrirla en el formulario como base de una nueva revisión (solo lectura). */

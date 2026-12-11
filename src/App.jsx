@@ -23,7 +23,6 @@ import { GeneralMatrix } from './views/GeneralMatrix';
 import { Reports } from './views/Reports';
 import { UsersRoles } from './views/UsersRoles';
 import { getSession, endSession } from './apiAuth';
-import { filterMenu, firstAllowedTab, tabAllowed, readOnlyTab } from './roleAccess.mjs';
 import { SessionUserBadge } from './views/usersRoles/SessionUserBadge';
 
 
@@ -43,10 +42,10 @@ export default function App() {
     getSession().then(user => {
       if (!active) return;
       setIsAuthenticated(!!user);
-      if (user) setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, photo: !!user.photo, version: user.version, access: user.access });
+      if (user) setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, photo: !!user.photo, version: user.version });
     }).catch(() => { if (active) setIsAuthenticated(false); });
     // Usuarios y roles avisa cuando la persona que inició sesión cambió su propia ficha (nombre o fotografía).
-    const refresh = () => getSession().then(user => { if (active && user) setUserSession(s => ({ ...(s || {}), usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, photo: !!user.photo, version: user.version, access: user.access })); }).catch(() => {});
+    const refresh = () => getSession().then(user => { if (active && user) setUserSession(s => ({ ...(s || {}), usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, photo: !!user.photo, version: user.version })); }).catch(() => {});
     window.addEventListener('sf-session-user-changed', refresh);
     return () => { active = false; window.removeEventListener('sf-session-user-changed', refresh); };
   }, []);
@@ -123,21 +122,11 @@ export default function App() {
     return activeTab.replace('_', ' ');
   }, [navigationMenu, activeTab]);
 
-  // Acceso efectivo por rol (11 dic 2026, «Ver y guardar en sus secciones»): el menú muestra solo las secciones del rol
-  // (Usuarios y roles → Roles y permisos). El servidor aplica lo mismo: un módulo oculto también responde 403.
-  const access = userSession?.access;
-  const visibleMenu = useMemo(() => filterMenu(navigationMenu, access), [navigationMenu, access]);
-  const shownTab = tabAllowed(access, activeTab) ? activeTab : null;
-  const firstTab = firstAllowedTab(navigationMenu, access);
-  useEffect(() => { // pestaña inicial (o de la URL) que el rol no tiene: ir a la primera permitida
-    if (access && !tabAllowed(access, activeTab) && firstTab) setActiveTab(firstTab);
-  }, [access, firstTab]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const handleLoginSuccess = (user) => {
-    setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id, access: user.access });
+    setUserSession({ tipo: 'interno', usuario: user.email, nombre: user.name, rol: user.roles?.[0]?.name || 'Usuario', roles: user.roles, id: user.public_id });
     setIsAuthenticated(true);
     window.dispatchEvent(new Event('sf-session-user-changed')); // trae fotografía y versión de /auth/me
-    setActiveTab(firstAllowedTab(navigationMenu, user.access) || 'dashboard');
+    setActiveTab('dashboard');
   };
 
   const pushNotification = (title, desc) => {
@@ -227,7 +216,7 @@ export default function App() {
           {userSession && <SessionUserBadge user={userSession} open={isSidebarOpen} language={language} />}
 
           <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
-            {visibleMenu.map((group) => (
+            {navigationMenu.map((group) => (
               <div key={group.category} className="mb-3">
                 {isSidebarOpen ? (
                   <div className="px-4 pt-3 pb-1 text-[10px] font-black text-slate-400/80 tracking-widest uppercase select-none">
@@ -346,27 +335,13 @@ export default function App() {
 
         {/* Vistas Internas del Dashboard */}
         <main className="flex-1 overflow-y-auto p-6 bg-[#f8fafc]">
-          {!shownTab && (
-            <div data-testid="role-no-access" role="status" className="max-w-2xl mx-auto mt-10 p-6 rounded-2xl bg-white border border-amber-200 shadow-sm text-sm text-slate-700 space-y-3">
-              <h2 className="text-base font-black text-amber-900">{language === 'es' ? 'Sin acceso a esta sección' : 'No access to this section'}</h2>
-              <p>{firstTab
-                ? (language === 'es' ? 'Tu rol no tiene esta sección. Un Master Admin puede permitirla en Usuarios y roles → Roles y permisos.' : 'Your role does not have this section. A Master Admin can allow it in Users & roles → Roles & permissions.')
-                : (language === 'es' ? 'Tu rol aún no tiene secciones asignadas. Pide a un Master Admin que las active en Usuarios y roles → Roles y permisos (tarjeta 3).' : 'Your role has no sections yet. Ask a Master Admin to enable them in Users & roles → Roles & permissions (card 3).')}</p>
-              {firstTab && <button type="button" onClick={() => setActiveTab(firstTab)} className="px-4 py-2 rounded-xl bg-[#0b1b3d] text-white text-xs font-bold">{language === 'es' ? 'Ir a una sección permitida' : 'Go to an allowed section'}</button>}
-            </div>
-          )}
-          {readOnlyTab(access, shownTab) && (
-            <div data-testid="role-read-only" role="status" className="mb-4 px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs font-semibold">
-              {language === 'es' ? 'Modo consulta: tu rol puede ver esta sección, pero no guardar. Para guardar necesita «Puede editar registros» (Usuarios y roles → Roles y permisos).' : 'View-only: your role can see this section but not save. Saving requires "Can edit records" (Users & roles → Roles & permissions).'}
-            </div>
-          )}
           {/* Aviso únicamente en los módulos que todavía no leen datos operativos desde SQL. */}
-          {!['users_roles', 'clients', 'suppliers', 'supply', 'purchase_orders', 'quotes', 'reception', 'invoice', 'general_matrix', 'dashboard', 'reports', 'requisition', 'contractors', 'contractor_mgmt', 'operational_services', 'config', 'process', 'portal'].includes(activeTab) && shownTab && (
+          {!['users_roles', 'clients', 'suppliers', 'supply', 'purchase_orders', 'quotes', 'reception', 'invoice', 'general_matrix', 'dashboard', 'reports', 'requisition', 'contractors', 'contractor_mgmt', 'operational_services', 'config', 'process', 'portal'].includes(activeTab) && (
             <div className="mb-4 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
               Módulo pendiente de integración: puede utilizar datos de demostración y los formularios aún no guardan operaciones en MariaDB.
             </div>
           )}
-          {shownTab === 'dashboard' && (
+          {activeTab === 'dashboard' && (
             <Dashboard 
              onNavigate={handleNavigate} 
              lang={language}
@@ -374,7 +349,7 @@ export default function App() {
             />
            )}
 
-          {shownTab === 'requisition' && (
+          {activeTab === 'requisition' && (
             <RequisitionTransactional 
               onNavigate={handleNavigate}
               onNotify={pushNotification} 
@@ -383,7 +358,7 @@ export default function App() {
           )}
 
           {/* CONEXIÓN CON VISTA QUOTES (SE ENVÍAN TANTO 'lang' COMO 'language' PARA PREVENIR ERRORES) */}
-          {shownTab === 'quotes'  && (
+          {activeTab === 'quotes'  && (
             <Quotes 
               onNavigate={handleNavigate} 
               onNotify={pushNotification} 
@@ -394,7 +369,7 @@ export default function App() {
             />
           )}
 
-          {shownTab === 'purchase_orders' && (
+          {activeTab === 'purchase_orders' && (
             <PurchaseOrders 
               onNotify={pushNotification} 
               lang={language} 
@@ -406,21 +381,21 @@ export default function App() {
             />
           )}
 
-          {shownTab === 'suppliers' && (
+          {activeTab === 'suppliers' && (
             <Suppliers 
               onNotify={pushNotification} 
               lang={language} 
             />
           )}
 
-          {shownTab === 'supply' && (
+          {activeTab === 'supply' && (
             <SupplierSupply 
               onNotify={pushNotification} 
               lang={language} 
             />
           )}
 
-        {shownTab === 'reception' && (
+        {activeTab === 'reception' && (
             <ReceptionDelivery 
               onNotify={pushNotification} 
               lang={language}
@@ -428,7 +403,7 @@ export default function App() {
             />
           )}
 
-         {shownTab === 'invoice' && (
+         {activeTab === 'invoice' && (
             <Invoice 
               onNotify={pushNotification} 
               lang={language}
@@ -440,7 +415,7 @@ export default function App() {
             />
           )}
 
-       {shownTab === 'operational_services' && (
+       {activeTab === 'operational_services' && (
             <OperationalServices 
               onNotify={pushNotification} 
               lang={language} 
@@ -453,7 +428,7 @@ export default function App() {
           )}
 
           {/* MÓDULO DE MATRIZ GENERAL */}
-          {shownTab === 'general_matrix' && (
+          {activeTab === 'general_matrix' && (
             <GeneralMatrix 
               onNotify={pushNotification} 
               lang={language}
@@ -466,7 +441,7 @@ export default function App() {
           )}
 
         {/* MÓDULO DE REPORTES GERENCIALES */}
-          {shownTab === 'reports' && (
+          {activeTab === 'reports' && (
             <Reports 
               onNotify={pushNotification} 
               lang={language}
@@ -478,7 +453,7 @@ export default function App() {
             />
           )}
 
-          {shownTab === 'clients' && (
+          {activeTab === 'clients' && (
             <Clients 
               onNavigate={handleNavigate} 
               onNotify={pushNotification} 
@@ -486,7 +461,7 @@ export default function App() {
             />
           )}
 
-          {shownTab === 'process' && (
+          {activeTab === 'process' && (
             <ProcessFlow 
               onNavigate={handleNavigate} 
               onNotify={pushNotification} 
@@ -494,14 +469,14 @@ export default function App() {
             />
           )}
 
-          {shownTab === 'contractors' && (
+          {activeTab === 'contractors' && (
             <Contractors 
               onNotify={pushNotification} 
               lang={language} 
             />
           )}
 
-          {shownTab === 'contractor_mgmt' && (
+          {activeTab === 'contractor_mgmt' && (
             <ContractorManagement 
               onNavigate={handleNavigate}
               onNotify={pushNotification} 
@@ -510,7 +485,7 @@ export default function App() {
           )}
 
         {/* MÓDULO DE USUARIOS Y ROLES */}
-          {shownTab === 'users_roles' && (
+          {activeTab === 'users_roles' && (
             <UsersRoles 
               onNotify={pushNotification} 
               lang={language}
@@ -522,14 +497,14 @@ export default function App() {
             />
           )}
 
-          {shownTab === 'portal' && (
+          {activeTab === 'portal' && (
             <CustomerPortal 
               onNotify={pushNotification} 
               lang={language} 
             />
           )}
 
-          {shownTab === 'config' && (
+          {activeTab === 'config' && (
             <Configuration 
               onNotify={pushNotification} 
               lang={language}

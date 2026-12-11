@@ -6,7 +6,6 @@
 // aquí sigue bloqueado: las RFQ se emiten en Cotizaciones → Solicitud a proveedores (RFQ).
 import { canQuote, blockReasons } from './validationForm.mjs';
 import { mgmtConfigErrorText } from './writeStatus.mjs';
-import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const ITEM_STRATEGIES = [['Competencia abierta', 'Open competition'], ['Proveedor preferente', 'Preferred supplier'], ['Fuente única justificada', 'Justified sole source'],
   ['Precio histórico auto', 'Automatic historical price'], ['Compra urgente', 'Urgent purchase']];
@@ -206,7 +205,7 @@ export function strategySaveError(status, body, en = false) {
   const code = body?.error?.code; const message = body?.error?.message;
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar estrategia otra vez: se repite la misma operación sin crear otra versión.', 'The save was not confirmed. Press Save strategy again: the same operation is repeated without creating another version.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('guardar estrategias', 'save strategies'), en) };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede guardar estrategias.', 'Only a Master Admin can save strategies.') };
   const cfg = mgmtConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (status === 412 || code === 'LINES_CHANGED') return { kind: 'warn', text: m('La estrategia o las partidas cambiaron desde que se abrió (otra sesión guardó). Se recargó la versión vigente; revisa y vuelve a guardar.', 'The strategy or the lines changed; the current version was reloaded.'), reload: true };
   if (status === 409 || status === 422 || status === 404) return { kind: 'error', text: code === 'INVALID_STRATEGY' ? m('Revisa los lotes y las partidas: el servidor no aceptó la estrategia.', 'Check the lots and lines.') : (message || m('No se pudo guardar.', 'Could not save.')) };

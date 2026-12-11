@@ -56,7 +56,7 @@ final class RoleWriteController extends BaseController
             $code = $r ? json_decode((string) $r->getBody(), true)['error']['code'] : 'USERADMIN_UNAVAILABLE';
         }
         return $this->reply(200, ['enabled' => $code === 'OK', 'code' => $code, 'expected_grants' => RoleWriteRepository::expectedGrants(), 'missing_grants' => $missing,
-            'sections' => array_keys(RoleWriteInput::SECTIONS), 'managed_permissions' => array_keys(RoleWriteInput::managed()), 'permissions_enforced' => true]);
+            'sections' => array_keys(RoleWriteInput::SECTIONS), 'managed_permissions' => array_keys(RoleWriteInput::managed()), 'permissions_enforced' => false]);
     }
 
     /**
