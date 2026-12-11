@@ -12,12 +12,16 @@ const users = [
 const roles = [{ code: 'master_admin', permissions: [{ code: 'users.read' }, { code: 'roles.read' }] }, { code: 'compras', permissions: [{ code: 'users.read' }, { code: 'catalogs.read' }] }];
 const fn = new Map([['a', { po_authorizer: 2 }], ['b', { po_buyer: 1, rfq_contact: 3, po_preparer: 1 }]]);
 
-test('acceso efectivo del servidor: solo master_admin abre módulos conectados', () => {
+test('acceso efectivo del servidor (11 dic 2026): Master Admin todo; los demás, su configuración registrada', () => {
   assert.equal(SECTIONS.length, 19);
   const m = roleAccess('master_admin'), c = roleAccess('compras');
-  assert.equal(m.sectionCount, 12); assert.equal(m.sections.clientes, true); assert.equal(m.sections.factura, true); assert.equal(m.sections.flujoProceso, false);
-  assert.equal(c.sectionCount, 0); assert.equal(c.canEdit, false); assert.equal(m.canEdit, true);
-  assert.equal(m.canManageUsers, false, 'no hay endpoints de escritura de usuarios');
+  assert.equal(m.sectionCount, 19); assert.equal(m.sections.clientes, true); assert.equal(m.sections.flujoProceso, true); assert.equal(m.canEdit, true); assert.equal(m.canManageUsers, true);
+  assert.equal(c.sectionCount, 0); assert.equal(c.canEdit, false, 'sin configuración no ve ni guarda'); assert.equal(c.canManageUsers, false);
+  const r = roleAccess('compras', { can_edit: false, can_manage_users: true, sections: { clientes: true, reportes: true } });
+  assert.equal(r.sectionCount, 2); assert.equal(r.canEdit, false); assert.equal(r.canManageUsers, false, 'administrar usuarios sigue siendo de Master Admin');
+  assert.equal(roleAccess('compras', { can_edit: true, sections: { clientes: true } }).canEdit, true);
+  assert.equal(roleAccess('compras', { can_edit: true, sections: {} }).canEdit, false, 'editar sin secciones no abre nada');
+  assert.equal(SECTIONS.filter(s => !s[3]).map(s => s[0]).join(), 'automatizacionIA,ayudaInstructivo');
 });
 
 test('permisos efectivos: rol ∪ permitir − negar', () => {

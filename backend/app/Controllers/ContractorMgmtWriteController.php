@@ -11,6 +11,7 @@ use App\Libraries\MgmtConflict;
 use App\Libraries\MgmtStale;
 use App\Libraries\MgmtWriteUnavailable;
 use App\Libraries\RequisitionHistoryReadRepository;
+use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
@@ -38,7 +39,11 @@ final class ContractorMgmtWriteController extends BaseController
         return $this->reply($status, ['error' => ['code' => $code, 'message' => $message] + $extra]);
     }
 
-    private function authorize(): ?ResponseInterface
+    /** Sección del rol dueña de estos registros (11 dic 2026, ModuleAccess). */
+    private const ROLE_SECTIONS = [ModuleAccess::CONTRACTOR_MGMT];
+
+    /** @param 'write'|'read'|'master' $mode */
+    private function authorize(string $mode = 'write'): ?ResponseInterface
     {
         try {
             $user = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
@@ -48,8 +53,16 @@ final class ContractorMgmtWriteController extends BaseController
         if (! $user) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
         }
-        if (! in_array('master_admin', array_column($user['roles'] ?? [], 'code'), true)) {
-            return $this->fail(403, 'FORBIDDEN', 'No cuentas con permisos para esta operación.');
+        // 11 dic 2026 (ModuleAccess): guardar = Master Admin o un rol con la sección y «Puede editar registros»; 'read' = la
+        // sección; 'master' = solo Master Admin.
+        $ok = match ($mode) {
+            'master' => ModuleAccess::isMaster($user),
+            'read' => ModuleAccess::canRead($user, self::ROLE_SECTIONS),
+            default => ModuleAccess::canWrite($user, self::ROLE_SECTIONS),
+        };
+        if (! $ok) {
+            [$code, $msg] = $mode === 'master' ? ModuleAccess::masterOnly('Esta operación') : ModuleAccess::denial($user, self::ROLE_SECTIONS, $mode !== 'read');
+            return $this->fail(403, $code, $msg);
         }
         $this->actor = $user;
         return null;

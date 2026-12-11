@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\OfferingInput;
 use App\Libraries\OfferingWriteRepository;
 
@@ -13,6 +14,7 @@ use App\Libraries\OfferingWriteRepository;
  */
 final class OfferingWriteController extends CatalogWriteController
 {
+    protected const ROLE_SECTIONS = [ModuleAccess::SUPPLIES];
     protected const ENTITY_KIND = 'supplier_offering';
     protected const INVALID_CODE = 'INVALID_OFFERING';
     protected const INVALID_MESSAGE = 'Revisa los datos del suministro.';

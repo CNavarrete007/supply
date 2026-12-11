@@ -130,7 +130,9 @@ final class AuthController extends BaseController
             $issued = $repo->issueSession($account);
             $this->attempt($email, false);
             setcookie(self::SESSION_COOKIE, $issued['token'], $this->cookieOptions(time() + 8 * 3600, true));
-            return $this->response->setJSON(['status' => 'authenticated', 'user' => $issued['user']]);
+            // Acceso efectivo por rol (11 dic 2026): el menú se arma desde el primer momento, sin esperar /auth/me.
+            $current = $repo->currentUser($issued['token']);
+            return $this->response->setJSON(['status' => 'authenticated', 'user' => $issued['user'] + ['access' => \App\Libraries\ModuleAccess::publicView($current['access'] ?? [])]]);
         } catch (Throwable $e) {
             log_message('error', 'SupplyFlow auth login failed: {code}', ['code' => $e instanceof RuntimeException ? 'AUTH_RUNTIME' : 'AUTH_ERROR']);
             return $this->fail(503, 'AUTH_UNAVAILABLE', 'Autenticación temporalmente no disponible.');
@@ -149,6 +151,8 @@ final class AuthController extends BaseController
                 'public_id' => $current['public_id'], 'email' => $current['email'], 'name' => $current['name'], 'roles' => $current['roles'],
                 // Fotografía del personal (9 dic 2026): la barra lateral la pide a GET /users/{id}/photo?v=version.
                 'photo' => $current['photo'], 'version' => $current['version'],
+                // Acceso efectivo por rol (11 dic 2026): el menú muestra solo estas secciones; el servidor lo aplica igual.
+                'access' => \App\Libraries\ModuleAccess::publicView($current['access'] ?? []),
             ]]);
         } catch (Throwable) {
             return $this->fail(503, 'AUTH_UNAVAILABLE', 'Autenticación temporalmente no disponible.');

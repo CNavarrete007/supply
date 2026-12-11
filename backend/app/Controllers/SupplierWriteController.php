@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\SupplierInput;
 use App\Libraries\SupplierWriteRepository;
 
@@ -13,6 +14,7 @@ use App\Libraries\SupplierWriteRepository;
  */
 final class SupplierWriteController extends CatalogWriteController
 {
+    protected const ROLE_SECTIONS = [ModuleAccess::SUPPLIERS];
     protected const ENTITY_KIND = 'supplier';
     protected const LOGO_ROLE = 'supplierLogo';
     protected const INVALID_CODE = 'INVALID_SUPPLIER';

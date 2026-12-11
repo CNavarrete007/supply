@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\ClientInput;
 use App\Libraries\ClientWriteRepository;
 
@@ -13,6 +14,7 @@ use App\Libraries\ClientWriteRepository;
  */
 final class ClientWriteController extends CatalogWriteController
 {
+    protected const ROLE_SECTIONS = [ModuleAccess::CLIENTS];
     protected const ENTITY_KIND = 'client';
     protected const LOGO_ROLE = 'clientLogo';
     protected const INVALID_CODE = 'INVALID_CLIENT';

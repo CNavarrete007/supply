@@ -3,6 +3,7 @@
 // (POST /api/v1/quotes/rfqs, cuenta quotewrite; folio definitivo, Borrador o Enviada). SupplyFlow no envía correos.
 import { escapeHtml } from '../generalMatrix/model.mjs';
 import { RETRY_SAME_KEY } from './model.mjs';
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const RFQ_STATUSES = [['draft', 'Borrador', 'Draft'], ['sent', 'Enviada', 'Sent'], ['answered', 'Respondida', 'Answered'], ['cancelled', 'Cancelada', 'Cancelled'], ['expired', 'Vencida', 'Expired']];
 export const CURRENCY_NAMES = { MXN: ['Peso mexicano', 'Mexican peso'], USD: ['Dólar estadounidense', 'US dollar'], EUR: ['Euro', 'Euro'] };
@@ -175,7 +176,7 @@ export function rfqSaveError(status, body, en = false) {
   const code = body?.error?.code; const message = body?.error?.message; const field = RFQ_FIELD[body?.error?.field] || null;
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no server response). Press again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar RFQ.', 'Only a Master Admin can record RFQs.') };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('registrar RFQ', 'record RFQs'), en) };
   if (RFQ_BLOCKING.includes(code)) return { kind: 'warn', text: `${message || m('El guardado de Cotizaciones no está habilitado en este equipo.', 'Saving quotes is not enabled on this computer.')} ${m('Consulta «Activación en la PC» en docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.', 'See "Activación en la PC" in docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.')}` };
   if (status === 412) return { kind: 'warn', text: m('La RFQ cambió desde que se abrió. Actualiza la matriz de RFQ.', 'The RFQ changed since it was opened. Refresh the RFQ matrix.') };
   if (status === 422) return { kind: 'error', text: code === 'INVALID_RFQ' ? (field === 'items' ? m('Revisa las partidas elegidas.', 'Check the selected items.') : m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field: the server did not accept it.')) : message || m('Revisa los datos capturados.', 'Check the entered data.'), field };

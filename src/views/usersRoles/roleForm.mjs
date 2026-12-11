@@ -1,8 +1,8 @@
 // Usuarios y roles · tarjeta 3 "Roles y permisos" (crear, editar o eliminar rol + catálogo) · lógica pura (sin red).
 // Guardado en MariaDB (autorizado el 10 dic 2026): POST /api/v1/roles, POST /api/v1/roles/{code} (If-Match) y
 // DELETE /api/v1/roles/{code}, con motivo y la contraseña del administrador. La configuración (secciones, edición, administración)
-// se registra en role_permissions; el servidor aún no la aplica (los módulos siguen exigiendo Master Admin). Un rol sin
-// configuración registrada se precarga con el acceso EFECTIVO que aplica hoy el servidor.
+// se registra en role_permissions y el servidor la APLICA desde el 11 dic 2026 (ver sus secciones; guardar con «Puede editar
+// registros»). Un rol sin configuración registrada se precarga con su acceso efectivo (Master Admin: todo; los demás: nada).
 import { SECTIONS, MASTER, roleAccess } from './model.mjs';
 
 const clean = v => String(v ?? '').trim();
@@ -73,7 +73,7 @@ export function changedRoleFields(f, original, en = false) {
 
 /** Catalog card pills: sections with effective access and mode, plus the configuration recorded in MariaDB. */
 export function roleCardInfo(r, en = false) {
-  const a = roleAccess(r.code);
+  const a = roleAccess(r.code, r.configured ? r.config : null);
   const mode = a.canEdit ? ['edit', en ? 'Editing' : 'Edición', 'bg-emerald-50 text-emerald-700 border-emerald-200']
     : a.sectionCount ? ['read', en ? 'Read only' : 'Solo consulta', 'bg-amber-50 text-amber-800 border-amber-200']
       : ['none', en ? 'No effective access' : 'Sin acceso efectivo', 'bg-slate-100 text-slate-600 border-slate-200'];
@@ -128,7 +128,7 @@ export function roleDone(out, en = false) {
   const base = out?.action === 'create'
     ? m(`Rol ${out.name} registrado en MariaDB con el código ${out.code} y ${n} sección(es).`, `Role ${out.name} recorded in MariaDB with code ${out.code} and ${n} section(s).`)
     : m(`Rol ${out?.name} actualizado en MariaDB (${n} sección(es)).`, `Role ${out?.name} updated in MariaDB (${n} section(s)).`);
-  return base + affected + m(' La configuración queda registrada; los módulos aún no la aplican (siguen exigiendo Master Admin).', ' The configuration is recorded; modules do not apply it yet.');
+  return base + affected + m(' Se aplica de inmediato: quienes tienen este rol ven solo esas secciones desde su siguiente consulta.', ' It applies immediately: people with this role see only those sections from their next request.');
 }
 
 const KNOWN = ['INVALID_ROLE', 'ROLE_NAME_TAKEN', 'ROLE_CODE_TAKEN', 'SYSTEM_ROLE_NAME', 'MASTER_ROLE_REQUIRED', 'NO_CHANGES', 'STALE_VERSION', 'SYSTEM_ROLE', 'ROLE_IMPORTED',

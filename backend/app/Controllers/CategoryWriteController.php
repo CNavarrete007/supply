@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\CategoryInput;
 use App\Libraries\CategoryWriteRepository;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -18,6 +19,7 @@ use Throwable;
  */
 final class CategoryWriteController extends CatalogWriteController
 {
+    protected const ROLE_SECTIONS = [ModuleAccess::REQUISITION, ModuleAccess::SUPPLIES];
     protected const INVALID_CODE = 'INVALID_CATEGORY';
     protected const INVALID_MESSAGE = 'Revisa los datos de la categoría.';
     protected const NOT_FOUND_MESSAGE = 'Categoría no encontrada.';

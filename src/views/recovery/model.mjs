@@ -1,4 +1,5 @@
 // RF1: original requisition terminology and data adapters. No persisted data in localStorage.
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 export const FORMAL = 'Requisición formal del cliente';
 export const SOURCES = [FORMAL,'Correo del cliente','Solicitud verbal / llamada','WhatsApp / mensaje','Portal del cliente','PO directa del cliente','Emergencia / autorización verbal','Otro'];
 export const STAGES = ['Requisición recibida','Validación interna','Solicitud de cotización','Comparativo y autorización','Orden de compra','Recepción','Entrega y aceptación','Factura'];
@@ -81,7 +82,7 @@ export function regOutcome(e){
  if(!s||s>=500)return {keep:true,reload:false,message:'No se confirmó el resultado. Presiona Registrar regularización para reintentar exactamente la misma solicitud; no cierres esta ventana hasta resolverla.'};
  if(s===401)return {keep:false,reload:false,auth:true,message:'Tu sesión expiró o no es válida. Inicia sesión nuevamente; la regularización no se registró.'};
  if(s===403&&c==='CSRF_INVALID')return {keep:true,reload:false,message:'La protección de la solicitud expiró. Presiona Registrar regularización para reintentar la misma operación.'};
- if(s===403)return {keep:false,reload:false,message:'No cuentas con permisos para regularizar expedientes (solo Master Admin).'};
+ if(s===403)return {keep:false,reload:false,message:forbiddenText(e?.message,roleDenied('regularizar expedientes','regularize records'))};
  if(s===412)return {keep:false,reload:true,message:'El expediente cambió desde que lo abriste. Se cargó la versión vigente; revisa la información y vuelve a registrar. No se sobrescribió nada.'};
  if(s===409&&['BUSY','OPERATION_PENDING'].includes(c))return {keep:true,reload:false,message:'La operación está ocupada o en proceso. Reintenta en unos segundos con la misma solicitud.'};
  if(s===409&&c==='NOT_PENDING_REGULARIZATION')return {keep:false,reload:true,message:'El expediente ya no tiene una regularización pendiente. Se cargó su estado vigente.'};

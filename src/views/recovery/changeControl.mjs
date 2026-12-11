@@ -9,6 +9,7 @@
 // Lectura complementaria (solo SELECT): GET /api/v1/requisition-changes y /candidates.
 // La validación aquí solo orienta al usuario; el servidor vuelve a validar y es la única autoridad.
 import { changeBlockMessage } from './changeForm.mjs';
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const STATUS = {
   pending_review: ['pending', 'Pendiente de revisión'],
@@ -138,7 +139,7 @@ function outcome(e, verb, extra = {}) {
   if (!s || s >= 500) return uncertain(verb);
   if (s === 401) return { keep: false, reload: false, message: 'Tu sesión expiró. Inicia sesión nuevamente; no se registró nada.' };
   if (s === 403 && c === 'CSRF_INVALID') return { keep: true, reload: false, message: `La protección de la solicitud expiró. Presiona ${verb} para reintentar la misma operación.` };
-  if (s === 403) return { keep: false, reload: false, message: 'Solo un Master Admin puede operar el Control de cambios.' };
+  if (s === 403) return { keep: false, reload: false, message: forbiddenText(e?.message, roleDenied('operar el Control de cambios', 'operate change control')) };
   if (s === 412 || s === 428) return { keep: false, reload: true, message: 'La solicitud o la requisición cambió desde que la abriste. Se cargó la versión vigente; revisa y vuelve a decidir. No se sobrescribió nada.' };
   if (s === 409 && ['BUSY', 'OPERATION_PENDING'].includes(c)) return { keep: true, reload: false, message: `La operación está ocupada o en proceso. Espera unos segundos y presiona ${verb} con la misma solicitud.` };
   if (s === 409 && c === 'IDEMPOTENCY_CONFLICT') return { keep: false, reload: true, message: 'La operación anterior se registró con otro contenido. Revisa el estado antes de reintentar.' };

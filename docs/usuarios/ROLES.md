@@ -27,11 +27,13 @@ Esos 21 códigos se registran en `permissions` la primera vez que se usan. Cualq
 permisos por documento importados) **se conserva** al editar. Los permisos por documento de cada usuario (`user_permissions`) no
 se tocan: siguen calculándose como «rol ∪ permitidos − denegados» sobre sus 9 códigos.
 
-**Importante: se registra, no se aplica.** El servidor todavía **no evalúa** la configuración de los roles: los módulos
-conectados siguen exigiendo Master Admin (`permissions_enforced: false`). Crear un rol con todas las secciones no le da a nadie
-acceso adicional hoy. El catálogo distingue el **acceso efectivo** («N secciones», «Edición / Solo consulta / Sin acceso
-efectivo») de la **configuración registrada** («N registradas» o «Sin configuración registrada»). Al editar un rol con
-configuración guardada, el formulario la precarga; si aún no tiene, se precarga con el acceso efectivo de hoy.
+**Se aplica desde el 11 dic 2026** («Ver y guardar en sus secciones»): cada persona ve solo las secciones de su rol y guarda en
+ellas si el rol tiene «Puede editar registros»; un rol sin configuración no ve ninguna sección y Master Admin conserva todo.
+Usuarios y roles, las firmas a nombre de otra persona, las revisiones independientes y el control interno de la cotización siguen
+siendo de Master Admin (`permissions_enforced: true`; detalle en `docs/usuarios/PERMISOS_POR_ROL.md`). El catálogo muestra el
+acceso que aplica el servidor («N secciones», «Edición / Solo consulta / Sin acceso efectivo») y la configuración registrada
+(«N registradas» o «Sin configuración registrada»). Al editar un rol con configuración guardada, el formulario la precarga; si aún
+no tiene, se precarga con su acceso efectivo (Master Admin: todas; los demás: ninguna).
 
 ## Servidor
 
@@ -41,7 +43,7 @@ Lo atienden `RoleWriteController` (trait `UserAdminGuard`) → `RoleWriteInput` 
 
 | Método | Ruta | Cuerpo |
 |---|---|---|
-| `GET` | `/api/v1/roles/write-status` | — (`enabled`, `code`, `expected_grants: 44`, `missing_grants`, `sections`, `managed_permissions`, `permissions_enforced: false`) |
+| `GET` | `/api/v1/roles/write-status` | — (`enabled`, `code`, `expected_grants: 44`, `missing_grants`, `sections`, `managed_permissions`, `permissions_enforced: true` desde el 11 dic 2026) |
 | `POST` | `/api/v1/roles` | JSON `{name, description, can_edit, can_manage_users, sections{19 claves booleanas}, reason, actor_password}` |
 | `POST` | `/api/v1/roles/{code}` | El mismo, con `If-Match: "<version>"` |
 | `DELETE` | `/api/v1/roles/{code}` | JSON `{reason, actor_password, confirm_name}`, con `If-Match` |
@@ -155,7 +157,8 @@ Si todavía no habías ampliado la cuenta a 38 (alta de usuarios), este mismo `p
 
 ## Limitaciones
 
-- La configuración de los roles **se registra pero no se aplica** en los módulos (siguen exigiendo Master Admin).
+- Desde el 11 dic 2026 la configuración de los roles **se aplica** en todos los módulos (`docs/usuarios/PERMISOS_POR_ROL.md`);
+  «administrar usuarios y roles» se registra, pero esas operaciones siguen siendo de Master Admin.
 - Eliminar un rol es definitivo en `roles`/`role_permissions` (no hay columna de archivo ni se autorizó migración); queda la
   bitácora. Los roles del sistema, importados o con usuarios no se eliminan.
 - El código de un rol no se cambia (se deriva del nombre solo al crearlo).

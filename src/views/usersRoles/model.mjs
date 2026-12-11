@@ -1,40 +1,46 @@
-// Usuarios y roles · lógica pura (sin red). Refleja la autorización REAL del servidor: hoy todos los módulos
-// conectados a MariaDB exigen el rol master_admin; role_permissions/user_permissions se muestran como
-// "registrados", pero el servidor todavía no los evalúa.
+// Usuarios y roles · lógica pura (sin red). Refleja la autorización REAL del servidor: desde el 11 dic 2026 («Ver y guardar en sus
+// secciones») la configuración de cada rol (role_permissions: section.<clave>, role.edit_records) SE APLICA en todos los módulos;
+// Master Admin conserva todo. Los permisos por documento del usuario (user_permissions) siguen solo registrados.
 
-/** The 19 sections of the original design. `connected` = the screen reads MariaDB and the server enforces master_admin. */
+/** The 19 sections of the original design. 4th value = the section has a screen in the menu (IA and Ayuda do not yet). */
 export const SECTIONS = [
   ['inicioDashboard', 'Inicio y Dashboard', 'Home and Dashboard', true],
-  ['flujoProceso', 'Flujo del Proceso', 'Process Flow', false],
+  ['flujoProceso', 'Flujo del Proceso', 'Process Flow', true],
   ['clientes', 'Clientes', 'Clients', true],
   ['proveedores', 'Proveedores', 'Suppliers', true],
   ['suministrosProveedores', 'Suministros de proveedores', 'Supplier Supplies', true],
-  ['contratista', 'Contratista', 'Contractor', false],
+  ['contratista', 'Contratista', 'Contractor', true],
   ['solicitudRequisicion', 'Solicitud / Requisición', 'Requisition Request', true],
-  ['gestionContratista', 'Gestión del Contratista', 'Contractor Management', false],
+  ['gestionContratista', 'Gestión del Contratista', 'Contractor Management', true],
   ['cotizacionesComparativo', 'Cotizaciones y Comparativo', 'Quotations & Comparison', true],
   ['ordenesCompra', 'Órdenes de Compra', 'Purchase Orders', true],
   ['recepcionEntrega', 'Recepción y Entrega', 'Reception & Delivery', true],
   ['factura', 'Factura', 'Invoice', true],
-  ['serviciosOperativos', 'Servicios Operativos', 'Operational Services', false],
+  ['serviciosOperativos', 'Servicios Operativos', 'Operational Services', true],
   ['automatizacionIA', 'Automatización con IA', 'AI Automation', false],
   ['matrizGeneral', 'Matriz General', 'General Matrix', true],
   ['reportes', 'Reportes', 'Reports', true],
   ['ayudaInstructivo', 'Ayuda e Instructivo', 'Help & Guide', false],
   ['usuariosRoles', 'Usuarios y roles', 'Users & Roles', true],
-  ['configuracion', 'Configuración', 'Settings', false],
+  ['configuracion', 'Configuración', 'Settings', true],
 ];
 export const MASTER = 'master_admin';
 export const isMaster = codes => (codes || []).includes(MASTER);
 
-/** Effective access enforced by the server today (not a configurable setting yet). */
-export function roleAccess(roleCode) {
+/**
+ * Acceso efectivo que aplica el servidor (ModuleAccess): Master Admin, las 19 secciones con edición y administración; cualquier
+ * otro rol, exactamente su configuración registrada (`config` de GET /roles) y, sin ella, ninguna sección. «Administrar usuarios y
+ * roles» se registra, pero esas operaciones siguen siendo de Master Admin.
+ */
+export function roleAccess(roleCode, config = null) {
   const master = roleCode === MASTER;
+  const on = k => (master ? true : !!config?.sections?.[k]);
+  const sections = Object.fromEntries(SECTIONS.map(([k]) => [k, on(k)]));
   return {
-    sections: Object.fromEntries(SECTIONS.map(([k, , , connected]) => [k, master && connected])),
-    sectionCount: master ? SECTIONS.filter(s => s[3]).length : 0,
-    canEdit: master, // requisitions RF1/R2/R3 writes require master_admin
-    canManageUsers: false, // no user/role write endpoints exist yet (Master Admin can only consult)
+    sections,
+    sectionCount: Object.values(sections).filter(Boolean).length,
+    canEdit: master || (!!config?.can_edit && Object.values(sections).some(Boolean)),
+    canManageUsers: master,
   };
 }
 

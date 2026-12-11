@@ -8,6 +8,7 @@ use App\Libraries\RequisitionInput;
 use App\Libraries\RequisitionWriteRepository;
 use App\Libraries\RequisitionConflict;
 use App\Libraries\RequisitionStale;
+use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
@@ -31,7 +32,8 @@ final class RequisitionWriteController extends BaseController
         return $this->reply($status, ['error'=>['code'=>$code,'message'=>$message]]);
     }
 
-    private function authorize(): ?ResponseInterface
+    /** 11 dic 2026 (ModuleAccess): consultar con «Solicitud / Requisición»; guardar además con «Puede editar registros». */
+    private function authorize(bool $write = false): ?ResponseInterface
     {
         try {
             $user = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
@@ -41,14 +43,10 @@ final class RequisitionWriteController extends BaseController
         if (! $user) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
         }
-        $allowed = false;
-        foreach (($user['roles'] ?? []) as $role) {
-            if (($role['code'] ?? '') === 'master_admin') {
-                $allowed = true;
-            }
-        }
-        if (! $allowed) {
-            return $this->fail(403, 'FORBIDDEN', 'No cuentas con permisos para esta operación.');
+        $sections = [ModuleAccess::REQUISITION];
+        if (! ($write ? ModuleAccess::canWrite($user, $sections) : ModuleAccess::canRead($user, $sections))) {
+            [$code, $msg] = ModuleAccess::denial($user, $sections, $write);
+            return $this->fail(403, $code, $msg);
         }
         $this->actor = $user;
         return null;
@@ -112,7 +110,7 @@ final class RequisitionWriteController extends BaseController
 
     public function create(): ResponseInterface
     {
-        if ($failure = $this->authorize()) return $failure;
+        if ($failure = $this->authorize(true)) return $failure;
         $payload = $this->validatedInput();
         if ($payload instanceof ResponseInterface) return $payload;
         if (! $key = $this->key()) return $this->fail(422, 'IDEMPOTENCY_KEY_REQUIRED', 'Falta la clave de solicitud.');
@@ -126,7 +124,7 @@ final class RequisitionWriteController extends BaseController
 
     public function update(string $id): ResponseInterface
     {
-        if ($failure = $this->authorize()) return $failure;
+        if ($failure = $this->authorize(true)) return $failure;
         if (! RequisitionInput::uuidValid($id)) return $this->fail(404,'NOT_FOUND','Borrador no encontrado.');
         $payload = $this->validatedInput();
         if ($payload instanceof ResponseInterface) return $payload;
