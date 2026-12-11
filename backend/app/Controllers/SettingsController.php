@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\SettingsReadRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -15,6 +16,12 @@ use Throwable;
  */
 final class SettingsController extends ReadOnlyModuleController
 {
+    /** Secciones del rol que consultan este módulo (11 dic 2026). */
+    protected function readSections(): array
+    {
+        return [ModuleAccess::SETTINGS];
+    }
+
     public function index(): ResponseInterface
     {
         try {
@@ -51,7 +58,7 @@ final class SettingsController extends ReadOnlyModuleController
     public function logo(): ResponseInterface
     {
         try {
-            if ($denied = $this->guard()) {
+            if ($denied = $this->guard(ModuleAccess::ANY)) { // logotipo de la organización: cualquier sección
                 return $denied;
             }
             if ($this->request->getGet() !== []) {

@@ -56,7 +56,7 @@ let statusCache = null;
 export function receptionWriteStatus(now = Date.now()) {
   if (statusCache && now - statusCache.at < 60000) return statusCache.promise;
   const promise = fetch('/api/v1/reception/write-status', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
-    .then(r => (r.ok ? r.json() : r.status === 403 ? { enabled: false, code: 'FORBIDDEN' } : null)).catch(() => null);
+    .then(r => (r.ok ? r.json() : r.status === 403 ? r.json().catch(() => ({})).then(b => ({ enabled: false, code: 'FORBIDDEN', message: b?.error?.message || '' })) : null)).catch(() => null);
   statusCache = { at: now, promise };
   return promise;
 }

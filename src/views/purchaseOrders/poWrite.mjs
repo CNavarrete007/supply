@@ -4,6 +4,7 @@
 // (GET …/write-status) y traducción de las respuestas del POST de la solicitud a mensajes y campos del formulario. Lógica pura.
 // No habilita nada más: aprobar/rechazar, MODIFICAR OC, autorizar, reemplazar o borrar firmas, editar y eliminar siguen bloqueados.
 import { REQUEST_TYPES, URGENCIES } from './poMatrix.mjs';
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const PO_GUIDE = 'docs/ordenes-compra/SOLICITUD_MODIFICACION.md';
 export const PO_SIGN_GUIDE = 'docs/ordenes-compra/FIRMA_COMPRADOR.md';
@@ -76,7 +77,7 @@ export function requestSaveError(status, body, en = false) {
   const field = FIELDS.includes(body?.error?.field) ? body.error.field : null;
   if (!status) return { kind: 'error', text: m('No se confirmó el registro (sin respuesta del servidor). Presiona «Enviar para aprobación» otra vez: se repite el mismo envío sin duplicarlo.', 'The request was not confirmed (no response from the server). Press "Send for approval" again: the same submission is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se registró nada.', 'Your session expired; nothing was recorded.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede solicitar modificaciones de OC.', 'Only a Master Admin can request PO changes.') };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('solicitar modificaciones de OC', 'request PO changes'), en) };
   if (PO_BLOCKING_CODES.includes(code)) {
     const n = poWriteNotice({ enabled: false, code, missing_grants: [] }, en);
     return { kind: 'warn', code, text: `${n.title}. ${m('No se registró nada.', 'Nothing was recorded.')} ${n.action}` };

@@ -14,6 +14,7 @@ use App\Libraries\RequisitionCommercialExecutionRepository;
 use App\Libraries\RequisitionRecoveryInput;
 use App\Libraries\RequisitionChangeConflict;
 use App\Libraries\RequisitionChangeStale;
+use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
@@ -32,13 +33,23 @@ final class RequisitionChangeController extends BaseController
     {
         return $this->reply($code,['error'=>['code'=>$key,'message'=>$message]]);
     }
-    private function authorize():?ResponseInterface
+    /**
+     * 11 dic 2026 (ModuleAccess). 'read': Solicitud / Requisición, Inicio y Dashboard o Cotizaciones (consultan solicitudes);
+     * 'write': registrar o retirar una solicitud (R3A) desde Requisición o Cotizaciones, y la conciliación (R3C2) o la constancia
+     * (R3C3) desde Requisición, con «Puede editar registros»; 'master': la revisión independiente (R3B) y la revisión de la
+     * constancia (R3C3) siguen siendo solo de Master Admin.
+     * @param 'read'|'write'|'master' $mode
+     */
+    private function authorize(string $mode='read',array $sections=[ModuleAccess::REQUISITION,ModuleAccess::DASHBOARD,ModuleAccess::QUOTES]):?ResponseInterface
     {
         try{$user=(new SupplyAuthRepository())->currentUser($_COOKIE['sf_session']??null);}
         catch(Throwable){return $this->fail(503,'AUTH_UNAVAILABLE','No se puede validar la sesión.');}
         if(!$user)return $this->fail(401,'NOT_AUTHENTICATED','Inicia sesión.');
-        if(!in_array('master_admin',array_column($user['roles']??[],'code'),true))
-            return $this->fail(403,'FORBIDDEN','No tienes autorización para cambios de requisiciones.');
+        $ok=match($mode){'master'=>ModuleAccess::isMaster($user),'write'=>ModuleAccess::canWrite($user,$sections),default=>ModuleAccess::canRead($user,$sections)};
+        if(!$ok){
+            [$code,$msg]=$mode==='master'?ModuleAccess::masterOnly('La revisión independiente de cambios de requisición'):ModuleAccess::denial($user,$sections,$mode==='write');
+            return $this->fail(403,$code,$msg);
+        }
         $this->actor=$user;return null;
     }
     private function csrf():bool
@@ -108,7 +119,7 @@ final class RequisitionChangeController extends BaseController
     }
     public function create(string $id):ResponseInterface
     {
-        if($f=$this->authorize())return $f;
+        if($f=$this->authorize('write',[ModuleAccess::REQUISITION,ModuleAccess::QUOTES]))return $f;
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Requisición no encontrada.');
         return $this->execute(function()use($id){
             [$key,$version]=$this->writeHeaders();
@@ -119,7 +130,7 @@ final class RequisitionChangeController extends BaseController
     }
     public function withdraw(string $id):ResponseInterface
     {
-        if($f=$this->authorize())return $f;
+        if($f=$this->authorize('write',[ModuleAccess::REQUISITION,ModuleAccess::QUOTES]))return $f;
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Cambio no encontrado.');
         return $this->execute(function()use($id){
             [$key,$version]=$this->writeHeaders();
@@ -172,7 +183,7 @@ final class RequisitionChangeController extends BaseController
     /** R3C2: append-only documented plan. This NEVER approves or changes commercial documents. */
     public function recordCommercialReconciliation(string $id):ResponseInterface
     {
-        if($f=$this->authorize())return $f;
+        if($f=$this->authorize('write',[ModuleAccess::REQUISITION]))return $f;
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Cambio no encontrado.');
         return $this->execute(function()use($id){
             [$key,$version]=$this->writeHeaders();
@@ -197,7 +208,7 @@ final class RequisitionChangeController extends BaseController
     /** R3C3: register evidence only; NOT a document issuance, approval, or change application. */
     public function recordCommercialExecution(string $id):ResponseInterface
     {
-        if($f=$this->authorize())return $f;
+        if($f=$this->authorize('write',[ModuleAccess::REQUISITION]))return $f;
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Cambio no encontrado.');
         return $this->execute(function()use($id){
             [$key,$version]=$this->writeHeaders();
@@ -210,7 +221,7 @@ final class RequisitionChangeController extends BaseController
     /** R3C3: distinct admin reviews integrity and linkage of evidence, not commercial authority. */
     public function reviewCommercialExecution(string $id,string $execution):ResponseInterface
     {
-        if($f=$this->authorize())return $f;
+        if($f=$this->authorize('master'))return $f;
         if(!RequisitionRecoveryInput::uuid($id)||!RequisitionRecoveryInput::uuid($execution))
             return $this->fail(404,'NOT_FOUND','Constancia no encontrada.');
         return $this->execute(function()use($id,$execution){
@@ -224,7 +235,7 @@ final class RequisitionChangeController extends BaseController
 
     public function decide(string $id):ResponseInterface
     {
-        if($f=$this->authorize())return $f;
+        if($f=$this->authorize('master'))return $f;
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Cambio no encontrado.');
         return $this->execute(function()use($id){
             [$key,$version]=$this->writeHeaders();

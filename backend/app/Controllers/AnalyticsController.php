@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\AnalyticsReadRepository;
+use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use DateTimeImmutable;
@@ -27,12 +28,11 @@ final class AnalyticsController extends BaseController
         if (!$actor) {
             return $this->respond(401, ['error' => ['code' => 'NOT_AUTHENTICATED', 'message' => 'Inicia sesión para consultar reportes.']]);
         }
-        foreach ($actor['roles'] ?? [] as $role) {
-            if (($role['code'] ?? '') === 'master_admin') {
-                return $actor;
-            }
+        // 11 dic 2026 (ModuleAccess): Master Admin o un rol con «Inicio y Dashboard» o «Reportes».
+        if (ModuleAccess::canRead($actor, [ModuleAccess::DASHBOARD, ModuleAccess::REPORTS])) {
+            return $actor;
         }
-        return $this->respond(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes permisos para consultar reportes.']]);
+        return $this->respond(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'No tienes permisos para consultar reportes: tu rol no tiene «Inicio y Dashboard» ni «Reportes» (Usuarios y roles → Roles y permisos).']]);
     }
 
     private static function validDate(string $value): bool

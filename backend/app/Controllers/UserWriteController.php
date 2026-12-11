@@ -83,7 +83,7 @@ final class UserWriteController extends BaseController
         }
         return $this->reply(200, ['enabled' => $code === 'OK', 'code' => $code, 'expected_grants' => UserWriteRepository::expectedGrants(), 'missing_grants' => $missing,
             'storage_writable' => $storage, 'password_min' => UserAccessInput::MIN_LENGTH, 'permanent_password_min' => UserAccessInput::MIN_LENGTH, 'password_max_bytes' => UserAccessInput::MAX_BYTES, 'password_rules' => 'none', 'password_modes' => UserWriteInput::PASSWORD_MODES, 'photo_max_bytes' => UserWriteInput::PHOTO_MAX,
-            'photo_types' => ['image/png', 'image/jpeg', 'image/webp'], 'managed_permissions' => array_keys(UserWriteInput::managedPermissions()), 'permissions_enforced' => false]);
+            'photo_types' => ['image/png', 'image/jpeg', 'image/webp'], 'managed_permissions' => array_keys(UserWriteInput::managedPermissions()), 'permissions_enforced' => false, 'role_sections_enforced' => true]);
     }
 
     /** Validación común de la escritura; devuelve [input, photo|null, key] o una respuesta de error. */
@@ -341,9 +341,9 @@ final class UserWriteController extends BaseController
         if (array_diff(array_keys($get), ['v']) !== [] || (isset($get['v']) && ! preg_match('/^[0-9]{1,16}$/D', (string) $get['v']))) {
             return $this->fail(422, 'INVALID_REQUEST', 'Parámetros no admitidos.');
         }
-        $admin = in_array('master_admin', array_column($user['roles'] ?? [], 'code'), true);
-        if (! $admin && $id !== strtolower((string) $user['public_id'])) {
-            return $this->fail(403, 'FORBIDDEN', 'Solo un Master Admin consulta la fotografía de otras personas.');
+        // 11 dic 2026 (ModuleAccess): la propia, o la de otras personas con la sección «Usuarios y roles» (Master Admin siempre).
+        if ($id !== strtolower((string) $user['public_id']) && ! \App\Libraries\ModuleAccess::canRead($user, [\App\Libraries\ModuleAccess::USERS])) {
+            return $this->fail(403, 'FORBIDDEN', 'Tu rol no tiene la sección «Usuarios y roles» para consultar la fotografía de otras personas.');
         }
         try {
             $f = (new UserWriteRepository())->photo((int) $user['organization_id'], $id);

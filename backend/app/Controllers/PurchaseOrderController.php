@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\PurchaseOrderReadRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -11,6 +12,12 @@ use Throwable;
 /** Órdenes de Compra · read-only. Issuing, authorizing, amending or deleting POs is NOT exposed. */
 final class PurchaseOrderController extends ReadOnlyModuleController
 {
+    /** Secciones del rol que consultan este módulo (11 dic 2026). */
+    protected function readSections(): array
+    {
+        return [ModuleAccess::PURCHASE_ORDERS];
+    }
+
     public function index(): ResponseInterface
     {
         try {

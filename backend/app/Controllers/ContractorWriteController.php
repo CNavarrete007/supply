@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\CatalogReadRepository;
 use App\Libraries\ClientInput;
 use App\Libraries\ContractorInput;
@@ -23,6 +24,7 @@ use Throwable;
  */
 final class ContractorWriteController extends CatalogWriteController
 {
+    protected const ROLE_SECTIONS = [ModuleAccess::CONTRACTOR];
     protected const ENTITY_KIND = 'organization';
     protected const INVALID_CODE = 'INVALID_CONTRACTOR';
     protected const INVALID_MESSAGE = 'Revisa los datos de la empresa.';
@@ -72,7 +74,7 @@ final class ContractorWriteController extends CatalogWriteController
 
     public function logo(string $id): ResponseInterface
     {
-        if ($denied = $this->authorize()) {
+        if ($denied = $this->authorize(false)) {
             return $denied;
         }
         if (! ClientInput::uuidValid($id) || $this->request->getGet() !== []) {

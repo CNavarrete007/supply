@@ -4,6 +4,7 @@
 // Los costos internos nunca salen en el formato del cliente. «Guardar» la registra como BORRADOR INTERNO en MariaDB (el
 // servidor toma el costo de la adjudicación u oferta registrada y recalcula todo); emitir, autorizar y enviar siguen bloqueados.
 import { label, RETRY_SAME_KEY } from './model.mjs';
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const CQ_STATUSES = [['Borrador', 'Draft'], ['En revisión interna', 'Under internal review'], ['Pendiente de autorización', 'Pending authorization'], ['Enviada al cliente', 'Sent to the client'],
   ['Aprobada', 'Approved'], ['Rechazada', 'Rejected'], ['Solicitud de modificación', 'Change request'], ['Sustituida', 'Superseded'], ['Vencida', 'Expired']];
@@ -320,7 +321,7 @@ export function cqSaveError(status, body, en = false) {
   const field = /^line:/.test(raw) ? raw : CQ_FIELD[raw] || null;
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede guardar cotizaciones al cliente.', 'Only a Master Admin can save client quotes.') };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('guardar cotizaciones al cliente', 'save client quotes'), en) };
   if (CQ_BLOCKING.includes(code)) return { kind: 'warn', text: `${message || m('El guardado de Cotizaciones no está habilitado en este equipo.', 'Saving quotes is not enabled on this computer.')} ${m('Consulta «Activación en la PC» en docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.', 'See "Activación en la PC" in docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.')}` };
   if (status === 412) return { kind: 'warn', text: m('Otra sesión modificó este borrador desde que se abrió; no se guardó tu cambio. Se cargó la versión vigente: revisa los datos y vuelve a guardar.', 'Another session changed this draft since it was opened; your change was not saved. The current version was loaded: review it and save again.') };
   if (status === 422) return { kind: 'error', text: code === 'INVALID_CUSTOMER_QUOTE' ? m('Revisa el campo o la partida marcada: el servidor no lo aceptó.', 'Check the highlighted field or item: the server did not accept it.') : message || m('Revisa los datos capturados.', 'Check the entered data.'), field };

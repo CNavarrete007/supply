@@ -8,6 +8,7 @@
 // Reintentar la MISMA operación con la misma clave no la duplica. Solo se escriben facturas registradas en SupplyFlow; las
 // importadas son de consulta.
 import { getCsrf } from '../../apiAuth';
+import { forbiddenText } from '../../roleAccess.mjs';
 
 async function getJson(path, signal) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
@@ -68,7 +69,7 @@ export async function invoiceFile(id, signal) {
   const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal });
   if (!r.ok) {
     const body = await r.json().catch(() => ({}));
-    const error = new Error(r.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : r.status === 403 ? 'Solo un Master Admin abre los archivos de las facturas.' : body?.error?.message || 'No fue posible abrir el archivo.');
+    const error = new Error(r.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : r.status === 403 ? forbiddenText(body?.error?.message, ['Tu rol no tiene la sección Factura para abrir sus archivos (Usuarios y roles → Roles y permisos).', 'Your role lacks the Invoice section to open its files.']) : body?.error?.message || 'No fue posible abrir el archivo.');
     error.status = r.status; error.code = body?.error?.code || ''; throw error;
   }
   const disposition = r.headers.get('Content-Disposition') || '';
@@ -83,7 +84,7 @@ let statusCache = null;
 export function invoiceWriteStatus(now = Date.now()) {
   if (statusCache && now - statusCache.at < 60000) return statusCache.promise;
   const promise = fetch('/api/v1/invoices/write-status', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
-    .then(r => (r.ok ? r.json() : r.status === 403 ? { enabled: false, code: 'FORBIDDEN' } : null)).catch(() => null);
+    .then(r => (r.ok ? r.json() : r.status === 403 ? r.json().catch(() => ({})).then(b => ({ enabled: false, code: 'FORBIDDEN', message: b?.error?.message || '' })) : null)).catch(() => null);
   statusCache = { at: now, promise };
   return promise;
 }

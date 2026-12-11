@@ -8,7 +8,7 @@ test('aviso: nada cuando está habilitado o se desconoce; explica cada código',
   assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_NOT_PROVISIONED' }).text, /compose\.supply-receptionwrite\.yml/);
   assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_NOT_PROVISIONED' }).action, new RegExp(RECEPTION_GUIDE.replace(/\./g, '\\.')));
   assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_ACCOUNT_REJECTED' }).text, /supplyflow_receptionwrite_local/);
-  assert.match(receptionNotice({ enabled: false, code: 'FORBIDDEN' }).text, /Solo un Master Admin/); assert.equal(receptionNotice({ enabled: false, code: 'FORBIDDEN' }).action, '');
+  assert.match(receptionNotice({ enabled: false, code: 'FORBIDDEN' }).text, /^Tu rol no permite consultar ni guardar en Recepción y Entrega: .*Roles y permisos/); assert.match(receptionNotice({ enabled: false, code: 'FORBIDDEN', message: 'Tu rol aún no tiene secciones configuradas: un Master Admin (Administrador) puede aplicar los 4 roles del diseño original o configurarlo en Usuarios y roles → Roles y permisos.' }).text, /aún no tiene secciones configuradas/); assert.equal(receptionNotice({ enabled: false, code: 'FORBIDDEN' }).action, '');
   assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_GRANTS_INCOMPLETE', expected_grants: 30, missing_grants: ['INSERT deliveries', 'INSERT files'] }).text, /Faltan 2 de 30 permisos/);
   assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_STORAGE_UNAVAILABLE' }).title, /almacenamiento privado/);
   assert.match(receptionNotice({ enabled: false, code: 'X' }).title, /No se pudo comprobar/);
@@ -19,7 +19,7 @@ test('errores del POST: red, sesión, CSRF, rol, tamaño, configuración, ocupad
   assert.equal(receptionSaveError(0, {}).retry, true);
   assert.match(receptionSaveError(401, {}).text, /sesión expiró/);
   assert.match(receptionSaveError(403, { error: { code: 'CSRF_INVALID' } }).text, /sesión de seguridad/);
-  assert.match(receptionSaveError(403, { error: { code: 'FORBIDDEN' } }).text, /Master Admin puede registrar recepciones/);
+  assert.match(receptionSaveError(403, { error: { code: 'FORBIDDEN' } }).text, /^Tu rol no permite registrar recepciones/); assert.match(receptionSaveError(403, { error: { code: 'FORBIDDEN', message: 'Tu rol solo consulta esta sección: para guardar necesita «Puede editar registros» (Usuarios y roles → Roles y permisos).' } }).text, /solo consulta esta sección/);
   assert.match(receptionSaveError(403, { error: { code: 'FORBIDDEN' } }, false, 'delivery').text, /formatos de entrega/);
   assert.equal(receptionSaveError(413, { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Excede 12 MB' } }).field, 'photos');
   assert.equal(receptionSaveError(503, { error: { code: 'RECEPTION_WRITE_NOT_PROVISIONED' } }).kind, 'warn');

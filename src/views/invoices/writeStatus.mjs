@@ -1,6 +1,8 @@
 // Factura · guardado en MariaDB (cuenta supplyflow_invoicewrite_local): aviso cuando no está habilitado en este equipo
 // (GET /api/v1/invoices/write-status) y traducción de las respuestas de POST/PUT/PATCH/DELETE a mensajes y campos de la pantalla.
 // Lógica pura (node --test). No habilita nada: explica qué falta.
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
+
 export const INVOICE_GUIDE = 'docs/facturas/GUARDADO_FACTURAS.md';
 export const INVOICE_BLOCKING_CODES = ['INVOICE_WRITE_NOT_PROVISIONED', 'INVOICE_WRITE_ACCOUNT_REJECTED', 'INVOICE_WRITE_GRANTS_INCOMPLETE', 'INVOICE_STORAGE_UNAVAILABLE'];
 
@@ -29,7 +31,7 @@ export function invoiceNotice(status, en = false) {
         action: m(`El administrador debe revisar el volumen writable de la API (${INVOICE_GUIDE}).`, `The administrator must check the API writable volume (${INVOICE_GUIDE}).`) };
     case 'FORBIDDEN':
       return { code: status.code, title: m('Tu usuario no puede guardar facturas', 'Your user cannot save invoices'),
-        text: m('Solo un Master Admin consulta, registra, edita, cancela o elimina facturas y abre sus archivos.', 'Only a Master Admin views, records, edits, cancels or deletes invoices and opens their files.'), action: '' };
+        text: forbiddenText(status.message, roleDenied('consultar ni guardar facturas', 'view or save invoices'), en), action: '' };
     default:
       return { code: status.code || 'INVOICE_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Factura', 'Could not check whether invoices can be saved'),
         text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
@@ -54,7 +56,7 @@ export function invoiceSaveError(status, body, en = false, who = 'create') {
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the server). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.')
-    : m('Solo un Master Admin puede registrar, editar, cancelar o eliminar facturas.', 'Only a Master Admin can record, edit, cancel or delete invoices.') };
+    : forbiddenText(message, roleDenied('registrar, editar, cancelar o eliminar facturas', 'record, edit, cancel or delete invoices'), en) };
   if (status === 413) return { kind: 'error', text: message || m('El archivo es demasiado grande (máx. 8 MB).', 'The file is too large (max 8 MB).'), field: 'file' };
   const cfg = invoiceConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (code === 'BUSY' || code === 'IDEMPOTENCY_PENDING') return { kind: 'warn', text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };

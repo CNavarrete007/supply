@@ -4,6 +4,7 @@
 // registran otras empresas contratistas con POST /api/v1/contractors (tabla contractor_companies, migración C1) y se editan con
 // el mismo PUT. Cambiar el estatus, activar otra empresa, eliminar contratistas y administrar su personal siguen sin endpoint.
 import { writeConfigErrorText } from '../catalog/writeStatus.mjs';
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 const clean = v => String(v ?? '').trim();
 const fold = v => clean(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.,]/g, '').replace(/\s+/g, ' ').toLowerCase();
@@ -128,7 +129,7 @@ export function companyCreatedText(res, en = false) {
 export function companySaveError(status, code, message, field, en = false) {
   const m = (es, e) => (en ? e : es);
   if (status === 401) return ['danger', m('Tu sesión expiró. Inicia sesión nuevamente; no se guardaron cambios.', 'Your session expired; nothing was saved.'), false];
-  if (status === 403) return ['danger', code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede editar los datos de la empresa.', 'Only a Master Admin can edit company data.'), false];
+  if (status === 403) return ['danger', code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('editar los datos de la empresa', 'edit company data'), en), false];
   const cfg = writeConfigErrorText(code, { es: 'los datos de la empresa', en: 'company data', guide: 'docs/contratista/DATOS_EMPRESA.md' }, en);
   if (cfg) return ['warn', cfg, false];
   if (status === 412) return ['warn', m('Otra persona modificó los datos de la empresa. Vuelve a abrirlos con EDITAR desde la matriz y aplica tus cambios.', 'Someone else changed the company data. Reopen it with EDIT from the matrix.'), false];

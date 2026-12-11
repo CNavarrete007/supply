@@ -1,6 +1,8 @@
 // Recepción y Entrega · guardado en MariaDB (cuenta supplyflow_receptionwrite_local): aviso cuando no está habilitado en este
 // equipo (GET /api/v1/reception/write-status) y traducción de las respuestas de los POST a mensajes y campos de la pantalla.
 // Lógica pura (node --test). No habilita nada: explica qué falta.
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
+
 export const RECEPTION_GUIDE = 'docs/recepcion/GUARDADO_RECEPCION_ENTREGA.md';
 export const RECEPTION_BLOCKING_CODES = ['RECEPTION_WRITE_NOT_PROVISIONED', 'RECEPTION_WRITE_ACCOUNT_REJECTED', 'RECEPTION_WRITE_GRANTS_INCOMPLETE', 'RECEPTION_STORAGE_UNAVAILABLE'];
 
@@ -29,7 +31,7 @@ export function receptionNotice(status, en = false) {
         action: m(`El administrador debe revisar el volumen writable de la API (${RECEPTION_GUIDE}).`, `The administrator must check the API writable volume (${RECEPTION_GUIDE}).`) };
     case 'FORBIDDEN':
       return { code: status.code, title: m('Tu usuario no puede guardar en Recepción y Entrega', 'Your user cannot save in Reception and Delivery'),
-        text: m('Solo un Master Admin consulta y registra recepciones, formatos de entrega firmados y sus fotografías en MariaDB.', 'Only a Master Admin views and records receipts, signed delivery formats and their photos in MariaDB.'), action: '' };
+        text: forbiddenText(status.message, roleDenied('consultar ni guardar en Recepción y Entrega', 'view or save in Reception and Delivery'), en), action: '' };
     default:
       return { code: status.code || 'RECEPTION_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Recepción y Entrega', 'Could not check whether Reception and Delivery can save'),
         text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
@@ -59,7 +61,7 @@ export function receptionSaveError(status, body, en = false, who = 'reception') 
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the server). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.')
-    : who === 'delivery' ? m('Solo un Master Admin puede registrar formatos de entrega.', 'Only a Master Admin can record delivery formats.') : m('Solo un Master Admin puede registrar recepciones.', 'Only a Master Admin can record receipts.') };
+    : forbiddenText(message, who === 'delivery' ? roleDenied('registrar formatos de entrega', 'record delivery formats') : roleDenied('registrar recepciones', 'record receipts'), en) };
   if (status === 413) return { kind: 'error', text: message || m('La solicitud es demasiado grande: quita alguna fotografía.', 'The request is too large: remove a photo.'), field: 'photos' };
   const cfg = receptionConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (code === 'BUSY' || code === 'IDEMPOTENCY_PENDING') return { kind: 'warn', text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };

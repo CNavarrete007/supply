@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\ReceptionReadRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -11,6 +12,12 @@ use Throwable;
 /** Recepción y Entrega · read-only (registering receipts and deliveries: ReceptionWriteController, account receptionwrite). */
 final class ReceptionController extends ReadOnlyModuleController
 {
+    /** Secciones del rol que consultan este módulo (11 dic 2026). */
+    protected function readSections(): array
+    {
+        return [ModuleAccess::RECEPTION];
+    }
+
     private function run(array $spec, callable $fn, bool $paged = true): ResponseInterface
     {
         try {

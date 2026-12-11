@@ -14,7 +14,12 @@ use Normalizer;
  * La configuración del rol del diseño original (secciones permitidas, «puede editar registros», «puede administrar usuarios y
  * roles») se guarda SIN migración como filas de role_permissions sobre códigos fijos del catálogo global `permissions`:
  * `section.<clave>` (19 secciones) y `role.edit_records` / `role.manage_users`. Otros códigos que un rol ya tenga (por ejemplo,
- * importados) se conservan intactos. El servidor TODAVÍA NO evalúa esta configuración: los módulos siguen exigiendo Master Admin.
+ * importados) se conservan intactos. Desde el 11 dic 2026 el servidor APLICA esta configuración (ModuleAccess); un rol sin
+ * configuración conserva el comportamiento anterior (menú completo, módulos reservados a Master Admin).
+ *
+ * Los 4 roles del diseño original (Apps Script: Administrador, Compras, Operaciones y Consulta, con sus secciones y casillas) se
+ * aplican de una vez con POST api/v1/roles/standard/apply (STANDARD, abajo; autorizado por el usuario el 11 dic 2026: «Renombrar
+ * y crear»): Master Admin pasa a llamarse «Administrador» y «Comprador» (buyer) «Compras», conservando su código y sus usuarios.
  *
  * `roles` no tiene columna de versión: la versión es una huella del contenido (nombre, descripción y códigos de role_permissions).
  */
@@ -33,6 +38,54 @@ final class RoleWriteInput
     public const MANAGE = 'role.manage_users';
     public const MASTER = 'master_admin';
     private const KEYS = ['name', 'description', 'can_edit', 'can_manage_users', 'sections', 'reason', 'actor_password'];
+
+    /**
+     * Los 4 roles del diseño original (capturas del sistema Apps Script compartidas por el usuario el 11 dic 2026).
+     * `code`: código preferido (se conserva el del rol existente; un rol nuevo se crea con él); `alt`: otros códigos equivalentes;
+     * `except` / `only`: secciones excluidas o únicas permitidas.
+     */
+    public const STANDARD = [
+        ['key' => 'administrador', 'code' => self::MASTER, 'alt' => [], 'name' => 'Administrador',
+            'description' => 'Acceso total al sistema, configuración, usuarios y roles.', 'can_edit' => true, 'can_manage_users' => true, 'except' => []],
+        ['key' => 'compras', 'code' => 'buyer', 'alt' => ['compras'], 'name' => 'Compras',
+            'description' => 'Gestiona clientes, proveedores, cotizaciones, órdenes y seguimiento de compras.', 'can_edit' => true, 'can_manage_users' => false,
+            'except' => ['usuariosRoles', 'configuracion']],
+        ['key' => 'operaciones', 'code' => 'operaciones', 'alt' => [], 'name' => 'Operaciones',
+            'description' => 'Gestiona requisiciones, validación, recepción, entrega y trazabilidad operativa.', 'can_edit' => true, 'can_manage_users' => false,
+            'only' => ['inicioDashboard', 'flujoProceso', 'clientes', 'solicitudRequisicion', 'gestionContratista', 'recepcionEntrega', 'factura',
+                'serviciosOperativos', 'matrizGeneral', 'reportes', 'ayudaInstructivo']],
+        ['key' => 'consulta', 'code' => 'consulta', 'alt' => [], 'name' => 'Consulta',
+            'description' => 'Consulta información y reportes sin modificar registros.', 'can_edit' => false, 'can_manage_users' => false,
+            'except' => ['usuariosRoles', 'configuracion']],
+    ];
+
+    /** Los 4 roles del diseño original con sus 19 secciones como booleanos y sus códigos administrados. */
+    public static function standardRoles(): array
+    {
+        $out = [];
+        foreach (self::STANDARD as $t) {
+            $sections = [];
+            foreach (array_keys(self::SECTIONS) as $k) {
+                $sections[$k] = isset($t['only']) ? in_array($k, $t['only'], true) : ! in_array($k, $t['except'], true);
+            }
+            $t['sections'] = $sections;
+            $t['codes'] = self::codes($t);
+            unset($t['only'], $t['except']);
+            $out[] = $t;
+        }
+        return $out;
+    }
+
+    /**
+     * Aplicar los 4 roles: {reason, actor_password}.
+     * @return array{reason:string,actor_password:string}
+     */
+    public static function standardPayload(mixed $raw): array
+    {
+        $j = self::decode($raw, 4096, ['reason', 'actor_password']);
+        $reason = self::text($j['reason'] ?? null, 'reason', 10, 500);
+        return ['reason' => $reason, 'actor_password' => self::actor($j['actor_password'] ?? null)];
+    }
 
     /** Códigos administrados de la configuración de un rol: código => descripción (se registran en `permissions` al usarse). */
     public static function managed(): array

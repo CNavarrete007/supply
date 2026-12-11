@@ -211,13 +211,16 @@ async function login(page, email) {
     // ---- Usuario sin Master Admin ----
     if (NONADMIN) {
       const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 1400 } }); const p2 = await ctx2.newPage(); p2.on('pageerror', e2 => jsErrors.push(String(e2)));
-      await login(p2, NONADMIN);
+      // 11 dic 2026: el menú muestra solo las secciones del rol; un rol SIN configuración conserva el menú completo (respaldo) y el módulo responde 403.
+      await p2.goto(UI + '/'); await p2.locator('input[type=email]').fill(NONADMIN); await p2.locator('input[type=password]').fill(PASSWORD);
+      await p2.locator('button[type=submit]').click(); await p2.locator('nav button, [data-testid=role-no-access]').first().waitFor({ timeout: 20000 });
       const nav = p2.locator('nav button').filter({ hasText: /Configuración$/ });
       if (await nav.count()) {
         await nav.click(); await p2.getByTestId('cfg-status').filter({ hasText: /acceso|leer/ }).waitFor();
         const t = flat(await p2.getByTestId('cfg-status').innerText());
         check('sin Master Admin: error de acceso sin "Reintentar" y sin valores', t.includes('No tienes acceso a este módulo') && !t.includes('Reintentar') && await p2.locator('[name=nombreSistema]').inputValue() === '');
-      } else check('sin Master Admin: la opción Configuración no aparece', true);
+      } else check('rol sin la sección: «Configuración» no aparece en el menú y la pantalla lo explica', await p2.getByTestId('role-no-access').isVisible()
+        && /Roles y permisos/.test(await p2.getByTestId('role-no-access').innerText()));
       await ctx2.close();
     }
   } catch (err) {

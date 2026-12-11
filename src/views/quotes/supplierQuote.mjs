@@ -2,6 +2,7 @@
 // Captura y cálculo en el navegador con las partidas reales de la RFQ. «Guardar cotización» la registra en MariaDB
 // (POST/PUT /api/v1/quotes/supplier-quotes, cuenta quotewrite): el servidor vuelve a validar y calcula los importes.
 import { RETRY_SAME_KEY } from './model.mjs';
+import { forbiddenText, roleDenied } from '../../roleAccess.mjs';
 
 export const PAYMENT_METHODS = [['PUE', 'PUE - Pago en una sola exhibición', 'PUE - Payment in a single installment'], ['PPD', 'PPD - Pago en parcialidades o diferido', 'PPD - Payment in installments or deferred']];
 // 8 MB: límite de transporte del gateway (el PDF viaja en base64 dentro del JSON; client_max_body_size 12m), igual que RF1.
@@ -179,7 +180,7 @@ export function quoteSaveError(status, body, lines = [], en = false) {
   const field = line ? `line:${line.key}` : FORM_FIELD[raw] || null;
   if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no server response). Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar cotizaciones.', 'Only a Master Admin can record quotes.') };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('registrar cotizaciones', 'record quotes'), en) };
   if (QUOTE_BLOCKING_CODES.includes(code)) return { kind: 'warn', text: `${message || m('El guardado de Cotizaciones no está habilitado en este equipo.', 'Saving quotes is not enabled on this computer.')} ${m(`Consulta «Activación en la PC» en ${QUOTE_GUIDE}.`, `See "Activación en la PC" in ${QUOTE_GUIDE}.`)}` };
   if (status === 412) return { kind: 'warn', text: m('Otra persona modificó la cotización. Vuelve a abrirla desde la matriz interna de proveedores.', 'Someone else changed the quote. Reopen it from the internal suppliers matrix.') };
   if (status === 413) return { kind: 'error', text: m('El PDF es demasiado grande: admite hasta 8 MB.', 'The PDF is too large: up to 8 MB.'), field: 'document' };
