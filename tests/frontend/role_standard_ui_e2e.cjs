@@ -94,6 +94,37 @@ const menuLabels = async page => (await page.locator('aside nav button').allInne
       && /Consulta información y reportes sin modificar registros\./.test(await card('consulta').innerText()));
     await shot(page, 'roles-originales-aplicados');
 
+    // «Editar» de cada rol en la tarjeta 3 debe quedar exactamente como las capturas del usuario (11 dic 2026: «administralos así como
+    // se visualizan en las imágenes para la tarjeta 3»): nombre, descripción, las dos casillas y las 19 secciones, casilla por casilla.
+    const ALL = ['Inicio y Dashboard', 'Flujo del Proceso', 'Clientes', 'Proveedores', 'Suministros de proveedores', 'Contratista', 'Solicitud / Requisición',
+      'Gestión del Contratista', 'Cotizaciones y Comparativo', 'Órdenes de Compra', 'Recepción y Entrega', 'Factura', 'Servicios Operativos',
+      'Automatización con IA', 'Matriz General', 'Reportes', 'Ayuda e Instructivo', 'Usuarios y roles', 'Configuración'];
+    const noAdmin = ALL.filter(s => s !== 'Usuarios y roles' && s !== 'Configuración');
+    const expected = {
+      master_admin: { name: 'Administrador', description: 'Acceso total al sistema, configuración, usuarios y roles.', edit: true, manage: true, sections: ALL },
+      buyer: { name: 'Compras', description: 'Gestiona clientes, proveedores, cotizaciones, órdenes y seguimiento de compras.', edit: true, manage: false, sections: noAdmin },
+      operaciones: { name: 'Operaciones', description: 'Gestiona requisiciones, validación, recepción, entrega y trazabilidad operativa.', edit: true, manage: false,
+        sections: ['Inicio y Dashboard', 'Flujo del Proceso', 'Clientes', 'Solicitud / Requisición', 'Gestión del Contratista', 'Recepción y Entrega', 'Factura',
+          'Servicios Operativos', 'Matriz General', 'Reportes', 'Ayuda e Instructivo'] },
+      consulta: { name: 'Consulta', description: 'Consulta información y reportes sin modificar registros.', edit: false, manage: false, sections: noAdmin },
+    };
+    const form = page.getByTestId('role-form');
+    for (const [code, want] of Object.entries(expected)) {
+      await card(code).getByRole('button', { name: 'Editar' }).click();
+      await page.getByTestId('role-mode').filter({ hasText: `(${code})` }).waitFor({ timeout: 10000 });
+      const got = {
+        name: await form.getByLabel('Nombre del rol', { exact: true }).inputValue(),
+        description: await form.getByLabel('Descripción', { exact: true }).inputValue(),
+        edit: await form.getByLabel('Puede crear, editar, seleccionar, continuar y eliminar registros').isChecked(),
+        manage: await form.getByLabel('Puede administrar usuarios y roles').isChecked(),
+        sections: [],
+      };
+      for (const s of ALL) if (await form.getByLabel(s, { exact: true }).isChecked()) got.sections.push(s);
+      check(`tarjeta 3 · Editar «${want.name}»: nombre, descripción, casillas y ${want.sections.length} secciones como en las capturas`,
+        JSON.stringify(got) === JSON.stringify(want), { got: { ...got, sections: got.sections.length }, faltan: want.sections.filter(s => !got.sections.includes(s)), sobran: got.sections.filter(s => !want.sections.includes(s)) });
+      if (SHOTS) await form.screenshot({ path: `${SHOTS}/rol-${code}.png` });
+    }
+
     if (NONADMIN) { // Compras: 17 secciones (16 pestañas en el menú: sin Usuarios y roles ni Configuración) y guarda
       const c2 = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 }); const pn = await c2.newPage(); N = c2;
       pn.on('pageerror', e => jsErrors.push(String(e)));
