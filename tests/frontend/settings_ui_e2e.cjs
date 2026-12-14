@@ -71,8 +71,7 @@ async function login(page, email) {
     check('identidad = MariaDB (nombre, texto inferior y empresa)', await val('nombreSistema') === s.identity.system_name && await val('textoInferior') === s.identity.slogan && await val('empresaContratista') === s.identity.company);
     check('idiomas de formatos = MariaDB', await val('idiomaPredeterminado') === LANG[s.identity.document_language] && await val('idiomaClientes') === LANG[s.identity.client_document_language] && await val('idiomaProveedores') === LANG[s.identity.supplier_document_language]);
     if (s.identity.logo.configured) {
-      const logo = T('cfg-logo');
-      const okImg = await logo.count() ? await logo.evaluate(img => img.complete && img.naturalWidth > 0) : false;
+      const okImg = await page.waitForFunction(() => { const i = document.querySelector('[data-testid=cfg-logo]'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 }).then(() => true, () => false);
       const missing = (await page.locator('main').innerText()).includes('archivo no disponible en este equipo');
       check('logotipo registrado: se muestra el archivo verificado (o aviso si no está en el equipo)', okImg || missing);
     }

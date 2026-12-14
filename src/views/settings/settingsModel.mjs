@@ -12,6 +12,13 @@ export const EMAIL_LANGS = [['es', 'Español'], ['en', 'Inglés'], ['document', 
 export const RULE_YES = 'Sí, aplicar automáticamente';
 export const RULE_NO = 'No, requerir siempre 3 firmas';
 export const MAX_CONDITIONS = 8;
+/**
+ * Identidad institucional de Grupo Gerez (la misma que muestran la barra lateral y los formatos) para el botón «Usar identidad Grupo
+ * Gerez» de la pestaña 1 (pedido del usuario, 14 dic 2026). Solo llena el formulario; se guarda con «Guardar identidad e idiomas».
+ * El logotipo es src/assets/grupo-gerez-logo.png (globo de image_923273.svg, 512 px, PNG sin metadatos).
+ */
+export const GEREZ_IDENTITY = Object.freeze({ nombreSistema: 'GRUPO GEREZ', textoInferior: 'Customs & Logistics Worldwide', empresaContratista: 'Trámites Aduanales Gerez S.C.' });
+export const GEREZ_LOGO_NAME = 'grupo-gerez-logo.png';
 export const TOTAL_BASES = { beforeTaxAfterDiscount: 'Subtotal después de descuento y antes de IVA', subtotal: 'Subtotal antes de IVA', total: 'Total con IVA' };
 const str = v => (v === null || v === undefined ? '' : String(v));
 const chars = s => [...String(s ?? '')].length;

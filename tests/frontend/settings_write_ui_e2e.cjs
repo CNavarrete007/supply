@@ -62,6 +62,7 @@ function png(w, h, rgb) {
   const saved = async section => { await T(`cfg-msg-${section}`).and(page.locator('[data-kind=success],[data-kind=error],[data-kind=locked]')).waitFor({ timeout: 20000 }); return msg(section); };
   const shot = async name => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings_write_${name}.png`), fullPage: false }); };
   const val = n => page.locator(`[name=${n}]`).inputValue();
+  const logoWidth = w => page.waitForFunction(w => { const i = document.querySelector('[data-testid=cfg-logo]'); return !!i && i.complete && i.naturalWidth === w; }, w, { timeout: 10000 }).then(() => true, () => false);
   try {
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill(ADMIN); await page.locator('input[type=password]').fill(PASSWORD);
@@ -91,7 +92,7 @@ function png(w, h, rgb) {
     const served = await page.request.get(UI + '/api/v1/settings/logo');
     check('logotipo: /settings/logo devuelve exactamente la imagen elegida', served.status() === 200 && Buffer.compare(await served.body(), logo) === 0);
     await page.waitForTimeout(400);
-    check('logotipo: la pantalla muestra el archivo guardado', await T('cfg-logo').evaluate(img => img.complete && img.naturalWidth === 6));
+    check('logotipo: la pantalla muestra el archivo guardado', await logoWidth(6));
     check('identidad: el formulario quedó con lo guardado', await val('nombreSistema') === 'SupplyFlow QA Guardado');
     await shot('tab1');
     await T('cfg-save-identity').click();
@@ -168,6 +169,24 @@ function png(w, h, rgb) {
     check('reintento: misma Idempotency-Key y el servidor no guarda dos veces («solicitud repetida»)', retry.key === lost.key && retry.status === 200 && m5b.includes('solicitud repetida')
       && s5.email.process_updates === !s0.email.process_updates && s5.email.reply_to === 'compras.qa@supplyflow.invalid' && s5.email.max_recipients === 33, m5b);
     await shot('tab5');
+
+    // ---- Pestaña 1: «Usar identidad Grupo Gerez» llena los datos y el logotipo institucional; se guarda con el botón de la pestaña ----
+    await tab(1);
+    const nPosts = posts.length;
+    await T('cfg-use-gerez').click();
+    await T('cfg-msg-identity').filter({ hasText: 'Grupo Gerez' }).waitFor({ timeout: 10000 });
+    check('Grupo Gerez: llena nombre, texto inferior y empresa sin guardar todavía', await val('nombreSistema') === 'GRUPO GEREZ' && await val('textoInferior') === 'Customs & Logistics Worldwide'
+      && await val('empresaContratista') === 'Trámites Aduanales Gerez S.C.' && posts.length === nPosts && (await msg('identity')).includes('presiona «Guardar identidad e idiomas»'));
+    check('Grupo Gerez: vista previa del logotipo del globo', await page.locator('img[alt="Logotipo Principal"]').evaluate(img => img.complete && img.naturalWidth === 512));
+    await T('cfg-save-identity').click();
+    const mg = await saved('identity'); const sg = await api('/api/v1/settings');
+    const gerezPng = require('fs').readFileSync(path.join(__dirname, '..', '..', 'src', 'assets', 'grupo-gerez-logo.png'));
+    const servedG = await page.request.get(UI + '/api/v1/settings/logo');
+    check('Grupo Gerez: guardado en MariaDB (GET /settings) con los 3 datos', await kind('identity') === 'success' && sg.identity.system_name === 'GRUPO GEREZ'
+      && sg.identity.slogan === 'Customs & Logistics Worldwide' && sg.identity.company === 'Trámites Aduanales Gerez S.C.' && posts.at(-1).path === '/api/v1/settings/identity' && posts.at(-1).status === 200, mg);
+    check('Grupo Gerez: /settings/logo devuelve exactamente el PNG del globo', servedG.status() === 200 && Buffer.compare(await servedG.body(), gerezPng) === 0);
+    check('Grupo Gerez: tras guardar, la pantalla muestra el globo guardado (no el logotipo anterior)', await logoWidth(512));
+    await shot('tab1_gerez');
 
     // ---- Inglés ----
     await page.locator('header button').filter({ hasText: 'English' }).click(); await page.waitForTimeout(300);

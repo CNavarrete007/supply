@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getSettings, getEmailLog, getWriteStatus, saveSettings, newKey, SETTINGS_LOGO_URL } from './settings/api';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, fieldLabel, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, MAX_CONDITIONS, EMAIL_LANGS, TOTAL_BASES,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload } from './settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME } from './settings/settingsModel.mjs';
+import gerezLogoUrl from '../assets/grupo-gerez-logo.png';
 
 // DICCIONARIO DE TRADUCCIONES
 const TEXTS = {
@@ -42,6 +43,10 @@ const TEXTS = {
       noLogo: "Sin logotipo",
       logoHelp: "Se utilizará en la barra lateral, órdenes de compra y reportes.",
       deleteLogo: "Eliminar logotipo",
+      btnGerez: "Usar identidad Grupo Gerez",
+      gerezHelp: "Llena el nombre, el texto inferior, la empresa contratista y el logotipo de Grupo Gerez. No guarda nada hasta que presiones «Guardar identidad e idiomas».",
+      gerezFilled: "Se llenaron los datos y el logotipo de Grupo Gerez. Revísalos y presiona «Guardar identidad e idiomas» para guardarlos en MariaDB.",
+      gerezError: "No se pudo cargar el logotipo de Grupo Gerez; recarga la página e inténtalo de nuevo.",
       formatsTitle: "Idioma de formatos generados",
       formatsSub: "Define el idioma por defecto y permite cambiarlo antes de abrir, imprimir o descargar cada formato.",
       badgeLang: "ES / EN",
@@ -236,6 +241,10 @@ const TEXTS = {
       noLogo: "No logo",
       logoHelp: "Will be used in the sidebar, purchase orders, and reports.",
       deleteLogo: "Delete logo",
+      btnGerez: "Use Grupo Gerez identity",
+      gerezHelp: "Fills in the Grupo Gerez name, subtitle, contractor company and logo. Nothing is saved until you press «Save Identity & Languages».",
+      gerezFilled: "The Grupo Gerez data and logo were filled in. Review them and press «Save Identity & Languages» to store them in MariaDB.",
+      gerezError: "The Grupo Gerez logo could not be loaded; reload the page and try again.",
       formatsTitle: "Generated Formats Language",
       formatsSub: "Set default language and allow changing it before opening, printing, or downloading each format.",
       badgeLang: "ES / EN",
@@ -445,6 +454,36 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     reader.onloadend = () => setIdentityForm((prev) => ({ ...prev, logotipoUrl: reader.result }));
     reader.readAsDataURL(file);
   };
+
+  // «Usar identidad Grupo Gerez»: llena los 3 campos y el logotipo institucional (PNG del proyecto) como si se hubiera elegido el
+  // archivo; se guarda solo con «Guardar identidad e idiomas» (mismo POST multipart, CSRF, If-Match, Idempotency-Key y bitácora).
+  const handleUseGerez = async () => {
+    try {
+      const res = await fetch(gerezLogoUrl);
+      if (!res.ok) throw new Error(String(res.status));
+      const file = new File([await res.blob()], GEREZ_LOGO_NAME, { type: 'image/png' });
+      setIdentityForm((prev) => ({ ...prev, ...GEREZ_IDENTITY, logotipoUrl: gerezLogoUrl }));
+      setLogoFile(file); setLogoRemoved(false); setLogoMissing(false); setLogoKey((n) => n + 1);
+      setTabMsg('identity', { kind: 'info', text: t.tab1.gerezFilled });
+    } catch {
+      setTabMsg('identity', { kind: 'error', text: t.tab1.gerezError });
+    }
+  };
+
+  // Logotipo guardado: se descarga con fetch (sin caché) y se muestra como blob. Con <img src="/api/v1/settings/logo"> el navegador
+  // reutilizaba la imagen anterior de la misma dirección y, tras reemplazar el logotipo, seguía mostrando el viejo (14 dic 2026).
+  const [logoSrc, setLogoSrc] = useState(null);
+  const logoConfigured = ready && !!settings?.identity?.logo?.configured;
+  useEffect(() => {
+    if (!logoConfigured) { setLogoSrc(null); return undefined; }
+    const c = new AbortController();
+    let url = null;
+    fetch(SETTINGS_LOGO_URL, { credentials: 'same-origin', cache: 'no-store', signal: c.signal })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
+      .then((b) => { url = URL.createObjectURL(b); setLogoSrc(url); setLogoMissing(false); })
+      .catch(() => { if (!c.signal.aborted) { setLogoSrc(null); setLogoMissing(true); } });
+    return () => { c.abort(); setLogoSrc(null); if (url) URL.revokeObjectURL(url); };
+  }, [logoConfigured, logoKey]);
 
   const handleRemoveLogo = () => {
     setIdentityForm((prev) => ({ ...prev, logotipoUrl: null }));
@@ -872,10 +911,10 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                           alt="Logotipo Principal"
                           className="max-h-full max-w-full object-contain"
                         />
-                      ) : ready && settings.identity?.logo?.configured && !logoRemoved && !logoMissing ? (
+                      ) : logoConfigured && !logoRemoved && !logoMissing && logoSrc ? (
                         <img
-                          key={logoKey}
-                          src={SETTINGS_LOGO_URL}
+                          key={logoSrc}
+                          src={logoSrc}
                           alt="Logotipo Principal"
                           data-testid="cfg-logo"
                           onError={() => setLogoMissing(true)}
@@ -883,7 +922,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                         />
                       ) : (
                         <span className="text-[11px] font-medium text-slate-400">
-                          {ready && settings.identity?.logo?.configured && !logoRemoved ? (isEn ? 'Registered logo; file not available on this computer' : 'Logotipo registrado; archivo no disponible en este equipo') : t.tab1.noLogo}
+                          {logoConfigured && !logoRemoved ? (logoMissing ? (isEn ? 'Registered logo; file not available on this computer' : 'Logotipo registrado; archivo no disponible en este equipo') : '…') : t.tab1.noLogo}
                         </span>
                       )}
                     </div>
@@ -910,6 +949,21 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                       </button>
                     </div>
                   </div>
+                </div>
+
+                {/* Identidad institucional de Grupo Gerez (llena el formulario; se guarda con el botón de la pestaña) */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                  <button
+                    type="button"
+                    data-testid="cfg-use-gerez"
+                    onClick={handleUseGerez}
+                    disabled={!ready || saving === 'identity'}
+                    className="shrink-0 inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-300 hover:border-orange-400 hover:bg-orange-50 text-slate-800 font-extrabold text-xs rounded-xl transition-colors shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <img src={gerezLogoUrl} alt="" className="w-5 h-5 rounded object-contain" />
+                    {t.tab1.btnGerez}
+                  </button>
+                  <p className="text-[10px] text-slate-500 font-medium leading-relaxed">{t.tab1.gerezHelp}</p>
                 </div>
               </div>
             </div>

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, RULE_YES, RULE_NO, MAX_CONDITIONS,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload } from '../../src/views/settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME } from '../../src/views/settings/settingsModel.mjs';
 
 const SETTINGS = {
   identity: { system_name: 'SUPPLYFLOW QA', slogan: 'COMPRAS QA', company: 'EMPRESA QA', document_language: 'es', client_document_language: 'en', supplier_document_language: 'es', logo: { configured: true, quarantined: false } },
@@ -146,4 +146,18 @@ test('cargas útiles del POST con los nombres de SettingsWriteInput.php', () => 
 test('condiciones multilínea son válidas; caracteres de control no', () => {
   assert.equal(validateConditions([{ activa: true, es: 'Uno\nDos', en: 'One\nTwo' }]), null);
   assert.ok(validateConditions([{ activa: true, es: 'Uno\u0007', en: 'One' }]));
+});
+
+test('identidad Grupo Gerez: valores institucionales válidos y logotipo PNG del proyecto', async () => {
+  assert.deepEqual({ ...GEREZ_IDENTITY }, { nombreSistema: 'GRUPO GEREZ', textoInferior: 'Customs & Logistics Worldwide', empresaContratista: 'Trámites Aduanales Gerez S.C.' });
+  const form = { ...identityFrom(SETTINGS), ...GEREZ_IDENTITY };
+  assert.equal(validateIdentity(form, { logoFile: { type: 'image/png', size: 189135 } }), null);
+  const p = identityPayload(form, 'replace');
+  assert.equal(p.system_name, 'GRUPO GEREZ'); assert.equal(p.slogan, 'Customs & Logistics Worldwide'); assert.equal(p.company, 'Trámites Aduanales Gerez S.C.'); assert.equal(p.logo, 'replace');
+  assert.deepEqual(changedFields(identityFrom(SETTINGS), form).sort(), ['Nombre de la empresa contratista', 'Nombre mostrado en el sistema', 'Texto inferior / descripción'].sort());
+  const { readFileSync } = await import('node:fs');
+  const png = readFileSync(new URL(`../../src/assets/${GEREZ_LOGO_NAME}`, import.meta.url));
+  assert.ok(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'firma PNG');
+  assert.ok(png.length <= 2 * 1024 * 1024 && png.readUInt32BE(16) <= 4096 && png.readUInt32BE(20) <= 4096, 'dentro de los límites del servidor');
+  assert.ok(!/tEXt|zTXt|iTXt|eXIf/.test(png.toString('latin1')), 'sin metadatos de texto ni EXIF');
 });
