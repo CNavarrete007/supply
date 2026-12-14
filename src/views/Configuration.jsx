@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { getSettings, getEmailLog, getWriteStatus, saveSettings, newKey, SETTINGS_LOGO_URL } from './settings/api';
+import { createPortal } from 'react-dom';
+import { getSettings, getEmailLog, getWriteStatus, getEmailQuota, saveSettings, newKey, SETTINGS_LOGO_URL } from './settings/api';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, fieldLabel, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, MAX_CONDITIONS, EMAIL_LANGS, TOTAL_BASES,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_LOGO_NAME, identityIsImported, identityInitial } from './settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_LOGO_NAME, identityIsImported, identityInitial, quotaView } from './settings/settingsModel.mjs';
 import gerezLogoUrl from '../assets/grupo-gerez-logo.png';
 
 // DICCIONARIO DE TRADUCCIONES
@@ -157,7 +158,10 @@ const TEXTS = {
       maxRecipients: "Máximo de destinatarios por evento",
       btnSave: "Guardar correos automáticos",
       btnCheckQuota: "Consultar cuota disponible",
-      quotaAlert: "No hay un servicio de envío de correos conectado a SupplyFlow; la cuota del original (MailApp de Google) no aplica. El historial muestra los envíos registrados en MariaDB.",
+      quotaTitle: "Cuota disponible de hoy",
+      quotaLoading: "Consultando la cuota…",
+      quotaNote: "Cuota diaria de MailApp (Google Workspace) menos los destinatarios registrados hoy en MariaDB.",
+      quotaClose: "Cerrar",
       historyLoading: "Cargando historial de correos...",
       historyError: "No se pudo leer el historial de correos.",
       historyEmpty: "No hay correos registrados con estos filtros.",
@@ -353,7 +357,10 @@ const TEXTS = {
       maxRecipients: "Max recipients per event",
       btnSave: "Save Automatic Emails",
       btnCheckQuota: "Check Available Quota",
-      quotaAlert: "No mail delivery service is connected to SupplyFlow; the original quota (Google MailApp) does not apply. The log shows the deliveries stored in MariaDB.",
+      quotaTitle: "Today's available quota",
+      quotaLoading: "Checking the quota…",
+      quotaNote: "MailApp daily quota (Google Workspace) minus the recipients recorded today in MariaDB.",
+      quotaClose: "Close",
       historyLoading: "Loading email log...",
       historyError: "The email log could not be read.",
       historyEmpty: "No emails match these filters.",
@@ -428,6 +435,8 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   const [logoRemoved, setLogoRemoved] = useState(false);
   // Identidad predeterminada de Grupo Gerez: la guardada es la importada (Supply Base) y nunca se guardó desde SupplyFlow.
   const [identityDefault, setIdentityDefault] = useState(false);
+  // Aviso de la esquina de «Consultar cuota disponible»: { status: 'loading' | 'ready' | 'error', data, error }.
+  const [quota, setQuota] = useState(null);
   const [defaultLogo, setDefaultLogo] = useState(false); // el globo se sube al guardar si no se eligió ni eliminó otro logotipo
   const [logoMissing, setLogoMissing] = useState(false);
   const settings = load.data;
@@ -475,6 +484,21 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
       .catch(() => { if (!c.signal.aborted) { setLogoSrc(null); setLogoMissing(true); } });
     return () => { c.abort(); setLogoSrc(null); if (url) URL.revokeObjectURL(url); };
   }, [logoConfigured, logoKey]);
+
+  // «Consultar cuota disponible»: destinatarios disponibles de hoy en el aviso de la esquina (se cierra solo a los 10 s).
+  const checkQuota = async () => {
+    setQuota({ status: 'loading' });
+    try {
+      setQuota({ status: 'ready', data: await getEmailQuota() });
+    } catch (e) {
+      setQuota({ status: 'error', error: e });
+    }
+  };
+  useEffect(() => {
+    if (!quota || quota.status === 'loading') return undefined;
+    const id = setTimeout(() => setQuota(null), 10000);
+    return () => clearTimeout(id);
+  }, [quota]);
 
   const handleRemoveLogo = () => {
     setIdentityForm((prev) => ({ ...prev, logotipoUrl: null }));
@@ -752,8 +776,41 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   const metaOf = group => settings?.meta?.[group] || null;
   const metaText = group => { const m = metaOf(group); return m && (m.updated_at || m.updated_by) ? t.updatedText.replace('{0}', utcText(m.updated_at, isEn)).replace('{1}', m.updated_by || t.unknownUser) : t.noRecord; };
 
+  // Portal a <body>: un contenedor con transform/animación cambiaría la referencia de «fixed» y el aviso no quedaría en la esquina.
+  const quotaToast = quota && typeof document !== 'undefined' && createPortal(
+    <div
+      role={quota.status === 'error' ? 'alert' : 'status'}
+      data-testid="cfg-quota-toast"
+      data-status={quota.status}
+      className={`fixed bottom-4 right-4 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border bg-white px-4 py-3 shadow-xl ${quota.status === 'error' ? 'border-rose-200' : 'border-slate-200'}`}
+    >
+      <div className="flex items-start gap-3">
+        <span className="text-lg leading-none" aria-hidden="true">✉️</span>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">{t.tab5.quotaTitle}</p>
+          {quota.status === 'loading' && <p className="text-xs font-semibold text-slate-600">{t.tab5.quotaLoading}</p>}
+          {quota.status === 'error' && <p className="text-xs font-semibold text-rose-700">{quota.error?.message}</p>}
+          {quota.status === 'ready' && (() => {
+            const v = quotaView(quota.data, isEn);
+            return (
+              <>
+                <p data-testid="cfg-quota-available" className="text-sm font-black text-slate-900">{v.main}</p>
+                <p className="text-[11px] font-semibold text-slate-600">{v.detail}</p>
+                <p className="text-[10px] font-medium leading-relaxed text-slate-400">{t.tab5.quotaNote}</p>
+              </>
+            );
+          })()}
+        </div>
+        <button type="button" data-testid="cfg-quota-close" onClick={() => setQuota(null)} aria-label={t.tab5.quotaClose} title={t.tab5.quotaClose}
+          className="shrink-0 rounded-lg px-1.5 text-base leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">×</button>
+      </div>
+    </div>,
+    document.body,
+  );
+
   return (
     <div className="space-y-6" data-testid="cfg-root" data-write-mode={mode}>
+      {quotaToast}
       {/* Encabezado Principal */}
       <div>
         <h2 className="text-2xl font-black text-slate-900">{t.headerTitle}</h2>
@@ -1893,7 +1950,8 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
 
                   <button
                     type="button"
-                    onClick={() => setTabMsg('email', { kind: 'info', text: t.tab5.quotaAlert })}
+                    data-testid="cfg-check-quota"
+                    onClick={checkQuota}
                     className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs rounded-xl transition-all flex items-center gap-2 cursor-pointer"
                   >
                     <span>✉️</span> {t.tab5.btnCheckQuota}

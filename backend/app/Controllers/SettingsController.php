@@ -38,6 +38,23 @@ final class SettingsController extends ReadOnlyModuleController
         }
     }
 
+    /** Destinatarios disponibles hoy (cuota diaria de referencia menos los destinatarios registrados hoy); sin parámetros. */
+    public function emailQuota(): ResponseInterface
+    {
+        try {
+            if ($denied = $this->guard()) {
+                return $denied;
+            }
+            if ($this->request->getGet() !== []) {
+                return $this->fail(422, 'INVALID_FILTER', 'Este recurso no acepta parámetros.');
+            }
+            return $this->respond(200, (new SettingsReadRepository())->emailQuota((int) $this->actor['organization_id']));
+        } catch (Throwable) {
+            log_message('error', 'SupplyFlow email quota unavailable.');
+            return $this->fail(503, 'SETTINGS_UNAVAILABLE', 'No se pudo consultar la cuota de correos.');
+        }
+    }
+
     public function emailLog(): ResponseInterface
     {
         try {

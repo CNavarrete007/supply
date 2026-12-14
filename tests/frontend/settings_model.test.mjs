@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, RULE_YES, RULE_NO, MAX_CONDITIONS,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME, identityIsImported, identityInitial } from '../../src/views/settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME, identityIsImported, identityInitial, quotaView } from '../../src/views/settings/settingsModel.mjs';
 
 const SETTINGS = {
   identity: { system_name: 'SUPPLYFLOW QA', slogan: 'COMPRAS QA', company: 'EMPRESA QA', document_language: 'es', client_document_language: 'en', supplier_document_language: 'es', logo: { configured: true, quarantined: false } },
@@ -174,4 +174,11 @@ test('identidad predeterminada: Grupo Gerez solo mientras la identidad sea la im
   assert.equal(def.idiomaProveedores, identityFrom(imported).idiomaProveedores, 'los idiomas siguen siendo los de MariaDB');
   assert.deepEqual(identityInitial(saved), identityFrom(saved), 'lo guardado desde SupplyFlow manda');
   assert.equal(changedFields(identityFrom(imported), def).length, 3, 'Guardar detecta los 3 datos de Grupo Gerez frente a MariaDB');
+});
+
+test('aviso de la cuota: destinatarios disponibles de hoy, usados y fecha', () => {
+  const q = { date: '2026-12-14', timezone: 'America/Mexico_City', daily_limit: 1500, used_today: 37, sends_today: 9, available: 1463 };
+  assert.deepEqual(quotaView(q), { main: '1,463 destinatarios disponibles', detail: 'Usados hoy: 37 de 1,500 · 14/12/2026' });
+  assert.deepEqual(quotaView(q, true), { main: '1,463 recipients available', detail: 'Used today: 37 of 1,500 · 12/14/2026' });
+  assert.equal(quotaView({ daily_limit: 1500, used_today: 0, available: 1500 }).detail, 'Usados hoy: 0 de 1,500');
 });

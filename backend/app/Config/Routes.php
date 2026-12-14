@@ -117,6 +117,7 @@ $routes->get('api/v1/notifications', 'NotificationController::index');
 // Configuración › pestañas 1 a 5: parámetros del original, política vigente, historial de correos y logotipo (solo lectura).
 $routes->get('api/v1/settings', 'SettingsController::index');
 $routes->get('api/v1/settings/email-log', 'SettingsController::emailLog');
+$routes->get('api/v1/settings/email-quota', 'SettingsController::emailQuota');
 $routes->get('api/v1/settings/logo', 'SettingsController::logo');
 // Configuración › guardado de las pestañas 1 a 5 (14 dic 2026, cuenta settingswrite, overlay compose.supply-settingswrite.yml).
 $routes->get('api/v1/settings/write-status', 'SettingsWriteController::writeStatus');

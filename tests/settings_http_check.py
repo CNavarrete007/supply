@@ -13,7 +13,7 @@ API = os.environ.get('SF_API', 'http://127.0.0.1:8090').rstrip('/'); USER = os.e
 PASSWORD = os.environ.get('SF_QA_PASSWORD', ''); NONADMIN = os.environ.get('SF_NONADMIN_USER', ''); SQLQ = os.environ.get('SF_SQLQ', ''); ORG = int(os.environ.get('SF_ORG_ID', '1'))
 if not re.match(r'^http://(127\.0\.0\.1|localhost)(:\d+)?$', API) or not PASSWORD: print('BLOCKED: solo API local y SF_QA_PASSWORD.'); sys.exit(2)
 results = []; check = lambda n, ok, d='': results.append((n, bool(ok), d))
-S, L, G = '/api/v1/settings', '/api/v1/settings/email-log', '/api/v1/settings/logo'
+S, L, G, Q = '/api/v1/settings', '/api/v1/settings/email-log', '/api/v1/settings/logo', '/api/v1/settings/email-quota'
 
 def session(email=None):
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -36,9 +36,9 @@ def sql(q):
     return [l.split('\t') for l in out.stdout.splitlines()]
 
 anon = session()
-check('sin sesión: 401 en los tres endpoints', all(status(anon, p) == 401 for p in (S, L, G)))
+check('sin sesión: 401 en los cuatro endpoints', all(status(anon, p) == 401 for p in (S, L, G, Q)))
 if NONADMIN:
-    o = session(NONADMIN); check('sin Master Admin: 403', all(status(o, p) == 403 for p in (S, L, G))); logout(o)
+    o = session(NONADMIN); check('sin Master Admin: 403', all(status(o, p) == 403 for p in (S, L, G, Q))); logout(o)
 adm = session(USER)
 try:
     st, hd, raw = resp(adm, S); s = json.loads(raw)
@@ -46,9 +46,14 @@ try:
     check('422 con parámetros desconocidos', status(adm, S + '?x=1') == 422 and status(adm, L + '?x=1') == 422)
     check('historial: 422 con page_size > 50 o página inválida', status(adm, L + '?page_size=51') == 422 and status(adm, L + '?page=0') == 422 and status(adm, L + '?page=abc') == 422)
     check('logotipo: 404 con parámetros', status(adm, G + '?x=1') == 404)
+    st, hd, raw = resp(adm, Q); q = json.loads(raw)
+    check('cuota de hoy: 200 sin caché, límite 1,500 y disponibles = límite − usados (sin servicio conectado)', st == 200 and 'no-store' in hd.get('Cache-Control', '')
+          and q['daily_limit'] == 1500 and isinstance(q['used_today'], int) and q['available'] == max(0, 1500 - q['used_today']) and q['service_connected'] is False
+          and re.fullmatch(r'\d{4}-\d{2}-\d{2}', q['date']) and q['timezone'] and q['sends_today'] >= 0, q)
+    check('cuota de hoy: 422 con parámetros', status(adm, Q + '?x=1') == 422)
     tok = json.loads(adm.open(API + '/api/v1/auth/csrf').read())['csrf_token']
-    w = {m: status(adm, p, method=m, body=b'{}', headers={'Content-Type': 'application/json', 'X-SF-CSRF': tok}) for m in ('POST', 'PUT', 'PATCH', 'DELETE') for p in (S, L, G)}
-    check('lectura: /settings, /email-log y /logo no aceptan POST/PUT/PATCH/DELETE (≠ 2xx)', all(not 200 <= v < 300 for v in w.values()), json.dumps(w))
+    w = {m: status(adm, p, method=m, body=b'{}', headers={'Content-Type': 'application/json', 'X-SF-CSRF': tok}) for m in ('POST', 'PUT', 'PATCH', 'DELETE') for p in (S, L, G, Q)}
+    check('lectura: /settings, /email-log, /logo y /email-quota no aceptan POST/PUT/PATCH/DELETE (≠ 2xx)', all(not 200 <= v < 300 for v in w.values()), json.dumps(w))
     check('contrato: secciones y versión (If-Match) de cada pestaña', all(k in s for k in ('identity', 'parameters', 'approvals', 'conditions', 'email', 'currencies', 'meta', 'versions'))
           and sorted(s['versions']) == ['approvals', 'conditions', 'email', 'identity', 'parameters'] and all(re.fullmatch(r'[a-f0-9]{32}', v) for v in s['versions'].values())
           and 'read_only' not in s)

@@ -34,6 +34,8 @@ final class SettingsReadRepository
         return $q->getResultArray();
     }
 
+    /** Cuota diaria de destinatarios de MailApp (cuenta de Google Workspace) que usaba el sistema original. */
+    public const EMAIL_DAILY_RECIPIENTS = 1500;
     private const GROUPS = ['legacy_branding', 'legacy_localization', 'legacy_organization', 'legacy_purchasing', 'legacy_quote_policy', 'legacy_quote_conditions', 'legacy_email', 'legacy_counters'];
 
     /** @return array<string,array{json:array<string,mixed>,raw:string,updated_at:?string,updated_by:?string}> */
@@ -185,21 +187,60 @@ final class SettingsReadRepository
         $items = [];
         foreach ($this->rows("SELECT l.occurred_at,l.event_type,l.reference_text,l.recipients_snapshot,{$st} AS status,l.detail_text,l.attempt_number
                 FROM email_delivery_logs l WHERE {$w} ORDER BY l.occurred_at DESC,l.id DESC LIMIT {$size} OFFSET {$off}", $b) as $r) {
-            $rec = json_decode((string) $r['recipients_snapshot'], true);
-            $lines = [];
-            foreach (['to' => 'Para', 'cc' => 'CC', 'bcc' => 'CCO'] as $k => $label) {
-                foreach (is_array($rec[$k] ?? null) ? $rec[$k] : (is_string($rec[$k] ?? null) ? [$rec[$k]] : []) as $addr) {
-                    if (is_string($addr) && trim($addr) !== '') {
-                        $lines[] = ['kind' => $label, 'address' => trim($addr)];
-                    }
-                }
-            }
+            $lines = self::recipientLines($r['recipients_snapshot']);
             $items[] = ['occurred_at' => $r['occurred_at'], 'event' => $r['event_type'], 'reference' => $r['reference_text'], 'recipients' => $lines,
                 'status' => $r['status'], 'detail' => $r['detail_text'], 'attempt' => $r['attempt_number'] === null ? null : (int) $r['attempt_number']];
         }
         $statuses = array_map(static fn ($r) => ['status' => $r['s'], 'count' => (int) $r['n']], $this->rows("SELECT {$st} AS s,COUNT(*) AS n FROM email_delivery_logs l WHERE l.organization_id=? GROUP BY s ORDER BY s", [$org]));
         return ['items' => $items, 'total' => $total, 'page' => $f['page'], 'page_size' => $size, 'statuses' => $statuses,
             'all' => array_sum(array_column($statuses, 'count'))];
+    }
+
+    /** Destinatarios Para/CC/CCO de recipients_snapshot (cadena o lista por tipo). @return list<array{kind:string,address:string}> */
+    private static function recipientLines(mixed $snapshot): array
+    {
+        $rec = json_decode((string) $snapshot, true);
+        $lines = [];
+        foreach (['to' => 'Para', 'cc' => 'CC', 'bcc' => 'CCO'] as $k => $label) {
+            foreach (is_array($rec[$k] ?? null) ? $rec[$k] : (is_string($rec[$k] ?? null) ? [$rec[$k]] : []) as $addr) {
+                if (is_string($addr) && trim($addr) !== '') {
+                    $lines[] = ['kind' => $label, 'address' => trim($addr)];
+                }
+            }
+        }
+        return $lines;
+    }
+
+    /**
+     * Destinatarios disponibles hoy (pestaña 5 «Consultar cuota disponible», 14 dic 2026), equivalente de
+     * MailApp.getRemainingDailyQuota() del original: la cuota diaria de MailApp de Google Workspace (1,500 destinatarios) menos los
+     * destinatarios (Para + CC + CCO) de los envíos con resultado «enviado» registrados HOY en email_delivery_logs, en la zona horaria
+     * de la organización (America/Mexico_City por omisión). SupplyFlow no envía correos: solo cuenta lo registrado en MariaDB.
+     * @return array<string,mixed>
+     */
+    public function emailQuota(int $org): array
+    {
+        $tz = $this->rows('SELECT business_timezone FROM organizations WHERE id=?', [$org])[0]['business_timezone'] ?? null;
+        try {
+            $zone = new \DateTimeZone(is_string($tz) && $tz !== '' ? $tz : 'America/Mexico_City');
+        } catch (\Throwable) {
+            $zone = new \DateTimeZone('America/Mexico_City');
+        }
+        $start = new \DateTimeImmutable('today', $zone);
+        $utc = new \DateTimeZone('UTC');
+        $st = "COALESCE(NULLIF(TRIM(l.legacy_status),''),l.status_code)";
+        $used = 0;
+        $sends = 0;
+        foreach ($this->rows("SELECT l.recipients_snapshot,{$st} AS status FROM email_delivery_logs l WHERE l.organization_id=? AND l.occurred_at>=? AND l.occurred_at<?",
+            [$org, $start->setTimezone($utc)->format('Y-m-d H:i:s'), $start->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s')]) as $r) {
+            if (preg_match('/enviad|sent/i', (string) $r['status']) === 1) {
+                $sends++;
+                $used += count(self::recipientLines($r['recipients_snapshot']));
+            }
+        }
+        return ['date' => $start->format('Y-m-d'), 'timezone' => $zone->getName(), 'daily_limit' => self::EMAIL_DAILY_RECIPIENTS, 'used_today' => $used,
+            'sends_today' => $sends, 'available' => max(0, self::EMAIL_DAILY_RECIPIENTS - $used), 'basis' => 'mailapp_workspace_daily_recipients',
+            'service_connected' => false];
     }
 
     /**

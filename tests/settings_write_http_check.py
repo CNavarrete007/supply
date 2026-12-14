@@ -276,6 +276,27 @@ try:
     check('bitácora settings.identity.update (2) con detalle del logotipo', audits(org, 'settings.identity.update') == 2
           and int(sql(f"SELECT COUNT(*) FROM audit_events WHERE organization_id={org} AND action_code='settings.identity.update' AND JSON_VALUE(changes_json,'$.logo.action')='replace' AND actor_user_id={admin_id}")[0][0]) >= 1)
     check('grupos fuera de las pestañas guardadas intactos (legacy_counters)', groups(org)['legacy_counters'] == seeded['legacy_counters'])
+    # ---- Cuota de hoy (GET /settings/email-quota, solo lectura): destinatarios de envíos «enviado» registrados HOY (zona de la organización) ----
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    q0 = resp(adm, S + '/email-quota')[2]
+    day0 = dt.datetime.fromisoformat(q0['date']).replace(tzinfo=ZoneInfo(q0['timezone'])).astimezone(dt.timezone.utc).replace(tzinfo=None)
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, microsecond=0)
+    rows = [('qa-quota-1', max(day0, now - dt.timedelta(seconds=5)), 'sent', None, {'to': ['a@qa.invalid', 'b@qa.invalid'], 'cc': ['c@qa.invalid']}),
+            ('qa-quota-2', max(day0, now - dt.timedelta(seconds=5)), 'failed', 'Error', {'to': ['d@qa.invalid', 'e@qa.invalid']}),
+            ('qa-quota-3', max(day0, now - dt.timedelta(seconds=5)), 'sent', 'Enviado', {'to': 'f@qa.invalid', 'bcc': ['g@qa.invalid']}),
+            ('qa-quota-4', day0 - dt.timedelta(hours=1), 'sent', None, {'to': ['h@qa.invalid'] * 4})]
+    try:
+        for lid, when, code, legacy, rec in rows:
+            leg = 'NULL' if legacy is None else "'" + legacy + "'"
+            sql(f"INSERT INTO supplyflow_dev.email_delivery_logs (organization_id,legacy_id,event_type,reference_text,recipients_snapshot,status_code,legacy_status,occurred_at) "
+                f"VALUES ({org},'{lid}','qa.quota','QA-CUOTA','{json.dumps(rec)}','{code}',{leg},'{when:%Y-%m-%d %H:%M:%S}');")
+        st, _, q1 = resp(adm, S + '/email-quota')
+        check('cuota de hoy: suma solo los destinatarios enviados hoy (Para+CC+CCO: 3 + 2) y no los fallidos ni los de ayer', st == 200 and q1['used_today'] - q0['used_today'] == 5
+              and q1['sends_today'] - q0['sends_today'] == 2 and q1['available'] == max(0, 1500 - q1['used_today']) and q1['date'] == q0['date'], [q0, q1])
+    finally:
+        sql(f"DELETE FROM supplyflow_dev.email_delivery_logs WHERE organization_id={org} AND legacy_id LIKE 'qa-quota-%';")
+    check('cuota de hoy: los envíos sintéticos se retiraron', resp(adm, S + '/email-quota')[2]['used_today'] == q0['used_today'])
     blob = json.dumps([out, a2, c, e, i1])
     check('respuestas sin ids internos ni rutas', not re.search(r'"(id|organization_id|file_id|storage_key|user_id)"\s*:', blob) and '/var/' not in blob and 'writable' not in blob)
 finally:

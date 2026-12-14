@@ -14,6 +14,8 @@ export const getSettings = signal => getJson('/api/v1/settings', signal);
 export const getEmailLog = ({ q = '', status = '', page = 1, page_size = 10 } = {}, signal) => getJson(`/api/v1/settings/email-log?${qs({ q, status, page, page_size })}`, signal);
 export const SETTINGS_LOGO_URL = '/api/v1/settings/logo';
 export const getWriteStatus = signal => getJson('/api/v1/settings/write-status', signal);
+/** Destinatarios disponibles hoy: cuota diaria de referencia (MailApp de Google Workspace) menos los registrados hoy en MariaDB. */
+export const getEmailQuota = signal => getJson('/api/v1/settings/email-quota', signal);
 
 /** Identificador de la solicitud (Idempotency-Key): el mismo al reintentar la MISMA operación. */
 export function newKey() {

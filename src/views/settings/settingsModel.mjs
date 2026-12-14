@@ -224,3 +224,14 @@ export function importCheck(text) {
   const keys = Object.keys(j);
   return { ok: true, keys, message: `Archivo JSON válido (${keys.length} sección(es): ${keys.slice(0, 6).join(', ')}${keys.length > 6 ? '…' : ''}). No se aplicó: la restauración de la base se hace con el procedimiento de respaldo y restauración (INT03) fuera de la interfaz.` };
 }
+
+/** Texto del aviso de la esquina de «Consultar cuota disponible» (GET /settings/email-quota). */
+export function quotaView(q, en = false) {
+  const n = v => Number(v || 0).toLocaleString(en ? 'en-US' : 'es-MX');
+  const [y, m, d] = String(q?.date || '').split('-');
+  const date = y && m && d ? (en ? `${m}/${d}/${y}` : `${d}/${m}/${y}`) : '';
+  return {
+    main: en ? `${n(q?.available)} recipients available` : `${n(q?.available)} destinatarios disponibles`,
+    detail: (en ? `Used today: ${n(q?.used_today)} of ${n(q?.daily_limit)}` : `Usados hoy: ${n(q?.used_today)} de ${n(q?.daily_limit)}`) + (date ? ` · ${date}` : ''),
+  };
+}

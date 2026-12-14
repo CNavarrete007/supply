@@ -181,8 +181,16 @@ async function login(page, email) {
     check('búsqueda sin coincidencias: estado vacío', await mailRows.count() === 0 && (await page.locator('main').innerText()).includes('No hay correos registrados con estos filtros'));
     await page.locator('input[placeholder^="Buscar por evento"]').fill(''); await page.waitForTimeout(900);
     check('paginación: "Página 1 de N"', (await page.locator('main').innerText()).includes(`Página 1 de ${Math.max(1, Math.ceil(log.total / 10))}`));
+    const q = await api('/api/v1/settings/email-quota');
     await page.locator('button').filter({ hasText: 'Consultar cuota disponible' }).click();
-    check('cuota: mensaje honesto (sin servicio de correo conectado)', (await msg('email')).includes('No hay un servicio de envío de correos conectado'));
+    await T('cfg-quota-toast').and(page.locator('[data-status=ready]')).waitFor({ timeout: 10000 });
+    const toast = flat(await T('cfg-quota-toast').innerText());
+    const box = await T('cfg-quota-toast').boundingBox(); const vp = page.viewportSize();
+    check('cuota: aviso en la esquina con los destinatarios disponibles de hoy (= GET /settings/email-quota)',
+      (await T('cfg-quota-available').innerText()).trim() === `${q.available.toLocaleString('es-MX')} destinatarios disponibles` && toast.includes(`Usados hoy: ${q.used_today.toLocaleString('es-MX')} de 1,500`)
+      && box && Math.abs(vp.width - (box.x + box.width) - 16) <= 2 && Math.abs(vp.height - (box.y + box.height) - 16) <= 2, toast + ' ' + JSON.stringify([box, vp]));
+    await T('cfg-quota-close').click();
+    check('cuota: el aviso se cierra con ×', (await T('cfg-quota-toast').count()) === 0);
     await page.locator('[name=correoResponder]').fill('no-es-correo');
     await save('Guardar correos automáticos');
     check('validación: correo para responder', (await msg('email')).includes('Captura un correo válido'));

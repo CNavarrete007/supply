@@ -31,6 +31,15 @@ Efectos en otros módulos:
 - La **política de aprobación** la aplica Cotizaciones en la cotización al cliente (ver abajo).
 - Los demás valores se muestran en sus pantallas como antes.
 - SupplyFlow **no envía correos**: la pestaña 5 solo registra la configuración.
+- **«Consultar cuota disponible»** (pestaña 5, 14 dic 2026, pedido del usuario: «que muestre los destinatarios disponibles del día a
+  día en el banner de la esquina»): muestra en un aviso en la **esquina inferior derecha** (se cierra con × o solo a los 10 s) los
+  destinatarios disponibles de hoy, como `MailApp.getRemainingDailyQuota()` del original. Lo calcula
+  `GET /api/v1/settings/email-quota` (solo lectura, misma sesión y sección que la consulta de Configuración, sin cuentas ni
+  permisos nuevos): **1,500** (cuota diaria de destinatarios de MailApp con cuenta de Google Workspace) menos los destinatarios
+  Para + CC + CCO de los envíos con resultado «enviado» registrados **hoy** en `email_delivery_logs`, en la zona horaria de la
+  organización (`organizations.business_timezone`, America/Mexico_City por omisión). Responde `date`, `timezone`, `daily_limit`,
+  `used_today`, `sends_today`, `available` y `service_connected: false`. Como SupplyFlow no envía correos, normalmente verás
+  1,500 disponibles; si la cuenta del original era de Gmail personal (cuota de 100), hay que ajustar el límite.
 - La **identidad de la pestaña 1** (nombre, texto inferior, empresa y logotipo) por ahora solo se guarda y se muestra en la propia
   pestaña. La barra lateral y los formatos impresos (OC, entrega, reportes) siguen con la identidad fija de Grupo Gerez; el usuario
   eligió mantener fija la barra lateral (14 dic 2026).
@@ -302,7 +311,8 @@ automáticamente si existe su secreto.
 
 ## Pruebas (datos sintéticos)
 
-- `tests/settings_write_http_check.py`: **60/60**. Siembra con `tests/tools/settings_seed.py`, que se niega a correr si encuentra
+- `tests/settings_write_http_check.py`: **62/62** (incluye la cuota: envíos sintéticos de hoy y de ayer, enviados y fallidos; solo
+  cuentan los destinatarios enviados hoy y los registros se retiran al terminar). Siembra con `tests/tools/settings_seed.py`, que se niega a correr si encuentra
   configuración real. Cubre:
   - 401/403/CSRF/422/415/428/412/409/413, idempotencia y concurrencia (200 + 412).
   - Las 5 pestañas, con claves ajenas conservadas y grupos intactos byte a byte.
@@ -317,9 +327,9 @@ automáticamente si existe su secreto.
     después, un logotipo nuevo se ve en lugar del globo.
   - Conflicto con «Recargar pestaña», también en una pestaña que otra sesión guardó mientras se trabajaba en otras.
   - Respuesta perdida y reintento con la misma clave.
-- `tests/frontend/settings_ui_e2e.cjs` (**53/53** con la identidad importada): modo «no habilitado en este equipo», sin escrituras;
+- `tests/frontend/settings_ui_e2e.cjs` (**54/54** con la identidad importada; incluye el aviso de la cuota en la esquina): modo «no habilitado en este equipo», sin escrituras;
   comprueba Grupo Gerez predeterminado y que «Guardar» lo valida sin guardarlo.
-- `tests/settings_http_check.py` (**20/20**): lectura y `versions`.
+- `tests/settings_http_check.py` (**22/22**): lectura, `versions` y la cuota de hoy (401/403/422, disponibles = 1,500 − usados).
 - `tests/settingswrite_contract_check.py` (**24/24**): el contrato PHP es igual al de `provision.py`, y overlay y scripts lo incluyen.
-- `tests/frontend/settings_model.test.mjs` (**14**; incluye los valores de Grupo Gerez, cuándo son predeterminados y que el PNG
+- `tests/frontend/settings_model.test.mjs` (**15**; incluye el texto del aviso de la cuota; incluye los valores de Grupo Gerez, cuándo son predeterminados y que el PNG
   cumple los límites del servidor).
