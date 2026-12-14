@@ -275,9 +275,9 @@ automáticamente si existe su secreto.
   - Logotipo: reemplazar, reutilizar y eliminar.
   - Política: v2, v3 desactivada, anteriores intactas, y que Cotizaciones aplica la más reciente.
   - Bitácora.
-- `tests/frontend/settings_write_ui_e2e.cjs`: **22/22**. Guarda las 5 pestañas desde los botones y revisa:
+- `tests/frontend/settings_write_ui_e2e.cjs`: **25/25**. Guarda las 5 pestañas desde los botones y revisa:
   - Encabezados del POST, logotipo servido y política v2.
-  - Conflicto con «Recargar pestaña».
+  - Conflicto con «Recargar pestaña», también en una pestaña que otra sesión guardó mientras se trabajaba en otras.
   - Respuesta perdida y reintento con la misma clave.
 - `tests/frontend/settings_ui_e2e.cjs` (**52/52**): modo «no habilitado en este equipo», sin escrituras.
 - `tests/settings_http_check.py` (**20/20**): lectura y `versions`.
