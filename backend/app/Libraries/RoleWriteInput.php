@@ -14,8 +14,10 @@ use Normalizer;
  * La configuración del rol del diseño original (secciones permitidas, «puede editar registros», «puede administrar usuarios y
  * roles») se guarda SIN migración como filas de role_permissions sobre códigos fijos del catálogo global `permissions`:
  * `section.<clave>` (19 secciones) y `role.edit_records` / `role.manage_users`. Otros códigos que un rol ya tenga (por ejemplo,
- * importados) se conservan intactos. Desde el 11 dic 2026 el servidor APLICA esta configuración (ModuleAccess); un rol sin
- * configuración conserva el comportamiento anterior (menú completo, módulos reservados a Master Admin).
+ * importados) se conservan intactos. Desde el 11 dic 2026 el servidor APLICA esta configuración (ModuleAccess); desde el 14 dic 2026
+ * los 4 roles del sistema original (Administrador, Compras, Operaciones, Consulta) traen su configuración PREDETERMINADA mientras no
+ * se registre otra, y «Administrador» equivale a Master Admin. Cualquier otro rol sin configuración conserva el comportamiento
+ * anterior (menú completo, módulos reservados a Master Admin).
  *
  * `roles` no tiene columna de versión: la versión es una huella del contenido (nombre, descripción y códigos de role_permissions).
  */
@@ -33,6 +35,21 @@ final class RoleWriteInput
     public const EDIT = 'role.edit_records';
     public const MANAGE = 'role.manage_users';
     public const MASTER = 'master_admin';
+
+    /**
+     * Roles ADMINISTRADORES (14 dic 2026, autorizado por el usuario: «Master Admin y Administrador vienen siendo lo mismo»): Master Admin
+     * (rol del sistema) y «Administrador» importado del sistema original (legacy_role_admin) tienen el mismo acceso total, incluidas
+     * las operaciones reservadas (Usuarios y roles, firmas a nombre de otra persona, revisiones independientes, control interno de la
+     * cotización). Sus códigos no se pueden crear desde «Nuevo rol».
+     */
+    public const ADMIN = 'legacy_role_admin';
+    public const ADMIN_ROLES = [self::MASTER, self::ADMIN];
+
+    /** Secciones de «Operaciones» en el sistema original (11). */
+    private const OPERACIONES = ['inicioDashboard', 'flujoProceso', 'clientes', 'solicitudRequisicion', 'gestionContratista', 'recepcionEntrega', 'factura',
+        'serviciosOperativos', 'matrizGeneral', 'reportes', 'ayudaInstructivo'];
+    /** Secciones que solo tiene «Administrador» en el sistema original. */
+    private const ADMIN_ONLY = ['usuariosRoles', 'configuracion'];
     private const KEYS = ['name', 'description', 'can_edit', 'can_manage_users', 'sections', 'reason', 'actor_password'];
 
     /** Códigos administrados de la configuración de un rol: código => descripción (se registran en `permissions` al usarse). */
@@ -45,6 +62,65 @@ final class RoleWriteInput
         $out[self::EDIT] = 'Rol: puede crear, editar, seleccionar, continuar y eliminar registros';
         $out[self::MANAGE] = 'Rol: puede administrar usuarios y roles';
         return $out;
+    }
+
+    public static function isAdmin(string $role): bool
+    {
+        return in_array($role, self::ADMIN_ROLES, true);
+    }
+
+    /**
+     * Configuración PREDETERMINADA de los 4 roles del sistema original (14 dic 2026, autorizado por el usuario con las capturas de
+     * «Administrador», «Compras», «Operaciones» y «Consulta»: «que por default ya vayan marcadas las casillas para cada rol»). Se aplica
+     * mientras el rol no tenga configuración registrada en role_permissions (no se escribe nada en MariaDB); si un Master Admin lo
+     * guarda con «Editar», manda la configuración registrada.
+     *
+     * @return array<string,array{name:string,sections:list<string>,can_edit:bool,can_manage_users:bool}>
+     */
+    public static function defaults(): array
+    {
+        $all = array_keys(self::SECTIONS);
+        $staff = array_values(array_diff($all, self::ADMIN_ONLY));
+        return [
+            self::ADMIN => ['name' => 'Administrador', 'sections' => $all, 'can_edit' => true, 'can_manage_users' => true],
+            'legacy_role_compras' => ['name' => 'Compras', 'sections' => $staff, 'can_edit' => true, 'can_manage_users' => false],
+            'legacy_role_operaciones' => ['name' => 'Operaciones', 'sections' => self::OPERACIONES, 'can_edit' => true, 'can_manage_users' => false],
+            'legacy_role_consulta' => ['name' => 'Consulta', 'sections' => $staff, 'can_edit' => false, 'can_manage_users' => false],
+        ];
+    }
+
+    /** Códigos de la configuración predeterminada de un rol (null si no tiene). */
+    public static function defaultCodes(string $role): ?array
+    {
+        $d = self::defaults()[$role] ?? null;
+        if ($d === null) {
+            return null;
+        }
+        $codes = array_map(static fn (string $k): string => 'section.' . $k, $d['sections']);
+        if ($d['can_edit']) {
+            $codes[] = self::EDIT;
+        }
+        if ($d['can_manage_users']) {
+            $codes[] = self::MANAGE;
+        }
+        sort($codes, SORT_STRING);
+        return $codes;
+    }
+
+    /** Códigos de configuración que aplica el servidor a un rol: los registrados y, sin ninguno, los predeterminados (o ninguno). */
+    public static function effectiveCodes(string $role, array $codes): array
+    {
+        $managed = array_values(array_intersect($codes, array_keys(self::managed())));
+        if ($managed !== []) {
+            return $managed;
+        }
+        return self::defaultCodes($role) ?? [];
+    }
+
+    /** Código reservado: no se puede crear un rol con él (roles administradores y los 4 del sistema original). */
+    public static function reserved(string $code): bool
+    {
+        return self::isAdmin($code) || isset(self::defaults()[$code]);
     }
 
     /** Código del rol derivado del nombre (igual que roleCodeOf en roleForm.mjs): «Compras Norte» → compras_norte. */
@@ -99,10 +175,16 @@ final class RoleWriteInput
     {
         $codes = array_column($permissions, 'code');
         $cfg = self::config($codes);
+        $default = $cfg['configured'] ? null : self::defaultCodes((string) $r['code']);
+        $dcfg = $default === null ? null : self::config($default);
         return ['code' => (string) $r['code'], 'name' => (string) $r['name'], 'users' => $users, 'description' => $r['description'],
             'is_system' => (bool) (int) $r['is_system'], 'imported' => $r['legacy_id'] !== null, 'permissions' => $permissions,
             'version' => self::version((string) $r['name'], $r['description'], $codes), 'configured' => $cfg['configured'],
-            'config' => ['can_edit' => $cfg['can_edit'], 'can_manage_users' => $cfg['can_manage_users'], 'sections' => $cfg['sections']]];
+            'config' => ['can_edit' => $cfg['can_edit'], 'can_manage_users' => $cfg['can_manage_users'], 'sections' => $cfg['sections']],
+            // 14 dic 2026: rol administrador (acceso total) y configuración predeterminada del sistema original mientras no haya registrada.
+            'admin' => self::isAdmin((string) $r['code']),
+            'config_source' => $cfg['configured'] ? 'registered' : ($dcfg !== null ? 'default' : 'none'),
+            'default_config' => $dcfg === null ? null : ['can_edit' => $dcfg['can_edit'], 'can_manage_users' => $dcfg['can_manage_users'], 'sections' => $dcfg['sections']]];
     }
 
     private static function decode(mixed $raw, int $max, array $keys): array

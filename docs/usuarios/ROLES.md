@@ -35,10 +35,14 @@ acceso que aplica el servidor («N secciones», «Edición / Solo consulta / Sin
 («N registradas» o «Sin configuración registrada»). Al editar un rol con configuración guardada, el formulario la precarga; si aún
 no tiene, se precarga con su acceso efectivo (Master Admin: todas; los demás: ninguna).
 
-**Roles del sistema original (11 dic 2026):** Administrador, Compras, Operaciones y Consulta se configuran con «Editar» en la
-tarjeta 3, con las secciones y casillas de la tabla de `docs/usuarios/PERMISOS_POR_ROL.md` (en la base del usuario ya existen como
-roles importados). El panel «Aplicar los 4 roles del diseño original» se quitó a petición del usuario. Un rol sin configuración
-conserva el menú completo, como antes (los módulos le responden 403).
+**Roles del sistema original (11 dic 2026; predeterminados desde el 14 dic 2026):** Administrador, Compras, Operaciones y
+Consulta (en la base del usuario ya existen como roles importados `legacy_role_*`) **ya vienen con sus casillas marcadas** según las
+capturas del sistema original, sin guardarlas: mientras un rol no tenga configuración registrada usa la predeterminada del código
+(«Predeterminada» en su tarjeta); si se edita y se guarda, la registrada la sustituye. **Administrador es el mismo rol que Master
+Admin** (acceso total y operaciones exclusivas; casillas de solo lectura; no se elimina) y el catálogo ya no muestra «Master
+Admin» aparte. Detalle en `docs/usuarios/PERMISOS_POR_ROL.md`. El panel «Aplicar los 4 roles del diseño original» se quitó a
+petición del usuario y no se volvió a crear. Un rol creado en SupplyFlow sin configuración conserva el menú completo, como antes
+(los módulos le responden 403).
 
 ## Servidor
 
@@ -163,7 +167,7 @@ Si todavía no habías ampliado la cuenta a 38 (alta de usuarios), este mismo `p
 ## Limitaciones
 
 - Desde el 11 dic 2026 la configuración de los roles **se aplica** en todos los módulos (`docs/usuarios/PERMISOS_POR_ROL.md`);
-  «administrar usuarios y roles» se registra, pero esas operaciones siguen siendo de Master Admin.
+  «administrar usuarios y roles» se registra, pero esas operaciones siguen siendo de Administrador / Master Admin.
 - Eliminar un rol es definitivo en `roles`/`role_permissions` (no hay columna de archivo ni se autorizó migración); queda la
   bitácora. Los roles del sistema, importados o con usuarios no se eliminan.
 - El código de un rol no se cambia (se deriva del nombre solo al crearlo).

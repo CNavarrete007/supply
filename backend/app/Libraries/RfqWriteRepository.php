@@ -72,9 +72,9 @@ final class RfqWriteRepository extends QuoteWriteBase
             }
             $contact = $this->one("SELECT u.id,p.display_name AS name,p.email,p.phone FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
                 JOIN user_roles ur ON ur.user_id=u.id AND ur.organization_id=u.organization_id JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id
-                WHERE u.organization_id=? AND u.public_id=? AND u.access_enabled=1 AND u.status_code='active' AND ro.code IN ('buyer','master_admin') LIMIT 1", [$org, $p['contact_id']]);
+                WHERE u.organization_id=? AND u.public_id=? AND u.access_enabled=1 AND u.status_code='active' AND ro.code IN ('buyer','master_admin','legacy_role_admin') LIMIT 1", [$org, $p['contact_id']]);
             if (! $contact) {
-                throw new QuoteConflict('CONTACT_UNAVAILABLE', 'El contacto de compras debe ser un usuario activo con rol Comprador o Master Admin.', 422, 'contact_id');
+                throw new QuoteConflict('CONTACT_UNAVAILABLE', 'El contacto de compras debe ser un usuario activo con rol Comprador, Master Admin o Administrador.', 422, 'contact_id');
             }
             $this->currency($p['currency']);
             $lines = [];

@@ -179,9 +179,9 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
     {
         $u = $this->one("SELECT u.id,u.public_id,p.display_name AS name,p.position_title AS position FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
             JOIN user_roles ur ON ur.user_id=u.id AND ur.organization_id=u.organization_id JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id
-            WHERE u.organization_id=? AND u.public_id=? AND u.access_enabled=1 AND u.status_code='active' AND ro.code IN ('buyer','master_admin') LIMIT 1", [$org, $public]);
+            WHERE u.organization_id=? AND u.public_id=? AND u.access_enabled=1 AND u.status_code='active' AND ro.code IN ('buyer','master_admin','legacy_role_admin') LIMIT 1", [$org, $public]);
         if (! $u) {
-            throw new QuoteConflict('PREPARER_UNAVAILABLE', 'El comprador que elabora debe ser un usuario activo con rol Comprador o Master Admin.', 422, 'preparer_id');
+            throw new QuoteConflict('PREPARER_UNAVAILABLE', 'El comprador que elabora debe ser un usuario activo con rol Comprador, Master Admin o Administrador.', 422, 'preparer_id');
         }
         return $u;
     }

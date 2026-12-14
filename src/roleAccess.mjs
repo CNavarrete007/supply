@@ -69,7 +69,7 @@ export function forbiddenText(message, fallback, en = false) {
   const s = typeof message === 'string' ? message.trim() : '';
   if (/solo consulta esta sección/.test(s)) return en ? 'Your role can only view this section: saving requires "Can edit records" (Users & roles → Roles & permissions).' : s;
   if (/no tiene acceso a esta sección/.test(s)) return en ? 'Your role has no access to this section. A Master Admin can allow it in Users & roles → Roles & permissions.' : s;
-  if (/solo la realiza un Master Admin/.test(s)) return en ? 'Only a Master Admin can perform this operation.' : s;
+  if (/solo la realiza un (Administrador|Master Admin)/.test(s)) return en ? 'Only an Administrador (Master Admin) can perform this operation.' : s;
   if (/aún no tiene secciones configuradas/.test(s)) return en ? 'Your role has no sections configured yet: a Master Admin can configure it in Users & roles → Roles & permissions.' : s;
   return en ? fallback[1] : fallback[0];
 }

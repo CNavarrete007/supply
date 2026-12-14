@@ -16,7 +16,8 @@ use Throwable;
  *  - Crear: INSERT en roles (código derivado del nombre, is_system=0, sin legacy_id) + role_permissions de la configuración.
  *  - Editar: nombre y descripción (UPDATE por columna) y la configuración (role_permissions: solo se insertan o borran los códigos
  *    administrados `section.*` / `role.*` que cambian; cualquier otro código del rol se conserva). El código no cambia. Un rol del
- *    sistema conserva su nombre; Master Admin conserva edición, administración de usuarios y roles y la sección «Usuarios y roles».
+ *    sistema conserva su nombre; los roles administradores (Master Admin y, desde el 14 dic 2026, «Administrador» del sistema
+ *    original) conservan edición, administración de usuarios y roles y la sección «Usuarios y roles».
  *  - Eliminar: solo un rol que no es del sistema, no es importado (legacy_id) y no tiene usuarios asignados, con el nombre exacto.
  *    Borra sus filas de role_permissions y la fila de roles (no hay columna de archivo y no se autorizó migración); la bitácora
  *    conserva su código, nombre, descripción y permisos.
@@ -263,7 +264,8 @@ final class RoleWriteRepository
                 $this->db->commit();
                 return $replay;
             }
-            if ($in['code'] === RoleWriteInput::MASTER || $this->one('SELECT id FROM roles WHERE organization_id=? AND code=?', [$org, $in['code']])) {
+            // Códigos reservados (14 dic 2026): los roles administradores y los 4 del sistema original no se crean desde «Nuevo rol».
+            if (RoleWriteInput::reserved($in['code']) || $this->one('SELECT id FROM roles WHERE organization_id=? AND code=?', [$org, $in['code']])) {
                 throw new UserAccessConflict('ROLE_CODE_TAKEN', 'El código «' . $in['code'] . '» ya existe; usa otro nombre.', 409, ['field' => 'name']);
             }
             $this->nameFree($org, $in['name']);
@@ -310,8 +312,9 @@ final class RoleWriteRepository
             if ($system && $in['name'] !== (string) $r['name']) {
                 throw new UserAccessConflict('SYSTEM_ROLE_NAME', 'Es un rol del sistema: su nombre no se cambia.', 422, ['field' => 'name']);
             }
-            if ($r['code'] === RoleWriteInput::MASTER && (! $in['can_edit'] || ! $in['can_manage_users'] || ! $in['sections']['usuariosRoles'])) {
-                throw new UserAccessConflict('MASTER_ROLE_REQUIRED', 'Master Admin debe conservar la edición, la administración de usuarios y roles y la sección «Usuarios y roles».', 422, ['field' => 'master']);
+            if (RoleWriteInput::isAdmin((string) $r['code']) && (! $in['can_edit'] || ! $in['can_manage_users'] || ! $in['sections']['usuariosRoles'])) {
+                throw new UserAccessConflict('MASTER_ROLE_REQUIRED', ($r['code'] === RoleWriteInput::MASTER ? 'Master Admin' : 'El rol administrador «' . $r['name'] . '»')
+                    . ' debe conservar la edición, la administración de usuarios y roles y la sección «Usuarios y roles».', 422, ['field' => 'master']);
             }
             $before = RoleWriteInput::config($current);
             $desired = RoleWriteInput::codes($in);
@@ -370,7 +373,7 @@ final class RoleWriteRepository
             if (! hash_equals(RoleWriteInput::version((string) $r['name'], $r['description'], $current), $version)) {
                 throw new UserAccessConflict('STALE_VERSION', 'El rol cambió desde que se abrió. Recarga los roles y vuelve a intentarlo.', 412);
             }
-            if ((int) $r['is_system'] === 1 || $r['code'] === RoleWriteInput::MASTER) {
+            if ((int) $r['is_system'] === 1 || RoleWriteInput::isAdmin((string) $r['code'])) {
                 throw new UserAccessConflict('SYSTEM_ROLE', 'Es un rol del sistema: no puede eliminarse.');
             }
             if ($r['legacy_id'] !== null) {

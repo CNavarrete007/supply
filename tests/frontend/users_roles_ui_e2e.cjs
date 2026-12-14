@@ -161,9 +161,11 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     check('editar rol: acceso efectivo por sección precargado', await val('Nombre del rol') === master.name && /Modo edición: Master Admin \(master_admin\)/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Clientes', { exact: true }).isChecked() && await page.getByLabel('Flujo del Proceso', { exact: true }).isChecked() && await page.getByLabel('Configuración', { exact: true }).isChecked());
     await page.getByRole('button', { name: /Guardar rol/ }).click();
     check('editar sin cambios: "No hay cambios que guardar"', (await page.getByTestId('role-save-msg').innerText()).includes('No hay cambios'));
-    await page.getByLabel('Puede administrar usuarios y roles').uncheck();
-    await page.getByRole('button', { name: /Guardar rol/ }).click();
-    check('Master Admin no puede perder la administración', await page.getByTestId('role-form').getByText(/Master Admin debe conservar/).count() >= 1);
+    // 14 dic 2026: Master Admin y Administrador son roles administradores (acceso total): sus casillas se muestran marcadas y no se
+    // modifican (el servidor además responde 422 MASTER_ROLE_REQUIRED; ver role_write_http_check y role_defaults_http_check).
+    await page.getByLabel('Puede administrar usuarios y roles').click({ force: true });
+    check('Master Admin no puede perder la administración (casilla de solo lectura, sigue marcada)', await page.getByLabel('Puede administrar usuarios y roles').isChecked()
+      && await page.getByLabel('Puede administrar usuarios y roles').getAttribute('aria-disabled') === 'true' && /Administrador y Master Admin son el mismo rol/.test(await page.getByTestId('role-flags-note').innerText()));
     await page.getByRole('button', { name: /Nuevo rol/ }).click();
     await page.getByRole('button', { name: /Guardar rol/ }).click();
     check('nuevo rol: nombre obligatorio', await page.getByTestId('role-form').getByText('Indica el nombre del rol.', { exact: true }).count() >= 1);

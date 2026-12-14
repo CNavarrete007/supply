@@ -1,6 +1,7 @@
 // Usuarios y roles · lógica pura (sin red). Refleja la autorización REAL del servidor: desde el 11 dic 2026 («Ver y guardar en sus
 // secciones») la configuración de cada rol (role_permissions: section.<clave>, role.edit_records) SE APLICA en todos los módulos;
-// Master Admin conserva todo. Los permisos por documento del usuario (user_permissions) siguen solo registrados.
+// Master Admin y, desde el 14 dic 2026, «Administrador» del sistema original conservan todo; Compras, Operaciones y Consulta traen su
+// configuración predeterminada mientras no se registre otra. Los permisos por documento del usuario (user_permissions) siguen solo registrados.
 
 /** The 19 sections of the original design. 4th value = the section has a screen in the menu (IA and Ayuda do not yet). */
 export const SECTIONS = [
@@ -25,15 +26,36 @@ export const SECTIONS = [
   ['configuracion', 'Configuración', 'Settings', true],
 ];
 export const MASTER = 'master_admin';
-export const isMaster = codes => (codes || []).includes(MASTER);
+/** «Administrador» del sistema original: desde el 14 dic 2026 es el mismo rol que Master Admin (acceso total; RoleWriteInput::ADMIN). */
+export const ADMIN = 'legacy_role_admin';
+export const ADMIN_ROLES = Object.freeze([MASTER, ADMIN]);
+export const isAdminRole = code => ADMIN_ROLES.includes(code);
+/** ¿Tiene algún rol administrador (Master Admin o Administrador)? */
+export const isMaster = codes => (codes || []).some(isAdminRole);
 
 /**
- * Acceso efectivo que aplica el servidor (ModuleAccess): Master Admin, las 19 secciones con edición y administración; cualquier
- * otro rol, exactamente su configuración registrada (`config` de GET /roles) y, sin ella, ninguna sección. «Administrar usuarios y
- * roles» se registra, pero esas operaciones siguen siendo de Master Admin.
+ * Configuración que aplica el servidor a un rol de GET /roles: la registrada y, sin ella, la predeterminada del sistema original
+ * (`default_config`: Administrador, Compras, Operaciones, Consulta; 14 dic 2026). null = ninguna.
+ */
+export const roleConfig = r => (r?.configured ? r.config : r?.default_config) || null;
+
+/**
+ * Catálogo visible: con «Administrador» del sistema original, Master Admin se integra a él (`merged_into`, mismo rol) y no se muestra
+ * aparte; sus usuarios se suman a la tarjeta de Administrador (`merged_users`).
+ */
+export function catalogRoles(items = []) {
+  const merged = new Map();
+  for (const r of items) if (r.merged_into) merged.set(r.merged_into, (merged.get(r.merged_into) || 0) + (Number(r.users) || 0));
+  return items.filter(r => !r.merged_into).map(r => (merged.has(r.code) ? { ...r, merged_users: merged.get(r.code) } : r));
+}
+
+/**
+ * Acceso efectivo que aplica el servidor (ModuleAccess): un rol administrador (Master Admin o Administrador), las 19 secciones con
+ * edición y administración; cualquier otro rol, exactamente su configuración (`roleConfig`: registrada o predeterminada) y, sin
+ * ella, ninguna sección. «Administrar usuarios y roles» de otros roles se registra; esas operaciones son de los administradores.
  */
 export function roleAccess(roleCode, config = null) {
-  const master = roleCode === MASTER;
+  const master = isAdminRole(roleCode);
   const on = k => (master ? true : !!config?.sections?.[k]);
   const sections = Object.fromEntries(SECTIONS.map(([k]) => [k, on(k)]));
   return {

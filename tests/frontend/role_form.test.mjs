@@ -1,7 +1,7 @@
 // Usuarios y roles · tarjeta 3 "Roles y permisos": lógica pura (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SECTIONS, emptyRole, fromRole, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from '../../src/views/usersRoles/roleForm.mjs';
+import { DEFAULT_SECTIONS, emptyRole, fromRole, roleSource, roleCodeOf, sectionCount, validateRole, changedRoleFields, roleCardInfo, roleDeleteBlock, roleReasonError, roleConfirmProblem, rolePayload, roleDeleteBody, roleDone, roleError, roleKeepKey } from '../../src/views/usersRoles/roleForm.mjs';
 
 const MASTER = { code: 'master_admin', name: 'Master Admin', description: 'Sintético QA', is_system: true, users: 2, permissions: [] };
 const BUYER = { code: 'buyer', name: 'Comprador', description: 'Sintético', is_system: false, users: 1, permissions: [] };
@@ -41,7 +41,7 @@ test('validación: nombre, duplicados, código, secciones y Master Admin', () =>
   assert.match(validateRole({ ...ok, description: 'x'.repeat(501) }, { roles: ROLES }).errors.description, /500/);
   const m = fromRole(MASTER);
   assert.equal(validateRole(m, { roles: ROLES, editing: MASTER }).ok, true, 'su propio nombre no es duplicado');
-  assert.match(validateRole({ ...m, canManageUsers: false }, { roles: ROLES, editing: MASTER }).errors.master, /Master Admin debe conservar/);
+  assert.match(validateRole({ ...m, canManageUsers: false }, { roles: ROLES, editing: MASTER }).errors.master, /rol administrador \(Master Admin o Administrador\) debe conservar/);
   assert.match(validateRole({ ...m, sections: { ...m.sections, usuariosRoles: false } }, { roles: ROLES, editing: MASTER }).errors.sections || '', /Usuarios y roles/);
 });
 
@@ -118,4 +118,46 @@ test('mensajes del servidor: solo los conocidos; clave de idempotencia', () => {
   assert.equal(roleKeepKey({ status: 403, data: { error: { code: 'REAUTH_FAILED' } } }), true);
   assert.equal(roleKeepKey({ status: 0 }), true);
   assert.equal(roleKeepKey({ status: 409, data: { error: { code: 'ROLE_IN_USE' } } }), false);
+});
+
+// ---------------------------------------------------------------- 14 dic 2026: roles del sistema original predeterminados
+const S19 = ['inicioDashboard', 'flujoProceso', 'clientes', 'proveedores', 'suministrosProveedores', 'contratista', 'solicitudRequisicion', 'gestionContratista',
+  'cotizacionesComparativo', 'ordenesCompra', 'recepcionEntrega', 'factura', 'serviciosOperativos', 'automatizacionIA', 'matrizGeneral', 'reportes', 'ayudaInstructivo',
+  'usuariosRoles', 'configuracion'];
+const cfg = (on, edit, manage = false) => ({ can_edit: edit, can_manage_users: manage, sections: Object.fromEntries(S19.map(k => [k, on.includes(k)])) });
+const STAFF = S19.filter(k => !['usuariosRoles', 'configuracion'].includes(k));
+const OPER = ['inicioDashboard', 'flujoProceso', 'clientes', 'solicitudRequisicion', 'gestionContratista', 'recepcionEntrega', 'factura', 'serviciosOperativos', 'matrizGeneral', 'reportes', 'ayudaInstructivo'];
+const legacy = (code, name, def, users) => ({ code, name, description: '', is_system: false, imported: true, users, permissions: [], configured: false, config: cfg([], false), default_config: def });
+const ADMINISTRADOR = { ...legacy('legacy_role_admin', 'Administrador', cfg(S19, true, true), 7), admin: true };
+const COMPRAS = legacy('legacy_role_compras', 'Compras', cfg(STAFF, true), 11);
+const OPERACIONES = legacy('legacy_role_operaciones', 'Operaciones', cfg(OPER, true), 3);
+const CONSULTA = legacy('legacy_role_consulta', 'Consulta', cfg(STAFF, false), 2);
+
+test('roles del sistema original: casillas predeterminadas sin configuración registrada (como en las capturas)', () => {
+  const c = fromRole(COMPRAS), o = fromRole(OPERACIONES), q = fromRole(CONSULTA), a = fromRole(ADMINISTRADOR);
+  assert.deepEqual([sectionCount(a), a.canEdit, a.canManageUsers], [19, true, true]);
+  assert.deepEqual([sectionCount(c), c.canEdit, c.canManageUsers, c.sections.usuariosRoles, c.sections.configuracion], [17, true, false, false, false]);
+  assert.deepEqual([sectionCount(o), o.canEdit, o.sections.proveedores, o.sections.cotizacionesComparativo, o.sections.ordenesCompra, o.sections.recepcionEntrega], [11, true, false, false, false, true]);
+  assert.deepEqual([sectionCount(q), q.canEdit, q.canManageUsers], [17, false, false]);
+  assert.deepEqual([roleSource(COMPRAS), roleSource(ADMINISTRADOR), roleSource(BUYER), roleSource(MASTER)], ['default', 'admin', 'none', 'admin']);
+  assert.deepEqual(changedRoleFields(c, c), [], 'abrir y guardar sin cambios no tiene nada que guardar: la predeterminada ya se aplica');
+});
+
+test('tarjetas: predeterminada aplicada, Administrador con acceso total y los usuarios de Master Admin integrados', () => {
+  const info = r => { const i = roleCardInfo(r); return [i.sections, i.modeText, i.source]; };
+  assert.deepEqual(info(COMPRAS), [17, 'Edición', 'default']);
+  assert.deepEqual(info(OPERACIONES), [11, 'Edición', 'default']);
+  assert.deepEqual(info(CONSULTA), [17, 'Solo consulta', 'default']);
+  assert.deepEqual(info(ADMINISTRADOR), [19, 'Edición', 'admin']);
+  assert.equal(roleCardInfo({ ...ADMINISTRADOR, merged_users: 1 }).users, 8);
+  const registered = { ...CONSULTA, configured: true, config: cfg(['reportes'], false) };
+  assert.deepEqual(info(registered), [1, 'Solo consulta', 'registered'], 'la registrada manda sobre la predeterminada');
+  assert.equal(sectionCount(fromRole(registered)), 1);
+});
+
+test('Administrador: rol del sistema (no se elimina) que conserva edición, administración y Usuarios y roles', () => {
+  assert.match(roleDeleteBlock(ADMINISTRADOR), /rol del sistema/);
+  const a = fromRole(ADMINISTRADOR);
+  assert.equal(validateRole(a, { roles: [ADMINISTRADOR], editing: ADMINISTRADOR }).ok, true);
+  assert.match(validateRole({ ...a, canEdit: false }, { roles: [ADMINISTRADOR], editing: ADMINISTRADOR }).errors.master, /Master Admin o Administrador/);
 });

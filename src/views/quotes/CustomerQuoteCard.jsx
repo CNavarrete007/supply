@@ -175,7 +175,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   const people = cqSetup.data?.people || [];
   const personLabel = c => [c.name, c.position].filter(Boolean).join(' · ');
   // Solo un Master Admin firma (validar, revisar, autorizar): se marca a quien no podrá firmar para no dejar la cotización detenida.
-  const contactSigns = c => c.roles == null || /(^|,)master_admin(,|$)/.test(String(c.roles));
+  const contactSigns = c => c.roles == null || /(^|,)(master_admin|legacy_role_admin)(,|$)/.test(String(c.roles)); // Master Admin o Administrador (14 dic 2026)
   const signLabel = (c, ok) => `${personLabel(c)}${ok ? '' : tx(' · sin permiso de firma', ' · cannot sign')}`;
   const SIGN_STEP = { preparer: tx('valida en la tarjeta 8', 'validates in card 8'), reviewer: tx('registra la revisión en la tarjeta 9', 'records the review in card 9'), approver: tx('autoriza en la tarjeta 9', 'authorizes in card 9') };
   const signHint = (k, c, ok) => (c && !ok(c)

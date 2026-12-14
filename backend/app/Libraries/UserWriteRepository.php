@@ -512,10 +512,10 @@ final class UserWriteRepository
         }
     }
 
-    /** Master Admin con acceso efectivo (cuenta activa, acceso, credencial validada y persona activa). */
+    /** Administradores (Master Admin o «Administrador», 14 dic 2026) con acceso efectivo (cuenta activa, acceso, credencial validada y persona activa). */
     private function otherActiveAdmins(int $org, int $except): int
     {
-        return (int) ($this->one("SELECT COUNT(DISTINCT x.id) AS n FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id AND r.code='master_admin'
+        return (int) ($this->one("SELECT COUNT(DISTINCT x.id) AS n FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id AND r.code IN (" . ModuleAccess::adminRolesSql() . ")
             JOIN users x ON x.id=ur.user_id AND x.organization_id=ur.organization_id JOIN people p ON p.id=x.person_id AND p.organization_id=x.organization_id
             WHERE ur.organization_id=? AND ur.user_id<>? AND x.status_code='active' AND x.access_enabled=1 AND x.credential_state='local_validated' AND p.active=1", [$org, $except])['n'] ?? 0);
     }
@@ -591,7 +591,7 @@ final class UserWriteRepository
                 throw new UserAccessConflict('PASSWORD_NOT_ALLOWED', 'Sin acceso al sistema no se registra contraseña.', 422);
             }
             $role = $this->role($org, $in['role']);
-            if ($role['code'] === 'master_admin' && $in['access'] && $in['status'] === 'active' && ! $in['distinct_person']) {
+            if (ModuleAccess::isAdminRole((string) $role['code']) && $in['access'] && $in['status'] === 'active' && ! $in['distinct_person']) {
                 throw new UserAccessConflict('DISTINCT_PERSON_REQUIRED', 'Confirma que el nuevo Master Admin es una persona distinta de ti (revisión independiente).', 422);
             }
             $this->emailFree($in['normalized_email'], null);
@@ -624,7 +624,7 @@ final class UserWriteRepository
                 'company' => $co['company'] ? ['id' => $co['company']['id'], 'name' => $co['company']['name'], 'kind' => $co['company']['kind']] : null, 'role' => $role['code'],
                 'status' => $in['status'], 'access_enabled' => $in['access'],
                 'credential_mode' => $in['password'] !== null ? $in['password_mode'] : null, 'permissions' => $desired,
-                'photo_file' => $file['public_id'] ?? null, 'master_admin_distinct_person' => $role['code'] === 'master_admin' ? $in['distinct_person'] : null, 'user' => $public,
+                'photo_file' => $file['public_id'] ?? null, 'master_admin_distinct_person' => ModuleAccess::isAdminRole((string) $role['code']) ? $in['distinct_person'] : null, 'user' => $public,
             ]);
             $response = $out + ['action' => 'create', 'changed' => [], 'sessions_revoked' => 0, 'temporary_password_set' => $in['password'] !== null && ! $permanent,
                 'credential_mode' => $in['password'] !== null ? $in['password_mode'] : null, 'replayed' => false];
@@ -727,8 +727,8 @@ final class UserWriteRepository
             }
             $newCred = $in['password_mode'] === 'permanent' ? 'local_validated' : 'reset_required';
             $credAfter = $in['password'] !== null ? $newCred : (string) $u['credential_state'];
-            $isAdminBefore = in_array('master_admin', $currentCodes, true);
-            $isAdminAfter = in_array('master_admin', $afterCodes, true);
+            $isAdminBefore = ModuleAccess::hasAdminRole($currentCodes);
+            $isAdminAfter = ModuleAccess::hasAdminRole($afterCodes);
             $effectiveBefore = $isAdminBefore && $wasActiveKind === 'active' && $accessBefore && $u['credential_state'] === 'local_validated' && (int) $u['person_active'] === 1;
             $effectiveAfter = $isAdminAfter && $in['status'] === 'active' && $in['access'] && $credAfter === 'local_validated';
             if ($effectiveBefore && ! $effectiveAfter && $this->otherActiveAdmins($org, $target) < 1) {
@@ -893,7 +893,7 @@ final class UserWriteRepository
             $roles = $this->rows('SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id WHERE ur.organization_id=? AND ur.user_id=? ORDER BY r.code', [$org, $target]);
             $roleCodes = array_column($roles, 'code');
             $access = (int) $u['access_enabled'] === 1;
-            $effectiveAdmin = in_array('master_admin', $roleCodes, true) && $kind === 'active' && $access && $u['credential_state'] === 'local_validated' && (int) $u['person_active'] === 1;
+            $effectiveAdmin = ModuleAccess::hasAdminRole($roleCodes) && $kind === 'active' && $access && $u['credential_state'] === 'local_validated' && (int) $u['person_active'] === 1;
             $now = self::now();
             // updated_at marca el inicio de las 72 h de una contraseña temporal: no se mueve si la credencial está pendiente.
             $touch = $u['credential_state'] !== 'reset_required' ? ',updated_at=?' : '';

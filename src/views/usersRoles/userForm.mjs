@@ -6,7 +6,7 @@
 // Empresa / contratista (U1, 10 dic 2026): «uso general» ('') = sin empresa específica; una empresa registrada en Contratista se
 // guarda en people.contractor_company_id. Con U2 la organización (contratista activo, p. ej. GRUPO GEREZ) es una opción propia: su
 // valor es el public_id de la organización (people.contractor_is_organization). Solo se envía cuando cambia.
-import { DOC_PERMISSIONS, functionsOf, effectivePermissions, isMaster, MASTER, statusKind } from './model.mjs';
+import { DOC_PERMISSIONS, functionsOf, effectivePermissions, isMaster, isAdminRole, statusKind } from './model.mjs';
 
 export const FUNCTIONS = [
   ['buyer', '🛒 Comprador', '🛒 Buyer', 'Aparece en Comprador, responsables de compras y contacto de RFQ.', 'Appears as Buyer, purchasing owner and RFQ contact.'],
@@ -45,7 +45,7 @@ export function fromUser(u, roles = [], fn = null) {
   const codes = u.role_codes || [];
   return {
     ...emptyUser(), id: u.id, name: u.name || '', email: u.email || '', position: u.position || '', phone: u.phone || '', company: u.company?.id || '',
-    role: codes.includes(MASTER) ? MASTER : codes[0] || '', status: statusKind(u), access: !!u.access_enabled,
+    role: codes.find(isAdminRole) || codes[0] || '', status: statusKind(u), access: !!u.access_enabled,
     photoStored: !!u.photo, observed: { ...f.observed },
     declaredBase: { buyer: eff.has('function.buyer'), preparer: eff.has('function.preparer'), authorizer: eff.has('function.authorizer') },
     functions: { buyer: f.buyer || eff.has('function.buyer'), preparer: f.preparer || eff.has('function.preparer'), authorizer: f.authorizer || eff.has('function.authorizer') },
@@ -111,9 +111,9 @@ export function passwordRequired(f, editing) {
   return noHash || (!editing.access_enabled && !credentialActive(editing));
 }
 
-/** The result is (or keeps being) a Master Admin with access; true when it was not one before (needs the distinct-person confirmation). */
+/** The result is (or keeps being) an administrator (Master Admin or Administrador) with access; true when it was not one before (needs the distinct-person confirmation). */
 export function grantsMasterAdmin(f, editing) {
-  const after = f.role === MASTER && f.access && f.status === 'active';
+  const after = isAdminRole(f.role) && f.access && f.status === 'active';
   if (!after) return false;
   if (!editing) return true;
   return !(isMaster(editing.role_codes) && editing.access_enabled && statusKind(editing) === 'active');
@@ -178,7 +178,7 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   }
   if (editing) {
     const self = me && editing.id === me.public_id;
-    const losesRole = f.role !== MASTER || !f.access || f.status !== 'active';
+    const losesRole = !isAdminRole(f.role) || !f.access || f.status !== 'active';
     const losesAdmin = losesRole; // la contraseña nueva es definitiva: sigue contando como Master Admin activo
     if (self && original && changedKeys(f, original).some(k => SELF_FIELDS.includes(k))) errors.self = m('En tu propia cuenta solo puedes cambiar nombre, puesto, teléfono y fotografía: rol, estatus, acceso, correo, contraseña, funciones y permisos los cambia otro Master Admin.', 'On your own account you can only change name, job title, phone and photo; another Master Admin changes role, status, access, email, password, functions and permissions.');
     else if (self && isMaster(editing.role_codes) && losesRole) errors.self = m('No puedes quitarte el rol de Master Admin, desactivarte ni retirarte el acceso a ti mismo.', 'You cannot remove your own Master Admin role, deactivate yourself or remove your own access.');
@@ -189,7 +189,7 @@ export function validateUser(f, { users = [], editing = null, original = null, m
   }
   // A new Master Admin (or one granted again) must be a different person: confirmed with a checkbox of the form (no self-approval).
   if (grantsMasterAdmin(f, editing) && !f.distinct) errors.distinct = m('Marca «Confirmo que esta persona es distinta de mí»: un nuevo Master Admin debe ser otra persona.', 'Check «I confirm this person is different from me»: a new Master Admin must be another person.');
-  if (!f.access && f.role === MASTER) warnings.push(m('Un Master Admin sin acceso al sistema no podrá iniciar sesión.', 'A Master Admin without system access will not be able to sign in.'));
+  if (!f.access && isAdminRole(f.role)) warnings.push(m('Un Master Admin sin acceso al sistema no podrá iniciar sesión.', 'A Master Admin without system access will not be able to sign in.'));
   const keys = Object.keys(errors);
   return { ok: !keys.length, errors, warnings, first: keys.length ? errors[keys[0]] : '' };
 }

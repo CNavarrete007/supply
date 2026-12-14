@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ModuleAccess;
 use App\Libraries\SupplyAuthRepository;
 use CodeIgniter\HTTP\ResponseInterface;
 use mysqli_sql_exception;
@@ -39,7 +40,7 @@ trait UserAdminGuard
         if (! $user) {
             return $this->fail(401, 'NOT_AUTHENTICATED', 'Inicia sesión para continuar.');
         }
-        if (! in_array('master_admin', array_column($user['roles'] ?? [], 'code'), true)) {
+        if (! ModuleAccess::isMaster($user)) { // Master Admin o «Administrador» del sistema original (mismo rol desde el 14 dic 2026)
             return $this->fail(403, 'FORBIDDEN', 'Solo un Master Admin administra accesos.');
         }
         $this->actor = $user;

@@ -1,7 +1,7 @@
 // Usuarios y roles · pruebas de la lógica pura. Uso: node --test tests/frontend/users_roles_model.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTIONS, roleAccess, effectivePermissions, statusKind, accessKind, functionsOf, accessSummary, filterUsers, localDateTime, utcBounds, actionLabel, moduleLabel, isCritical, actorName, initials } from '../../src/views/usersRoles/model.mjs';
+import { SECTIONS, roleAccess, roleConfig, catalogRoles, isMaster, isAdminRole, effectivePermissions, statusKind, accessKind, functionsOf, accessSummary, filterUsers, localDateTime, utcBounds, actionLabel, moduleLabel, isCritical, actorName, initials } from '../../src/views/usersRoles/model.mjs';
 
 const users = [
   { id: 'a', name: 'Ana Admin', email: 'ana@x.invalid', position: 'Gerente', status: 'active', access_enabled: true, credential_state: 'local_validated', roles: ['Master Admin'], role_codes: ['master_admin'], permission_overrides: [] },
@@ -71,4 +71,18 @@ test('fechas UTC ↔ local, etiquetas y eventos críticos', () => {
   assert.equal(isCritical({ action: 'user.block', result: 'success' }), true); assert.equal(isCritical({ action: 'auth.login', result: 'error' }), true); assert.equal(isCritical({ action: 'auth.login', result: 'success' }), false);
   assert.equal(actorName({ actor_snapshot_name: 'Legado' }), 'Legado'); assert.equal(actorName({}), 'Sistema');
   assert.equal(initials('Ana María López'), 'AM');
+});
+
+test('Administrador = Master Admin (14 dic 2026): acceso total, catálogo integrado y configuración predeterminada', () => {
+  assert.deepEqual([isAdminRole('master_admin'), isAdminRole('legacy_role_admin'), isAdminRole('legacy_role_compras'), isAdminRole('buyer')], [true, true, false, false]);
+  assert.deepEqual([isMaster(['legacy_role_admin']), isMaster(['buyer', 'master_admin']), isMaster(['legacy_role_consulta']), isMaster([])], [true, true, false, false]);
+  const a = roleAccess('legacy_role_admin');
+  assert.deepEqual([a.sectionCount, a.canEdit, a.canManageUsers], [19, true, true]);
+  const def = { can_edit: false, can_manage_users: false, sections: { reportes: true } };
+  assert.equal(roleConfig({ configured: false, config: { sections: {} }, default_config: def }), def);
+  assert.equal(roleConfig({ configured: true, config: { sections: { clientes: true } }, default_config: null }).sections.clientes, true);
+  assert.equal(roleConfig({ configured: false, default_config: null }), null);
+  const items = [{ code: 'legacy_role_admin', users: 7 }, { code: 'master_admin', users: 1, merged_into: 'legacy_role_admin' }, { code: 'legacy_role_compras', users: 11 }];
+  assert.deepEqual(catalogRoles(items).map(r => [r.code, r.merged_users ?? null]), [['legacy_role_admin', 1], ['legacy_role_compras', null]]);
+  assert.deepEqual(catalogRoles([{ code: 'master_admin', users: 4, merged_into: null }, { code: 'buyer', users: 2 }]).map(r => r.code), ['master_admin', 'buyer'], 'sin Administrador importado, Master Admin sigue en el catálogo');
 });

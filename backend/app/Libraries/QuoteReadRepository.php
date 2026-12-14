@@ -187,7 +187,7 @@ final class QuoteReadRepository
                 GROUP_CONCAT(DISTINCT ro.code ORDER BY ro.code SEPARATOR ',') AS roles
             FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
             JOIN user_roles ur ON ur.user_id=u.id AND ur.organization_id=u.organization_id JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id
-            WHERE u.organization_id=? AND u.access_enabled=1 AND u.status_code='active' AND ro.code IN ('buyer','master_admin')
+            WHERE u.organization_id=? AND u.access_enabled=1 AND u.status_code='active' AND ro.code IN ('buyer','master_admin','legacy_role_admin')
             GROUP BY u.id,u.public_id,p.display_name,p.email,p.phone,p.position_title ORDER BY p.display_name", [$org]);
         $folios = [];
         foreach ($this->rows("SELECT SUBSTRING(folio,5,4) AS y,MAX(CAST(SUBSTRING(folio,10) AS UNSIGNED)) AS n FROM rfqs WHERE organization_id=? AND folio REGEXP '^RFQ-[0-9]{4}-[0-9]{1,9}$' GROUP BY y", [$org]) as $r) {
@@ -294,7 +294,7 @@ final class QuoteReadRepository
         // Tarjeta 6 · «Revisó» y «Autorizó»: usuarios activos con acceso (nombre y puesto).
         // can_sign: solo un Master Admin firma en SupplyFlow (validar, revisar y autorizar); se avisa al asignar a alguien más.
         $people = $this->rows("SELECT u.public_id AS id,p.display_name AS name,p.position_title AS position,
-              EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id WHERE ur.user_id=u.id AND ur.organization_id=u.organization_id AND ro.code='master_admin') AS can_sign
+              EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id=ur.role_id AND ro.organization_id=ur.organization_id WHERE ur.user_id=u.id AND ur.organization_id=u.organization_id AND ro.code IN ('master_admin','legacy_role_admin')) AS can_sign
             FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
             WHERE u.organization_id=? AND u.access_enabled=1 AND u.status_code='active' ORDER BY p.display_name,u.id", [$org]);
         foreach ($people as &$pp) { $pp['can_sign'] = (bool) $pp['can_sign']; } unset($pp);

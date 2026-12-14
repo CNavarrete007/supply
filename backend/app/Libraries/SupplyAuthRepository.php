@@ -171,17 +171,22 @@ final class SupplyAuthRepository
     }
 
     /**
-     * Códigos de configuración (`section.*`, `role.edit_records`, `role.manage_users`) de TODOS los roles del usuario.
+     * Códigos de configuración (`section.*`, `role.edit_records`, `role.manage_users`) de CADA rol del usuario (código de rol => códigos);
+     * un rol sin configuración registrada no aparece y ModuleAccess le aplica su predeterminada (14 dic 2026), si la tiene.
      *
-     * @return list<string>
+     * @return array<string,list<string>>
      */
     private function roleConfigCodes(int $orgId, int $userId): array
     {
-        $stmt = $this->db->prepare("SELECT DISTINCT p.code FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id AND rp.organization_id=ur.organization_id JOIN permissions p ON p.id=rp.permission_id WHERE ur.organization_id=? AND ur.user_id=? AND (p.code LIKE 'section.%' OR p.code IN ('role.edit_records','role.manage_users'))");
+        $stmt = $this->db->prepare("SELECT DISTINCT r.code AS role_code,p.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.organization_id=ur.organization_id JOIN role_permissions rp ON rp.role_id=ur.role_id AND rp.organization_id=ur.organization_id JOIN permissions p ON p.id=rp.permission_id WHERE ur.organization_id=? AND ur.user_id=? AND (p.code LIKE 'section.%' OR p.code IN ('role.edit_records','role.manage_users'))");
         try {
             $stmt->bind_param('ii', $orgId, $userId);
             $stmt->execute();
-            return array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'code');
+            $out = [];
+            foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+                $out[(string) $row['role_code']][] = (string) $row['code'];
+            }
+            return $out;
         } finally {
             $stmt->close();
         }
@@ -194,10 +199,22 @@ final class SupplyAuthRepository
         try {
             $stmt->bind_param('ii', $orgId, $userId);
             $stmt->execute();
-            return $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         } finally {
             $stmt->close();
         }
+        $alias = in_array(RoleWriteInput::MASTER, array_column($rows, 'code'), true) ? $this->adminAlias($orgId) : null;
+        return array_map(static fn ($r) => ['code' => (string) $r['code'], 'name' => $alias !== null && $r['code'] === RoleWriteInput::MASTER ? $alias : (string) $r['name']], $rows);
+    }
+
+    /**
+     * Nombre visible de Master Admin cuando la organización tiene «Administrador» del sistema original (legacy_role_admin): desde el
+     * 14 dic 2026 son el mismo rol (acceso total) y el catálogo solo muestra «Administrador». El código master_admin no cambia.
+     */
+    private function adminAlias(int $orgId): ?string
+    {
+        $r = $this->one('SELECT name FROM roles WHERE organization_id=? AND code=? LIMIT 1', 'is', [$orgId, RoleWriteInput::ADMIN]);
+        return $r ? (string) $r['name'] : null;
     }
 
     private function present(array $row, array $roles): array
@@ -243,6 +260,21 @@ final class SupplyAuthRepository
         foreach ($this->many('SELECT u.public_id,p.code,up.effect FROM user_permissions up JOIN users u ON u.id=up.user_id AND u.organization_id=up.organization_id JOIN permissions p ON p.id=up.permission_id WHERE up.organization_id=? ORDER BY p.code', 'i', [$orgId]) as $o) {
             $overrides[(string) $o['public_id']][] = ['code' => (string) $o['code'], 'effect' => (string) $o['effect']];
         }
+        $alias = $this->adminAlias($orgId);
+        if ($alias !== null) { // Master Admin se muestra como «Administrador» (mismo rol desde el 14 dic 2026); los códigos no cambian
+            foreach ($records as &$rec) {
+                if ($rec['roles'] && $rec['role_codes']) {
+                    $names = explode(' | ', (string) $rec['roles']);
+                    foreach (explode(' | ', (string) $rec['role_codes']) as $i => $code) {
+                        if ($code === RoleWriteInput::MASTER && isset($names[$i])) {
+                            $names[$i] = $alias;
+                        }
+                    }
+                    $rec['roles'] = implode(' | ', array_values(array_unique($names)));
+                }
+            }
+            unset($rec);
+        }
         return ['total' => (int) ($count['count'] ?? 0), 'items' => array_map(static fn ($r) => [
             'id' => $r['public_id'], 'name' => $r['display_name'], 'email' => $r['login_email'], 'position' => $r['position_title'], 'phone' => $r['phone'], 'status' => $r['status_code'], 'access_enabled' => (bool) $r['access_enabled'], 'credential_state' => $r['credential_state'], 'version' => (int) $r['row_version'], 'roles' => $r['roles'] ? explode(' | ', $r['roles']) : [], 'last_login_at' => $r['last_login_at'],
             'role_codes' => $r['role_codes'] ? explode(' | ', $r['role_codes']) : [], 'permission_overrides' => $overrides[(string) $r['public_id']] ?? [],
@@ -258,8 +290,21 @@ final class SupplyAuthRepository
             $permissions[(int) $p['role_id']][] = ['code' => (string) $p['code'], 'description' => (string) $p['description']];
         }
         // Misma forma que las respuestas de escritura de roles (10 dic 2026): versión (huella del contenido), configuración registrada e importado.
-        return array_map(static fn ($r) => RoleWriteInput::shape($r, $permissions[(int) $r['id']] ?? [], (int) $r['user_count']),
+        $items = array_map(static fn ($r) => RoleWriteInput::shape($r, $permissions[(int) $r['id']] ?? [], (int) $r['user_count']),
             $this->many('SELECT r.id,r.code,r.name,r.description,r.is_system,r.legacy_id,COUNT(ur.user_id) AS user_count FROM roles r LEFT JOIN user_roles ur ON ur.organization_id=r.organization_id AND ur.role_id=r.id WHERE r.organization_id=? GROUP BY r.id ORDER BY r.name', 'i', [$orgId]));
+        // 14 dic 2026: con «Administrador» del sistema original, Master Admin se integra a él en el catálogo (mismo acceso total).
+        $admin = null;
+        foreach ($items as $it) {
+            if ($it['code'] === RoleWriteInput::ADMIN) {
+                $admin = $it;
+            }
+        }
+        foreach ($items as &$it) {
+            $it['merged_into'] = $admin !== null && $it['code'] === RoleWriteInput::MASTER ? RoleWriteInput::ADMIN : null;
+            $it['display_name'] = $it['merged_into'] !== null ? (string) $admin['name'] : $it['name'];
+        }
+        unset($it);
+        return $items;
     }
 
     private function uuid(): string
