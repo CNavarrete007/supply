@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getSettings, getEmailLog, getWriteStatus, saveSettings, newKey, SETTINGS_LOGO_URL } from './settings/api';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, fieldLabel, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, MAX_CONDITIONS, EMAIL_LANGS, TOTAL_BASES,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME } from './settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_LOGO_NAME, identityIsImported, identityInitial } from './settings/settingsModel.mjs';
 import gerezLogoUrl from '../assets/grupo-gerez-logo.png';
 
 // DICCIONARIO DE TRADUCCIONES
@@ -43,9 +43,7 @@ const TEXTS = {
       noLogo: "Sin logotipo",
       logoHelp: "Se utilizará en la barra lateral, órdenes de compra y reportes.",
       deleteLogo: "Eliminar logotipo",
-      btnGerez: "Usar identidad Grupo Gerez",
-      gerezHelp: "Llena el nombre, el texto inferior, la empresa contratista y el logotipo de Grupo Gerez. No guarda nada hasta que presiones «Guardar identidad e idiomas».",
-      gerezFilled: "Se llenaron los datos y el logotipo de Grupo Gerez. Revísalos y presiona «Guardar identidad e idiomas» para guardarlos en MariaDB.",
+      defaultNote: "Identidad predeterminada: Grupo Gerez. En MariaDB sigue la identidad importada del sistema original ({0}); «Guardar identidad e idiomas» la reemplaza por esta.",
       gerezError: "No se pudo cargar el logotipo de Grupo Gerez; recarga la página e inténtalo de nuevo.",
       formatsTitle: "Idioma de formatos generados",
       formatsSub: "Define el idioma por defecto y permite cambiarlo antes de abrir, imprimir o descargar cada formato.",
@@ -241,9 +239,7 @@ const TEXTS = {
       noLogo: "No logo",
       logoHelp: "Will be used in the sidebar, purchase orders, and reports.",
       deleteLogo: "Delete logo",
-      btnGerez: "Use Grupo Gerez identity",
-      gerezHelp: "Fills in the Grupo Gerez name, subtitle, contractor company and logo. Nothing is saved until you press «Save Identity & Languages».",
-      gerezFilled: "The Grupo Gerez data and logo were filled in. Review them and press «Save Identity & Languages» to store them in MariaDB.",
+      defaultNote: "Default identity: Grupo Gerez. MariaDB still holds the identity imported from the original system ({0}); «Save Identity & Languages» replaces it with this one.",
       gerezError: "The Grupo Gerez logo could not be loaded; reload the page and try again.",
       formatsTitle: "Generated Formats Language",
       formatsSub: "Set default language and allow changing it before opening, printing, or downloading each format.",
@@ -430,6 +426,9 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   const [msg, setMsg] = useState({});
   const [logoFile, setLogoFile] = useState(null);
   const [logoRemoved, setLogoRemoved] = useState(false);
+  // Identidad predeterminada de Grupo Gerez: la guardada es la importada (Supply Base) y nunca se guardó desde SupplyFlow.
+  const [identityDefault, setIdentityDefault] = useState(false);
+  const [defaultLogo, setDefaultLogo] = useState(false); // el globo se sube al guardar si no se eligió ni eliminó otro logotipo
   const [logoMissing, setLogoMissing] = useState(false);
   const settings = load.data;
   const currencies = settings?.currencies || [];
@@ -449,25 +448,17 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   const handleLogoUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    setLogoFile(file); setLogoRemoved(false); setTabMsg('identity', null);
+    setLogoFile(file); setLogoRemoved(false); setDefaultLogo(false); setTabMsg('identity', null);
     const reader = new FileReader();
     reader.onloadend = () => setIdentityForm((prev) => ({ ...prev, logotipoUrl: reader.result }));
     reader.readAsDataURL(file);
   };
 
-  // «Usar identidad Grupo Gerez»: llena los 3 campos y el logotipo institucional (PNG del proyecto) como si se hubiera elegido el
-  // archivo; se guarda solo con «Guardar identidad e idiomas» (mismo POST multipart, CSRF, If-Match, Idempotency-Key y bitácora).
-  const handleUseGerez = async () => {
-    try {
-      const res = await fetch(gerezLogoUrl);
-      if (!res.ok) throw new Error(String(res.status));
-      const file = new File([await res.blob()], GEREZ_LOGO_NAME, { type: 'image/png' });
-      setIdentityForm((prev) => ({ ...prev, ...GEREZ_IDENTITY, logotipoUrl: gerezLogoUrl }));
-      setLogoFile(file); setLogoRemoved(false); setLogoMissing(false); setLogoKey((n) => n + 1);
-      setTabMsg('identity', { kind: 'info', text: t.tab1.gerezFilled });
-    } catch {
-      setTabMsg('identity', { kind: 'error', text: t.tab1.gerezError });
-    }
+  // Logotipo predeterminado (globo de Grupo Gerez) como archivo para el POST multipart.
+  const gerezLogoFile = async () => {
+    const res = await fetch(gerezLogoUrl);
+    if (!res.ok) throw new Error(String(res.status));
+    return new File([await res.blob()], GEREZ_LOGO_NAME, { type: 'image/png', lastModified: 0 }); // fijo: reintentar usa la misma clave
   };
 
   // Logotipo guardado: se descarga con fetch (sin caché) y se muestra como blob. Con <img src="/api/v1/settings/logo"> el navegador
@@ -487,7 +478,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
 
   const handleRemoveLogo = () => {
     setIdentityForm((prev) => ({ ...prev, logotipoUrl: null }));
-    setLogoFile(null); setLogoRemoved(true); setTabMsg('identity', null);
+    setLogoFile(null); setLogoRemoved(true); setDefaultLogo(false); setTabMsg('identity', null);
   };
 
   // Vuelve a leer MariaDB y reemplaza SOLO la pestaña indicada (las demás conservan lo que se esté capturando).
@@ -496,7 +487,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     const from = { identity: identityFrom, params: paramsFrom, approvals: approvalFrom, conditions: conditionsFrom, email: emailFrom }[section];
     const fresh = from(d);
     setOrig((prev) => ({ ...(prev || {}), [section]: fresh }));
-    if (section === 'identity') { setIdentityForm(fresh); setLogoFile(null); setLogoRemoved(false); setLogoMissing(false); setLogoKey((n) => n + 1); }
+    if (section === 'identity') {
+      const def = identityIsImported(d);
+      setIdentityForm(def ? { ...identityInitial(d), logotipoUrl: gerezLogoUrl } : fresh); setIdentityDefault(def); setDefaultLogo(def);
+      setLogoFile(null); setLogoRemoved(false); setLogoMissing(false); setLogoKey((n) => n + 1);
+    }
     if (section === 'params') setParamsForm(fresh);
     if (section === 'approvals') setApprovalForm(fresh);
     if (section === 'conditions') setConditions(fresh);
@@ -543,13 +538,18 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     }
   };
 
-  const handleSaveIdentity = (e) => {
+  const handleSaveIdentity = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    let file = logoFile;
+    if (!file && !logoRemoved && defaultLogo) { // identidad predeterminada: se guarda también el globo de Grupo Gerez
+      try { file = await gerezLogoFile(); } catch { setTabMsg('identity', { kind: 'error', text: t.tab1.gerezError }); return; }
+    }
     const { logotipoUrl, ...fields } = identityForm;
     const { logotipoUrl: _o, ...origFields } = orig?.identity || {};
-    const changes = [...changedFields(origFields, fields), ...(logoFile || logoRemoved ? [fieldLabel('logotipoUrl')] : [])];
-    const logoAction = logoFile ? 'replace' : logoRemoved ? 'remove' : 'keep';
-    finishSave('identity', t.tab1.visualTitle, validateIdentity(identityForm, { logoFile }), changes, identityPayload(identityForm, logoAction), logoFile);
+    const changes = [...changedFields(origFields, fields), ...(file || logoRemoved ? [fieldLabel('logotipoUrl')] : [])];
+    const logoAction = file ? 'replace' : logoRemoved ? 'remove' : 'keep';
+    finishSave('identity', t.tab1.visualTitle, validateIdentity(identityForm, { logoFile: file }), changes, identityPayload(identityForm, logoAction), file);
   };
 
   // --- ESTADOS DE TARJETA 2 (MATRIZ DE PARÁMETROS) ---
@@ -711,7 +711,9 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     getSettings(c.signal).then((d) => {
       if (c.signal.aborted) return;
       const o = { identity: identityFrom(d), params: paramsFrom(d), approvals: approvalFrom(d), conditions: conditionsFrom(d), email: emailFrom(d) };
-      setOrig(o); setIdentityForm(o.identity); setParamsForm(o.params); setApprovalForm(o.approvals); setConditions(o.conditions); setEmailConfig(o.email);
+      const def = identityIsImported(d);
+      setIdentityDefault(def); setDefaultLogo(def);
+      setOrig(o); setIdentityForm(def ? { ...identityInitial(d), logotipoUrl: gerezLogoUrl } : o.identity); setParamsForm(o.params); setApprovalForm(o.approvals); setConditions(o.conditions); setEmailConfig(o.email);
       setLogoFile(null); setLogoRemoved(false); setLogoMissing(false); setMsg({}); pendingKeys.current = {}; setVer(d.versions || {});
       setLoad({ status: 'ready', data: d, error: null });
     }).catch((e) => { if (!c.signal.aborted) setLoad({ status: 'error', data: null, error: e }); });
@@ -951,20 +953,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                   </div>
                 </div>
 
-                {/* Identidad institucional de Grupo Gerez (llena el formulario; se guarda con el botón de la pestaña) */}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-                  <button
-                    type="button"
-                    data-testid="cfg-use-gerez"
-                    onClick={handleUseGerez}
-                    disabled={!ready || saving === 'identity'}
-                    className="shrink-0 inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-300 hover:border-orange-400 hover:bg-orange-50 text-slate-800 font-extrabold text-xs rounded-xl transition-colors shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <img src={gerezLogoUrl} alt="" className="w-5 h-5 rounded object-contain" />
-                    {t.tab1.btnGerez}
-                  </button>
-                  <p className="text-[10px] text-slate-500 font-medium leading-relaxed">{t.tab1.gerezHelp}</p>
-                </div>
+                {identityDefault && (
+                  <p data-testid="cfg-identity-default" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] font-medium leading-relaxed text-slate-600">
+                    {t.tab1.defaultNote.replace('{0}', orig?.identity?.nombreSistema || '—')}
+                  </p>
+                )}
               </div>
             </div>
 

@@ -76,7 +76,26 @@ function png(w, h, rgb) {
     check('sin aviso verde superior con el guardado habilitado', (await T('cfg-status').count()) === 0 && !/datos de mariadb/i.test(flat(await T('cfg-root').innerText())));
     await shot('banner');
 
-    // ---- Pestaña 1: nombre, idioma y logotipo ----
+    // ---- Pestaña 1: identidad predeterminada de Grupo Gerez (la sembrada es la «importada»: sin usuario en updated_by) ----
+    const gerezPng = require('fs').readFileSync(path.join(__dirname, '..', '..', 'src', 'assets', 'grupo-gerez-logo.png'));
+    check('identidad importada en MariaDB (sin usuario que la guardara)', !s0.meta.legacy_branding?.updated_by && s0.identity.system_name !== 'GRUPO GEREZ', JSON.stringify(s0.meta.legacy_branding));
+    check('la pestaña 1 abre con Grupo Gerez (nombre, texto inferior y empresa) sin guardar nada', await val('nombreSistema') === 'GRUPO GEREZ' && await val('textoInferior') === 'Customs & Logistics Worldwide'
+      && await val('empresaContratista') === 'Trámites Aduanales Gerez S.C.' && posts.length === 0);
+    check('nota de identidad predeterminada con el nombre importado', (await T('cfg-identity-default').innerText()).includes(s0.identity.system_name)
+      && await page.locator('img[alt="Logotipo Principal"]').evaluate(img => img.complete && img.naturalWidth === 512));
+    await shot('tab1_default');
+    await T('cfg-save-identity').click();
+    const mg = await saved('identity'); const sg = await api('/api/v1/settings'); const pg = posts.at(-1);
+    check('Guardar: Grupo Gerez queda en MariaDB (GET /settings) con su usuario', await kind('identity') === 'success' && mg.includes('Guardado en MariaDB: la identidad e idiomas')
+      && sg.identity.system_name === 'GRUPO GEREZ' && sg.identity.slogan === 'Customs & Logistics Worldwide' && sg.identity.company === 'Trámites Aduanales Gerez S.C.' && !!sg.meta.legacy_branding?.updated_by, mg);
+    check('identidad: POST multipart con CSRF, If-Match de su versión e Idempotency-Key', pg.path === '/api/v1/settings/identity' && pg.type.startsWith('multipart/form-data') && pg.csrf
+      && pg.ifMatch === `"${s0.versions.identity}"` && /^[0-9a-f-]{36}$/.test(pg.key) && pg.status === 200, JSON.stringify(pg));
+    const servedG = await page.request.get(UI + '/api/v1/settings/logo');
+    check('Grupo Gerez: /settings/logo devuelve exactamente el PNG del globo', servedG.status() === 200 && Buffer.compare(await servedG.body(), gerezPng) === 0);
+    check('tras guardar: muestra el globo guardado y ya no la nota de identidad predeterminada', await logoWidth(512) && (await T('cfg-identity-default').count()) === 0);
+    await shot('tab1_gerez');
+
+    // ---- Pestaña 1: nombre, idioma y logotipo (reemplazar el logotipo guardado) ----
     await page.locator('[name=nombreSistema]').fill('SupplyFlow QA Guardado');
     await page.locator('[name=idiomaProveedores]').selectOption(s0.identity.supplier_document_language === 'en' ? 'Español' : 'English');
     const logo = png(6, 4, [190, 30, 45]);
@@ -86,17 +105,15 @@ function png(w, h, rgb) {
     const s1 = await api('/api/v1/settings');
     const p1 = posts.at(-1);
     check('identidad: «Guardado en MariaDB» y GET /settings con el nombre y el idioma nuevos', await kind('identity') === 'success' && m1.includes('Guardado en MariaDB: la identidad e idiomas')
-      && s1.identity.system_name === 'SupplyFlow QA Guardado' && s1.identity.supplier_document_language !== s0.identity.supplier_document_language && s1.identity.logo.configured === true, m1);
-    check('identidad: POST multipart con CSRF, If-Match de su versión e Idempotency-Key', p1.path === '/api/v1/settings/identity' && p1.type.startsWith('multipart/form-data') && p1.csrf
-      && p1.ifMatch === `"${s0.versions.identity}"` && /^[0-9a-f-]{36}$/.test(p1.key) && p1.status === 200, JSON.stringify(p1));
+      && s1.identity.system_name === 'SupplyFlow QA Guardado' && s1.identity.slogan === 'Customs & Logistics Worldwide' && s1.identity.supplier_document_language !== s0.identity.supplier_document_language && s1.identity.logo.configured === true, m1);
+    check('identidad: el segundo guardado lleva la versión nueva (If-Match)', p1.ifMatch === `"${sg.versions.identity}"` && p1.key !== pg.key && p1.status === 200, JSON.stringify(p1));
     const served = await page.request.get(UI + '/api/v1/settings/logo');
     check('logotipo: /settings/logo devuelve exactamente la imagen elegida', served.status() === 200 && Buffer.compare(await served.body(), logo) === 0);
-    await page.waitForTimeout(400);
-    check('logotipo: la pantalla muestra el archivo guardado', await logoWidth(6));
+    check('logotipo: la pantalla muestra el archivo nuevo (no el globo anterior)', await logoWidth(6));
     check('identidad: el formulario quedó con lo guardado', await val('nombreSistema') === 'SupplyFlow QA Guardado');
     await shot('tab1');
     await T('cfg-save-identity').click();
-    check('identidad: volver a guardar sin cambios → «Sin cambios por guardar» sin llamar a la API', (await msg('identity')).includes('Sin cambios por guardar') && posts.length === 1);
+    check('identidad: volver a guardar sin cambios → «Sin cambios por guardar» sin llamar a la API', (await msg('identity')).includes('Sin cambios por guardar') && posts.length === 2);
 
     // Otra sesión guarda la pestaña 5 mientras aquí se trabaja en otras pestañas (el formulario 5 de esta pantalla queda atrasado).
     const csrf0 = (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
@@ -169,24 +186,6 @@ function png(w, h, rgb) {
     check('reintento: misma Idempotency-Key y el servidor no guarda dos veces («solicitud repetida»)', retry.key === lost.key && retry.status === 200 && m5b.includes('solicitud repetida')
       && s5.email.process_updates === !s0.email.process_updates && s5.email.reply_to === 'compras.qa@supplyflow.invalid' && s5.email.max_recipients === 33, m5b);
     await shot('tab5');
-
-    // ---- Pestaña 1: «Usar identidad Grupo Gerez» llena los datos y el logotipo institucional; se guarda con el botón de la pestaña ----
-    await tab(1);
-    const nPosts = posts.length;
-    await T('cfg-use-gerez').click();
-    await T('cfg-msg-identity').filter({ hasText: 'Grupo Gerez' }).waitFor({ timeout: 10000 });
-    check('Grupo Gerez: llena nombre, texto inferior y empresa sin guardar todavía', await val('nombreSistema') === 'GRUPO GEREZ' && await val('textoInferior') === 'Customs & Logistics Worldwide'
-      && await val('empresaContratista') === 'Trámites Aduanales Gerez S.C.' && posts.length === nPosts && (await msg('identity')).includes('presiona «Guardar identidad e idiomas»'));
-    check('Grupo Gerez: vista previa del logotipo del globo', await page.locator('img[alt="Logotipo Principal"]').evaluate(img => img.complete && img.naturalWidth === 512));
-    await T('cfg-save-identity').click();
-    const mg = await saved('identity'); const sg = await api('/api/v1/settings');
-    const gerezPng = require('fs').readFileSync(path.join(__dirname, '..', '..', 'src', 'assets', 'grupo-gerez-logo.png'));
-    const servedG = await page.request.get(UI + '/api/v1/settings/logo');
-    check('Grupo Gerez: guardado en MariaDB (GET /settings) con los 3 datos', await kind('identity') === 'success' && sg.identity.system_name === 'GRUPO GEREZ'
-      && sg.identity.slogan === 'Customs & Logistics Worldwide' && sg.identity.company === 'Trámites Aduanales Gerez S.C.' && posts.at(-1).path === '/api/v1/settings/identity' && posts.at(-1).status === 200, mg);
-    check('Grupo Gerez: /settings/logo devuelve exactamente el PNG del globo', servedG.status() === 200 && Buffer.compare(await servedG.body(), gerezPng) === 0);
-    check('Grupo Gerez: tras guardar, la pantalla muestra el globo guardado (no el logotipo anterior)', await logoWidth(512));
-    await shot('tab1_gerez');
 
     // ---- Inglés ----
     await page.locator('header button').filter({ hasText: 'English' }).click(); await page.waitForTimeout(300);

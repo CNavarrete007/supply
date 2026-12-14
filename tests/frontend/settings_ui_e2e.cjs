@@ -68,15 +68,24 @@ async function login(page, email) {
 
     // ---- Pestaña 1 ----
     const val = n => page.locator(`[name=${n}]`).inputValue();
-    check('identidad = MariaDB (nombre, texto inferior y empresa)', await val('nombreSistema') === s.identity.system_name && await val('textoInferior') === s.identity.slogan && await val('empresaContratista') === s.identity.company);
+    // Identidad importada (nunca guardada desde SupplyFlow): la pestaña abre con la predeterminada de Grupo Gerez; guardada: la de MariaDB.
+    const imported = !s.meta?.legacy_branding?.updated_by;
+    const idExp = imported ? ['GRUPO GEREZ', 'Customs & Logistics Worldwide', 'Trámites Aduanales Gerez S.C.'] : [s.identity.system_name, s.identity.slogan, s.identity.company];
+    check(imported ? 'identidad importada: abre con la predeterminada de Grupo Gerez y la nota' : 'identidad = MariaDB (nombre, texto inferior y empresa)',
+      await val('nombreSistema') === idExp[0] && await val('textoInferior') === idExp[1] && await val('empresaContratista') === idExp[2]
+      && (await T('cfg-identity-default').count()) === (imported ? 1 : 0));
     check('idiomas de formatos = MariaDB', await val('idiomaPredeterminado') === LANG[s.identity.document_language] && await val('idiomaClientes') === LANG[s.identity.client_document_language] && await val('idiomaProveedores') === LANG[s.identity.supplier_document_language]);
-    if (s.identity.logo.configured) {
+    if (imported) {
+      check('identidad importada: vista previa del globo de Grupo Gerez', await page.locator('img[alt="Logotipo Principal"]').evaluate(img => img.complete && img.naturalWidth === 512));
+    } else if (s.identity.logo.configured) {
       const okImg = await page.waitForFunction(() => { const i = document.querySelector('[data-testid=cfg-logo]'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 }).then(() => true, () => false);
       const missing = (await page.locator('main').innerText()).includes('archivo no disponible en este equipo');
       check('logotipo registrado: se muestra el archivo verificado (o aviso si no está en el equipo)', okImg || missing);
     }
     await save('Guardar identidad e idiomas');
-    check('Guardar sin cambios: "Sin cambios por guardar"', (await msg('identity')).includes('Sin cambios por guardar'));
+    const m0 = await msg('identity');
+    check(imported ? 'Guardar la predeterminada sin cuenta: validada y NO guardada (nombre, empresa y logotipo)' : 'Guardar sin cambios: "Sin cambios por guardar"',
+      imported ? m0.includes('Datos validados, pero no se guardó la identidad e idiomas') && m0.includes('Nombre mostrado en el sistema') && m0.includes('Logotipo') : m0.includes('Sin cambios por guardar'), m0);
     await page.locator('[name=nombreSistema]').fill('SISTEMA QA EDITADO');
     await page.locator('[name=idiomaProveedores]').selectOption(s.identity.supplier_document_language === 'en' ? 'Español' : 'English');
     await save('Guardar identidad e idiomas');

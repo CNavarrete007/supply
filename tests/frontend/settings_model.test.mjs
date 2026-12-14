@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, RULE_YES, RULE_NO, MAX_CONDITIONS,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME } from '../../src/views/settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME, identityIsImported, identityInitial } from '../../src/views/settings/settingsModel.mjs';
 
 const SETTINGS = {
   identity: { system_name: 'SUPPLYFLOW QA', slogan: 'COMPRAS QA', company: 'EMPRESA QA', document_language: 'es', client_document_language: 'en', supplier_document_language: 'es', logo: { configured: true, quarantined: false } },
@@ -160,4 +160,18 @@ test('identidad Grupo Gerez: valores institucionales válidos y logotipo PNG del
   assert.ok(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'firma PNG');
   assert.ok(png.length <= 2 * 1024 * 1024 && png.readUInt32BE(16) <= 4096 && png.readUInt32BE(20) <= 4096, 'dentro de los límites del servidor');
   assert.ok(!/tEXt|zTXt|iTXt|eXIf/.test(png.toString('latin1')), 'sin metadatos de texto ni EXIF');
+});
+
+test('identidad predeterminada: Grupo Gerez solo mientras la identidad sea la importada (sin usuario que la guardara)', () => {
+  const imported = { ...SETTINGS, meta: { legacy_branding: { updated_at: '2026-01-01 00:00:00', updated_by: null } } };
+  const saved = { ...SETTINGS, meta: { legacy_branding: { updated_at: '2026-12-14 19:00:00', updated_by: 'QA Admin A' } } };
+  assert.equal(identityIsImported(imported), true);
+  assert.equal(identityIsImported({ ...SETTINGS, meta: {} }), true, 'sin grupo legacy_branding');
+  assert.equal(identityIsImported(saved), false);
+  assert.equal(identityIsImported(null), false);
+  const def = identityInitial(imported);
+  assert.equal(def.nombreSistema, 'GRUPO GEREZ'); assert.equal(def.textoInferior, 'Customs & Logistics Worldwide'); assert.equal(def.empresaContratista, 'Trámites Aduanales Gerez S.C.');
+  assert.equal(def.idiomaProveedores, identityFrom(imported).idiomaProveedores, 'los idiomas siguen siendo los de MariaDB');
+  assert.deepEqual(identityInitial(saved), identityFrom(saved), 'lo guardado desde SupplyFlow manda');
+  assert.equal(changedFields(identityFrom(imported), def).length, 3, 'Guardar detecta los 3 datos de Grupo Gerez frente a MariaDB');
 });

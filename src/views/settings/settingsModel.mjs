@@ -13,9 +13,9 @@ export const RULE_YES = 'Sí, aplicar automáticamente';
 export const RULE_NO = 'No, requerir siempre 3 firmas';
 export const MAX_CONDITIONS = 8;
 /**
- * Identidad institucional de Grupo Gerez (la misma que muestran la barra lateral y los formatos) para el botón «Usar identidad Grupo
- * Gerez» de la pestaña 1 (pedido del usuario, 14 dic 2026). Solo llena el formulario; se guarda con «Guardar identidad e idiomas».
- * El logotipo es src/assets/grupo-gerez-logo.png (globo de image_923273.svg, 512 px, PNG sin metadatos).
+ * Identidad institucional de Grupo Gerez (la misma que muestran la barra lateral y los formatos): identidad PREDETERMINADA de la
+ * pestaña 1 (pedido del usuario, 14 dic 2026: «que por default ya aparezca la identidad de Grupo Gerez»). Se guarda con «Guardar
+ * identidad e idiomas». El logotipo es src/assets/grupo-gerez-logo.png (globo de image_923273.svg, 512 px, PNG sin metadatos).
  */
 export const GEREZ_IDENTITY = Object.freeze({ nombreSistema: 'GRUPO GEREZ', textoInferior: 'Customs & Logistics Worldwide', empresaContratista: 'Trámites Aduanales Gerez S.C.' });
 export const GEREZ_LOGO_NAME = 'grupo-gerez-logo.png';
@@ -30,6 +30,16 @@ export function identityFrom(s) {
   const i = s?.identity || {};
   return { nombreSistema: str(i.system_name), textoInferior: str(i.slogan), empresaContratista: str(i.company),
     idiomaPredeterminado: langLabel(i.document_language), idiomaClientes: langLabel(i.client_document_language), idiomaProveedores: langLabel(i.supplier_document_language), logotipoUrl: null };
+}
+/**
+ * La identidad nunca se guardó desde SupplyFlow: es la configuración importada del sistema original (Supply Base), sin usuario en
+ * `organization_settings.updated_by` del grupo legacy_branding (o el grupo no existe). Entonces la pestaña 1 abre con Grupo Gerez.
+ */
+export const identityIsImported = s => !!s && !s.meta?.legacy_branding?.updated_by;
+/** Formulario inicial de la pestaña 1: lo guardado en SupplyFlow o, si la identidad es la importada, la predeterminada de Grupo Gerez. */
+export function identityInitial(s) {
+  const f = identityFrom(s);
+  return identityIsImported(s) ? { ...f, ...GEREZ_IDENTITY } : f;
 }
 export function paramsFrom(s) {
   const p = s?.parameters || {};

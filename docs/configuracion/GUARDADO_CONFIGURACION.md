@@ -35,26 +35,33 @@ Efectos en otros módulos:
   pestaña. La barra lateral y los formatos impresos (OC, entrega, reportes) siguen con la identidad fija de Grupo Gerez; el usuario
   eligió mantener fija la barra lateral (14 dic 2026).
 
-### Botón «Usar identidad Grupo Gerez» (pestaña 1, 14 dic 2026)
+### Identidad predeterminada: Grupo Gerez (pestaña 1, 14 dic 2026)
 
 La configuración importada del sistema original trae la identidad de **Supply Base** (nombre «SUPPLY BASE SERVICES OFFSHORE DE
-MEXICO», su texto inferior, «SUPPLY BASE SERVICES DE MEXICO» y su logotipo). A petición del usuario, la pestaña 1 tiene el botón
-**«Usar identidad Grupo Gerez»**, que llena:
+MEXICO», su texto inferior, «SUPPLY BASE SERVICES DE MEXICO» y su logotipo). A petición del usuario («que por default ya aparezca
+la identidad de Grupo Gerez»), **Grupo Gerez es la identidad predeterminada**:
 
-| Campo | Valor |
+| Campo | Valor predeterminado |
 | --- | --- |
 | Nombre mostrado en el sistema | `GRUPO GEREZ` |
 | Texto inferior / descripción | `Customs & Logistics Worldwide` |
 | Nombre de la empresa contratista | `Trámites Aduanales Gerez S.C.` |
 | Logotipo principal | El globo de Grupo Gerez: `src/assets/grupo-gerez-logo.png` (sacado de `image_923273.svg`, 512 × 506 px, PNG sin metadatos, 189 KB) |
 
-El botón **no guarda nada**: llena el formulario y muestra «Revísalos y presiona «Guardar identidad e idiomas»». Al presionar ese
-botón se guarda como cualquier cambio de la pestaña (mismo POST multipart, CSRF, If-Match, Idempotency-Key y bitácora
-`settings.identity.update`, que registra los valores anteriores de Supply Base). El logotipo de Supply Base deja de estar vinculado,
-pero su archivo no se borra.
+Cómo funciona:
 
-**En tu PC:** abre Configuración → Identidad y formatos → «Usar identidad Grupo Gerez» → revisa los datos → «Guardar identidad e
-idiomas». Debe aparecer «✅ Guardado en MariaDB: la identidad e idiomas» y el recuadro del logotipo muestra el globo.
+- Si la identidad en MariaDB **nunca se guardó desde SupplyFlow** (la importada: el grupo `legacy_branding` sin usuario en
+  `organization_settings.updated_by`, o sin grupo), la pestaña 1 **abre ya con Grupo Gerez** y su globo, con la nota «Identidad
+  predeterminada: Grupo Gerez. En MariaDB sigue la identidad importada del sistema original (…)». Los idiomas siguen siendo los de
+  MariaDB.
+- Al presionar «Guardar identidad e idiomas» se guarda tal cual (mismo POST multipart con el globo, CSRF, If-Match,
+  Idempotency-Key y bitácora `settings.identity.update`, que registra los valores anteriores). Desde ese momento la pestaña muestra
+  **lo guardado** y la nota desaparece. El logotipo de Supply Base deja de estar vinculado, pero su archivo no se borra.
+- Si la identidad **ya se guardó desde SupplyFlow** (como en la PC del usuario, que guardó Grupo Gerez el 14 dic 2026), la
+  pestaña muestra exactamente lo guardado; nada se sobrescribe por sí solo.
+- Sin la cuenta `settingswrite` o con un rol de consulta, la pestaña muestra igualmente Grupo Gerez, y «Guardar» explica que no se
+  guardó.
+- El botón «Usar identidad Grupo Gerez» de la versión anterior **se quitó**: ya no hace falta.
 
 El recuadro del logotipo guardado se descarga ahora sin caché (`fetch` con `cache: 'no-store'`). Antes, al reemplazar el logotipo,
 el navegador podía seguir mostrando el anterior porque la dirección `/api/v1/settings/logo` no cambia.
@@ -302,14 +309,17 @@ automáticamente si existe su secreto.
   - Logotipo: reemplazar, reutilizar y eliminar.
   - Política: v2, v3 desactivada, anteriores intactas, y que Cotizaciones aplica la más reciente.
   - Bitácora.
-- `tests/frontend/settings_write_ui_e2e.cjs`: **30/30**. Guarda las 5 pestañas desde los botones y revisa:
+- `tests/frontend/settings_write_ui_e2e.cjs`: **32/32**. Guarda las 5 pestañas desde los botones y revisa:
   - Sin aviso verde superior con el guardado habilitado (español e inglés).
   - Encabezados del POST, logotipo servido y política v2.
-  - «Usar identidad Grupo Gerez»: llena los 3 datos sin guardar, guarda, `/settings/logo` devuelve exactamente el PNG del globo y la
-    pantalla muestra el globo (no el logotipo anterior).
+  - Identidad predeterminada: con la identidad importada la pestaña abre con Grupo Gerez y la nota sin llamar a la API; «Guardar»
+    la deja en MariaDB con usuario, `/settings/logo` devuelve exactamente el PNG del globo, la pantalla lo muestra y la nota desaparece;
+    después, un logotipo nuevo se ve en lugar del globo.
   - Conflicto con «Recargar pestaña», también en una pestaña que otra sesión guardó mientras se trabajaba en otras.
   - Respuesta perdida y reintento con la misma clave.
-- `tests/frontend/settings_ui_e2e.cjs` (**52/52**): modo «no habilitado en este equipo», sin escrituras.
+- `tests/frontend/settings_ui_e2e.cjs` (**53/53** con la identidad importada): modo «no habilitado en este equipo», sin escrituras;
+  comprueba Grupo Gerez predeterminado y que «Guardar» lo valida sin guardarlo.
 - `tests/settings_http_check.py` (**20/20**): lectura y `versions`.
 - `tests/settingswrite_contract_check.py` (**24/24**): el contrato PHP es igual al de `provision.py`, y overlay y scripts lo incluyen.
-- `tests/frontend/settings_model.test.mjs` (**13**; incluye los valores de Grupo Gerez y que el PNG cumple los límites del servidor).
+- `tests/frontend/settings_model.test.mjs` (**14**; incluye los valores de Grupo Gerez, cuándo son predeterminados y que el PNG
+  cumple los límites del servidor).
