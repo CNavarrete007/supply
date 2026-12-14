@@ -70,9 +70,9 @@ function png(w, h, rgb) {
     check('write-status habilitado en el entorno sintético', ws.enabled === true && ws.code === 'OK' && ws.can_write === true, JSON.stringify(ws));
     const s0 = await api('/api/v1/settings');
     await page.locator('nav button').filter({ hasText: /Configuración$/ }).click();
-    await T('cfg-status').and(page.locator('[data-mode=enabled]')).waitFor({ timeout: 20000 });
-    const banner = flat(await T('cfg-status').innerText());
-    check('aviso verde: «Datos de MariaDB» y «Guardar» guarda cada pestaña', /^datos de mariadb /i.test(banner) && !/solo lectura/i.test(banner) && banner.includes('guarda cada pestaña en MariaDB'), banner);
+    await T('cfg-root').and(page.locator('[data-write-mode=enabled]')).waitFor({ timeout: 20000 });
+    await T('cfg-save-identity').waitFor({ timeout: 20000 });
+    check('sin aviso verde superior con el guardado habilitado', (await T('cfg-status').count()) === 0 && !/datos de mariadb/i.test(flat(await T('cfg-root').innerText())));
     await shot('banner');
 
     // ---- Pestaña 1: nombre, idioma y logotipo ----
@@ -171,8 +171,8 @@ function png(w, h, rgb) {
 
     // ---- Inglés ----
     await page.locator('header button').filter({ hasText: 'English' }).click(); await page.waitForTimeout(300);
-    const en = flat(await T('cfg-status').innerText());
-    check('inglés: aviso «MariaDB data» con guardado', /^mariadb data /i.test(en) && !/read-only/i.test(en) && en.includes('stores each tab in MariaDB'), en);
+    await T('cfg-root').locator('h2').filter({ hasText: /^Settings$/ }).waitFor({ timeout: 10000 });
+    check('inglés: tampoco hay aviso superior con el guardado habilitado', (await T('cfg-status').count()) === 0 && !/mariadb data/i.test(flat(await T('cfg-root').innerText())));
     await page.locator('header button').filter({ hasText: 'Español' }).click();
     check('cada POST de la pantalla llevó CSRF, If-Match e Idempotency-Key', posts.every(p => p.csrf && /^"[a-f0-9]{32}"$/.test(p.ifMatch) && p.key));
   } catch (err) {

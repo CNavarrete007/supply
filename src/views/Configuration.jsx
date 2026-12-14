@@ -13,10 +13,7 @@ const TEXTS = {
     statusError: "No se pudo leer la configuración de MariaDB.",
     statusReady: "Datos de MariaDB (solo lectura)",
     statusReadyNote: "Los valores provienen de organization_settings. \"Guardar\" valida los datos, pero no los guarda: el guardado de Configuración no está habilitado en este equipo (falta activar la cuenta de escritura settingswrite con SupplyFlow-Activate-Settings.ps1).",
-    statusWrite: "Datos de MariaDB",
-    statusWriteNote: "Los valores provienen de organization_settings. \"Guardar\" guarda cada pestaña en MariaDB con bitácora; los cambios de la pestaña 3 crean una versión nueva de la política de aprobación que Cotizaciones aplica desde hoy.",
     statusRoleNote: "Los valores provienen de organization_settings. Tu rol solo consulta Configuración: \"Guardar\" valida los datos, pero no los guarda.",
-    statusCheckingNote: "Los valores provienen de organization_settings. Comprobando si el guardado está habilitado en este equipo…",
     statusUnknownNote: "Los valores provienen de organization_settings. No se pudo comprobar si el guardado está habilitado: recarga la página.",
     saving: "Guardando en MariaDB…",
     reloadTab: "Recargar pestaña",
@@ -210,10 +207,7 @@ const TEXTS = {
     statusError: "The settings could not be read from MariaDB.",
     statusReady: "MariaDB data (read-only)",
     statusReadyNote: "Values come from organization_settings. \"Save\" validates the data but does not store it: saving Settings is not enabled on this computer (activate the settingswrite account with SupplyFlow-Activate-Settings.ps1).",
-    statusWrite: "MariaDB data",
-    statusWriteNote: "Values come from organization_settings. \"Save\" stores each tab in MariaDB with an audit record; tab 3 changes create a new approval policy version that Quotes applies from today.",
     statusRoleNote: "Values come from organization_settings. Your role can only view Settings: \"Save\" validates the data but does not store it.",
-    statusCheckingNote: "Values come from organization_settings. Checking whether saving is enabled on this computer…",
     statusUnknownNote: "Values come from organization_settings. Could not check whether saving is enabled: reload the page.",
     saving: "Saving in MariaDB…",
     reloadTab: "Reload tab",
@@ -718,7 +712,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   const metaText = group => { const m = metaOf(group); return m && (m.updated_at || m.updated_by) ? t.updatedText.replace('{0}', utcText(m.updated_at, isEn)).replace('{1}', m.updated_by || t.unknownUser) : t.noRecord; };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-testid="cfg-root" data-write-mode={mode}>
       {/* Encabezado Principal */}
       <div>
         <h2 className="text-2xl font-black text-slate-900">{t.headerTitle}</h2>
@@ -739,10 +733,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
           )}
         </div>
       )}
-      {ready && (
+      {/* Con el guardado habilitado no se muestra aviso (pedido del usuario, 14 dic 2026); solo cuando la pantalla es de consulta. */}
+      {ready && ['disabled', 'role', 'unknown'].includes(mode) && (
         <div role="status" data-testid="cfg-status" data-mode={mode} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
-          <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">{mode === 'enabled' ? t.statusWrite : t.statusReady}</span>
-          <span className="font-medium leading-relaxed">{{ enabled: t.statusWriteNote, role: t.statusRoleNote, checking: t.statusCheckingNote, unknown: t.statusUnknownNote }[mode] || t.statusReadyNote}</span>
+          <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">{t.statusReady}</span>
+          <span className="font-medium leading-relaxed">{{ role: t.statusRoleNote, unknown: t.statusUnknownNote }[mode] || t.statusReadyNote}</span>
         </div>
       )}
 

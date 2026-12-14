@@ -239,8 +239,8 @@ $compose += @('-f', (Join-Path $root 'compose.supply-settingswrite.yml'))
 
 1. Con tu sesión de Administrador abre `http://localhost:8080/api/v1/settings/write-status`. Debe decir `"enabled":true`,
    `"code":"OK"`, `"expected_grants":14` y `"can_write":true`.
-2. Recarga Configuración con **Ctrl+F5**. El aviso verde dice «**Datos de MariaDB**» (ya no «solo lectura») y «Guardar» guarda cada
-   pestaña.
+2. Recarga Configuración con **Ctrl+F5**. El aviso verde superior «Datos de MariaDB (solo lectura)» **desaparece** (con el guardado
+   habilitado no se muestra ningún aviso arriba de las tarjetas) y «Guardar» guarda cada pestaña con el mensaje «Guardado en MariaDB».
 
 Desde ahora, el arranque normal (`CLAUDE.md`, `SupplyFlow-Restore-INT03.ps1`) agrega `compose.supply-settingswrite.yml`
 automáticamente si existe su secreto.
