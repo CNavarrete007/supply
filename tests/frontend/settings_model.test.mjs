@@ -5,14 +5,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, validateIdentity, validateParams, validateApprovals,
   validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, RULE_YES, RULE_NO, MAX_CONDITIONS,
-  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME, identityIsImported, identityInitial, quotaView } from '../../src/views/settings/settingsModel.mjs';
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload, GEREZ_IDENTITY, GEREZ_LOGO_NAME, identityIsImported, identityInitial, quotaView, DAILY_LIMIT_DEFAULT, DAILY_LIMIT_MAX } from '../../src/views/settings/settingsModel.mjs';
 
 const SETTINGS = {
   identity: { system_name: 'SUPPLYFLOW QA', slogan: 'COMPRAS QA', company: 'EMPRESA QA', document_language: 'es', client_document_language: 'en', supplier_document_language: 'es', logo: { configured: true, quarantined: false } },
   parameters: { currency: 'MXN', req_prefix: 'REQ', po_prefix: 'OC', alert_days: 3, min_quotes: 3, tax_pct: 16 },
   approvals: { enabled: true, currency: 'MXN', item_limit: 15000, total_limit: 35000.02, total_base: 'beforeTaxAfterDiscount', policy: { version_number: 2, currency: 'MXN', unit_price_limit: 15000, document_limit: 35000.02 } },
   conditions: [{ active: true, es: 'Precios en {CURRENCY}.', en: 'Prices in {CURRENCY}.' }, { active: false, es: 'Inactiva.', en: 'Inactive.' }],
-  email: { internal_enabled: true, cc_buyer: true, cc_admin: false, client_enabled: false, req_created: false, process_updates: true, quote_client: true, delivery: false, invoice: false, sender_name: 'SupplyFlow QA', reply_to: '', client_language: 'document', max_recipients: 15 },
+  email: { internal_enabled: true, cc_buyer: true, cc_admin: false, client_enabled: false, req_created: false, process_updates: true, quote_client: true, delivery: false, invoice: false, sender_name: 'SupplyFlow QA', reply_to: '', client_language: 'document', max_recipients: 15, daily_limit: null, daily_limit_default: 1500 },
   currencies: [{ code: 'MXN', name: 'Peso mexicano' }, { code: 'USD', name: 'Dólar' }],
 };
 const CUR = SETTINGS.currencies;
@@ -26,6 +26,10 @@ test('los formularios se llenan con lo leído de MariaDB (sin valores de demostr
   const e = emailFrom(SETTINGS);
   assert.equal(e.idiomaCliente, 'Usar el idioma de documentos para clientes');
   assert.equal(e.copiarAdministradores, false); assert.equal(e.avisarAvances, true); assert.equal(e.maxDestinatarios, '15');
+  // Límite diario: sin guardar, el predeterminado (1,500); guardado, el de MariaDB.
+  assert.equal(e.limiteDiario, '1500'); assert.equal(DAILY_LIMIT_DEFAULT, 1500); assert.equal(DAILY_LIMIT_MAX, 10000);
+  assert.equal(emailFrom({ email: { ...SETTINGS.email, daily_limit: 100 } }).limiteDiario, '100');
+  assert.equal(emailFrom(null).limiteDiario, '');
   // Sin datos: vacíos, nunca valores inventados.
   assert.equal(identityFrom(null).nombreSistema, ''); assert.equal(paramsFrom(null).monedaBase, ''); assert.equal(approvalFrom(null).activarRegla, ''); assert.deepEqual(conditionsFrom(null), []);
 });
@@ -71,6 +75,10 @@ test('validación de condiciones y correos', () => {
   assert.equal(validateEmail({ ...e, correoResponder: 'no-es-correo' }).field, 'correoResponder');
   assert.equal(validateEmail({ ...e, maxDestinatarios: '51' }).field, 'maxDestinatarios');
   assert.equal(validateEmail({ ...e, idiomaCliente: 'Francés' }).field, 'idiomaCliente');
+  for (const v of ['0', '10001', '1.5', '', 'abc']) assert.equal(validateEmail({ ...e, limiteDiario: v }).field, 'limiteDiario', v);
+  assert.match(validateEmail({ ...e, limiteDiario: '0' }).message, /entre 1 y 10,000/);
+  for (const v of ['1', '100', '10000']) assert.equal(validateEmail({ ...e, limiteDiario: v }), null, v);
+  assert.deepEqual(changedFields(emailFrom(SETTINGS), { ...e, limiteDiario: '100' }), ['Límite diario de destinatarios']);
 });
 
 test('Guardar: sin cambios o validado y NO guardado (nunca éxito simulado)', () => {
@@ -138,9 +146,10 @@ test('cargas útiles del POST con los nombres de SettingsWriteInput.php', () => 
   assert.equal(approvalsPayload({ ...approvalFrom(SETTINGS), activarRegla: RULE_NO }).enabled, false);
   assert.deepEqual(conditionsPayload([{ activa: 1, es: ' Línea 1\r\nLínea 2 ', en: 'Line' }]), { conditions: [{ active: true, es: 'Línea 1\nLínea 2', en: 'Line' }] });
   const e = emailPayload(emailFrom(SETTINGS));
-  assert.deepEqual(Object.keys(e).sort(), ['cc_admin', 'cc_buyer', 'client_enabled', 'client_language', 'delivery', 'internal_enabled', 'invoice', 'max_recipients', 'process_updates',
+  assert.deepEqual(Object.keys(e).sort(), ['cc_admin', 'cc_buyer', 'client_enabled', 'client_language', 'daily_limit', 'delivery', 'internal_enabled', 'invoice', 'max_recipients', 'process_updates',
     'quote_client', 'reply_to', 'req_created', 'sender_name']);
-  assert.equal(e.client_language, 'document'); assert.equal(e.max_recipients, 15); assert.equal(e.quote_client, true);
+  assert.equal(e.client_language, 'document'); assert.equal(e.max_recipients, 15); assert.equal(e.quote_client, true); assert.equal(e.daily_limit, 1500);
+  assert.equal(emailPayload({ ...emailFrom(SETTINGS), limiteDiario: ' 100 ' }).daily_limit, 100);
 });
 
 test('condiciones multilínea son válidas; caracteres de control no', () => {
@@ -176,9 +185,14 @@ test('identidad predeterminada: Grupo Gerez solo mientras la identidad sea la im
   assert.equal(changedFields(identityFrom(imported), def).length, 3, 'Guardar detecta los 3 datos de Grupo Gerez frente a MariaDB');
 });
 
-test('aviso de la cuota: destinatarios disponibles de hoy, usados y fecha', () => {
-  const q = { date: '2026-12-14', timezone: 'America/Mexico_City', daily_limit: 1500, used_today: 37, sends_today: 9, available: 1463 };
-  assert.deepEqual(quotaView(q), { main: '1,463 destinatarios disponibles', detail: 'Usados hoy: 37 de 1,500 · 14/12/2026' });
-  assert.deepEqual(quotaView(q, true), { main: '1,463 recipients available', detail: 'Used today: 37 of 1,500 · 12/14/2026' });
+test('aviso de la cuota: destinatarios disponibles de hoy, usados, fecha y origen del límite', () => {
+  const q = { date: '2026-12-14', timezone: 'America/Mexico_City', daily_limit: 1500, limit_source: 'default', used_today: 37, sends_today: 9, available: 1463 };
+  const es = quotaView(q), en = quotaView(q, true);
+  assert.equal(es.main, '1,463 destinatarios disponibles'); assert.equal(es.detail, 'Usados hoy: 37 de 1,500 · 14/12/2026');
+  assert.equal(en.main, '1,463 recipients available'); assert.equal(en.detail, 'Used today: 37 of 1,500 · 12/14/2026');
+  assert.match(es.note, /^Límite predeterminado \(cuota de MailApp con Google Workspace\).*«Límite diario de destinatarios»/); assert.match(en.note, /^Default limit/);
+  const saved = quotaView({ ...q, daily_limit: 100, limit_source: 'saved', used_today: 0, available: 100 });
+  assert.equal(saved.main, '100 destinatarios disponibles'); assert.equal(saved.detail, 'Usados hoy: 0 de 100 · 14/12/2026');
+  assert.equal(saved.note, 'Límite diario guardado en la pestaña 5 menos los destinatarios registrados hoy en MariaDB.');
   assert.equal(quotaView({ daily_limit: 1500, used_today: 0, available: 1500 }).detail, 'Usados hoy: 0 de 1,500');
 });

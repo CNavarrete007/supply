@@ -35,6 +35,7 @@ final class SettingsReadRepository
     }
 
     /** Cuota diaria de destinatarios de MailApp (cuenta de Google Workspace) que usaba el sistema original. */
+    /** Límite diario predeterminado (cuota de destinatarios de MailApp con Google Workspace) mientras no se guarde otro en la pestaña 5. */
     public const EMAIL_DAILY_RECIPIENTS = 1500;
     private const GROUPS = ['legacy_branding', 'legacy_localization', 'legacy_organization', 'legacy_purchasing', 'legacy_quote_policy', 'legacy_quote_conditions', 'legacy_email', 'legacy_counters'];
 
@@ -157,6 +158,7 @@ final class SettingsReadRepository
                 'quote_client' => self::bool($e, 'emailQuoteClient'), 'delivery' => self::bool($e, 'emailDelivery'), 'invoice' => self::bool($e, 'emailInvoice'),
                 'sender_name' => self::str($e, 'emailSenderName'), 'reply_to' => self::str($e, 'emailReplyTo'), 'client_language' => self::str($e, 'emailClientLanguage'),
                 'max_recipients' => self::num($e, 'emailMaxRecipients'),
+                'daily_limit' => self::dailyLimit($e), 'daily_limit_default' => self::EMAIL_DAILY_RECIPIENTS,
             ],
             'currencies' => array_map(static fn ($r) => ['code' => $r['code'], 'name' => $r['name'], 'active' => (bool) $r['active']], $this->rows('SELECT code,name,active FROM currencies ORDER BY code')),
             'units' => (int) ($this->rows('SELECT COUNT(*) AS n FROM units WHERE organization_id=?', [$org])[0]['n'] ?? 0),
@@ -218,8 +220,17 @@ final class SettingsReadRepository
      * de la organización (America/Mexico_City por omisión). SupplyFlow no envía correos: solo cuenta lo registrado en MariaDB.
      * @return array<string,mixed>
      */
+    /** Límite diario guardado en la pestaña 5 (legacy_email.emailDailyRecipientLimit), o null si no hay uno válido. */
+    public static function dailyLimit(array $e): ?int
+    {
+        $v = $e['emailDailyRecipientLimit'] ?? null;
+        return is_int($v) && $v >= 1 && $v <= SettingsWriteInput::DAILY_LIMIT_MAX ? $v : null;
+    }
+
     public function emailQuota(int $org): array
     {
+        $saved = self::dailyLimit($this->groups($org)['legacy_email']['json'] ?? []);
+        $limit = $saved ?? self::EMAIL_DAILY_RECIPIENTS;
         $tz = $this->rows('SELECT business_timezone FROM organizations WHERE id=?', [$org])[0]['business_timezone'] ?? null;
         try {
             $zone = new \DateTimeZone(is_string($tz) && $tz !== '' ? $tz : 'America/Mexico_City');
@@ -238,9 +249,9 @@ final class SettingsReadRepository
                 $used += count(self::recipientLines($r['recipients_snapshot']));
             }
         }
-        return ['date' => $start->format('Y-m-d'), 'timezone' => $zone->getName(), 'daily_limit' => self::EMAIL_DAILY_RECIPIENTS, 'used_today' => $used,
-            'sends_today' => $sends, 'available' => max(0, self::EMAIL_DAILY_RECIPIENTS - $used), 'basis' => 'mailapp_workspace_daily_recipients',
-            'service_connected' => false];
+        return ['date' => $start->format('Y-m-d'), 'timezone' => $zone->getName(), 'daily_limit' => $limit, 'limit_source' => $saved === null ? 'default' : 'saved',
+            'default_limit' => self::EMAIL_DAILY_RECIPIENTS, 'used_today' => $used, 'sends_today' => $sends, 'available' => max(0, $limit - $used),
+            'basis' => 'mailapp_daily_recipients', 'service_connected' => false];
     }
 
     /**

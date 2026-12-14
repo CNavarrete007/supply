@@ -19,6 +19,9 @@ export const MAX_CONDITIONS = 8;
  */
 export const GEREZ_IDENTITY = Object.freeze({ nombreSistema: 'GRUPO GEREZ', textoInferior: 'Customs & Logistics Worldwide', empresaContratista: 'Trámites Aduanales Gerez S.C.' });
 export const GEREZ_LOGO_NAME = 'grupo-gerez-logo.png';
+/** Límite diario de destinatarios (pestaña 5): predeterminado mientras no se guarde otro (MailApp con Google Workspace) y máximo admitido. */
+export const DAILY_LIMIT_DEFAULT = 1500;
+export const DAILY_LIMIT_MAX = 10000;
 export const TOTAL_BASES = { beforeTaxAfterDiscount: 'Subtotal después de descuento y antes de IVA', subtotal: 'Subtotal antes de IVA', total: 'Total con IVA' };
 const str = v => (v === null || v === undefined ? '' : String(v));
 const chars = s => [...String(s ?? '')].length;
@@ -54,7 +57,8 @@ export function emailFrom(s) {
   const e = s?.email || {};
   return { activarInternos: !!e.internal_enabled, copiarComprador: !!e.cc_buyer, copiarAdministradores: !!e.cc_admin, activarCliente: !!e.client_enabled,
     confirmarRequisicion: !!e.req_created, avisarAvances: !!e.process_updates, avisarCotizacion: !!e.quote_client, avisarEntrega: !!e.delivery, avisarFactura: !!e.invoice,
-    nombreRemitente: str(e.sender_name), correoResponder: str(e.reply_to), idiomaCliente: (EMAIL_LANGS.find(l => l[0] === e.client_language)?.[1]) || '', maxDestinatarios: str(e.max_recipients) };
+    nombreRemitente: str(e.sender_name), correoResponder: str(e.reply_to), idiomaCliente: (EMAIL_LANGS.find(l => l[0] === e.client_language)?.[1]) || '', maxDestinatarios: str(e.max_recipients),
+    limiteDiario: s ? str(e.daily_limit ?? e.daily_limit_default ?? DAILY_LIMIT_DEFAULT) : '' };
 }
 
 const LABELS = {
@@ -65,6 +69,7 @@ const LABELS = {
   activarInternos: 'Activar correos internos', copiarComprador: 'Copiar al comprador', copiarAdministradores: 'Copiar a administradores', activarCliente: 'Activar correos al cliente',
   confirmarRequisicion: 'Confirmar requisición registrada', avisarAvances: 'Avisar avances del proceso', avisarCotizacion: 'Avisar cotización enviada', avisarEntrega: 'Avisar entrega', avisarFactura: 'Avisar factura',
   nombreRemitente: 'Nombre del remitente', correoResponder: 'Correo para responder', idiomaCliente: 'Idioma de correos al cliente', maxDestinatarios: 'Máximo de destinatarios por evento',
+  limiteDiario: 'Límite diario de destinatarios',
 };
 export const fieldLabel = k => LABELS[k] || k;
 
@@ -135,6 +140,8 @@ export function validateEmail(f) {
   if (!EMAIL_LANGS.some(l => l[1] === f.idiomaCliente)) return bad('idiomaCliente', 'Selecciona el idioma de los correos al cliente.');
   const m = num(f.maxDestinatarios);
   if (!Number.isInteger(m) || m < 1 || m > 50) return bad('maxDestinatarios', 'El máximo de destinatarios debe ser un entero entre 1 y 50.');
+  const d = num(f.limiteDiario);
+  if (!Number.isInteger(d) || d < 1 || d > DAILY_LIMIT_MAX) return bad('limiteDiario', 'El límite diario de destinatarios debe ser un entero entre 1 y 10,000.');
   return null;
 }
 
@@ -199,7 +206,7 @@ export const conditionsPayload = list => ({ conditions: (list || []).map(c => ({
 export const emailPayload = f => ({ internal_enabled: !!f.activarInternos, cc_buyer: !!f.copiarComprador, cc_admin: !!f.copiarAdministradores, client_enabled: !!f.activarCliente,
   req_created: !!f.confirmarRequisicion, process_updates: !!f.avisarAvances, quote_client: !!f.avisarCotizacion, delivery: !!f.avisarEntrega, invoice: !!f.avisarFactura,
   sender_name: str(f.nombreRemitente).trim(), reply_to: str(f.correoResponder).trim(), client_language: (EMAIL_LANGS.find(l => l[1] === f.idiomaCliente)?.[0]) || '',
-  max_recipients: Number(str(f.maxDestinatarios).trim()) });
+  max_recipients: Number(str(f.maxDestinatarios).trim()), daily_limit: Number(str(f.limiteDiario).replace(/,/g, '').trim()) });
 
 export const statusTone = s => (/enviad|sent/i.test(s) ? 'green' : /omit|skip/i.test(s) ? 'amber' : /error|fail|fall/i.test(s) ? 'red' : 'gray');
 export function utcText(v, en = false) {
@@ -233,5 +240,9 @@ export function quotaView(q, en = false) {
   return {
     main: en ? `${n(q?.available)} recipients available` : `${n(q?.available)} destinatarios disponibles`,
     detail: (en ? `Used today: ${n(q?.used_today)} of ${n(q?.daily_limit)}` : `Usados hoy: ${n(q?.used_today)} de ${n(q?.daily_limit)}`) + (date ? ` · ${date}` : ''),
+    note: q?.limit_source === 'saved'
+      ? (en ? 'Daily limit saved in tab 5 minus the recipients recorded today in MariaDB.' : 'Límite diario guardado en la pestaña 5 menos los destinatarios registrados hoy en MariaDB.')
+      : (en ? 'Default limit (MailApp quota with Google Workspace) minus the recipients recorded today in MariaDB. Change it in «Daily recipient limit».'
+        : 'Límite predeterminado (cuota de MailApp con Google Workspace) menos los destinatarios registrados hoy en MariaDB. Cámbialo en «Límite diario de destinatarios».'),
   };
 }

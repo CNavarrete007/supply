@@ -27,6 +27,8 @@ final class SettingsWriteInput
     public const EMAIL_LANGS = ['es', 'en', 'document'];
     public const MAX_CONDITIONS = 8;
     public const LOGO_MAX = 2097152;
+    /** Límite diario de destinatarios (pestaña 5, «Consultar cuota disponible»): rango admitido al guardarlo. */
+    public const DAILY_LIMIT_MAX = 10000;
     private const BOOLS = ['internal_enabled', 'cc_buyer', 'cc_admin', 'client_enabled', 'req_created', 'process_updates', 'quote_client', 'delivery', 'invoice'];
     private const MESSAGES = [
         'payload' => 'Envía los datos de la pestaña en el formato esperado.',
@@ -53,6 +55,7 @@ final class SettingsWriteInput
         'reply_to' => 'Captura un correo válido para responder o déjalo vacío.',
         'client_language' => 'Selecciona el idioma de los correos al cliente.',
         'max_recipients' => 'El máximo de destinatarios debe ser un entero entre 1 y 50.',
+        'daily_limit' => 'El límite diario de destinatarios debe ser un entero entre 1 y 10,000.',
     ];
 
     public static function message(string $field): string
@@ -101,10 +104,10 @@ final class SettingsWriteInput
         return $v;
     }
 
-    private static function int(array $j, string $k, int $min, int $max): int
+    private static function int(array $j, string $k, int $min, int $max, int $digits = 4): int
     {
         $v = $j[$k] ?? null;
-        if (is_string($v) && preg_match('/^\d{1,4}$/D', trim($v)) === 1) {
+        if (is_string($v) && preg_match('/^\d{1,' . $digits . '}$/D', trim($v)) === 1) {
             $v = (int) trim($v);
         }
         if (! is_int($v) || $v < $min || $v > $max) {
@@ -228,7 +231,7 @@ final class SettingsWriteInput
         if (! is_array($j)) {
             throw new InvalidArgumentException('payload');
         }
-        self::only($j, [...self::BOOLS, 'sender_name', 'reply_to', 'client_language', 'max_recipients']);
+        self::only($j, [...self::BOOLS, 'sender_name', 'reply_to', 'client_language', 'max_recipients', 'daily_limit']);
         $out = [];
         foreach (self::BOOLS as $k) {
             if (! is_bool($j[$k] ?? null)) {
@@ -241,6 +244,9 @@ final class SettingsWriteInput
             throw new InvalidArgumentException('reply_to');
         }
         return $out + ['sender_name' => self::text($j, 'sender_name', 120, true), 'reply_to' => $reply,
-            'client_language' => self::choice($j, 'client_language', self::EMAIL_LANGS), 'max_recipients' => self::int($j, 'max_recipients', 1, 50)];
+            'client_language' => self::choice($j, 'client_language', self::EMAIL_LANGS), 'max_recipients' => self::int($j, 'max_recipients', 1, 50),
+            // Límite diario de destinatarios (pedido del usuario, 14 dic 2026: «Haz que el límite se guarde en la pestaña 5»).
+            // Ausente = sin cambio (una pantalla anterior no lo envía).
+            'daily_limit' => array_key_exists('daily_limit', $j) ? self::int($j, 'daily_limit', 1, self::DAILY_LIMIT_MAX, 5) : null];
     }
 }

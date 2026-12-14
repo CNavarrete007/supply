@@ -227,13 +227,34 @@ try:
 
     # ---- Pestaña 5: correos ----
     for body_, f in (({**EMAIL, 'reply_to': 'no-es-correo'}, 'reply_to'), ({**EMAIL, 'max_recipients': 51}, 'max_recipients'), ({**EMAIL, 'sender_name': ''}, 'sender_name'),
-                     ({**EMAIL, 'client_language': 'fr'}, 'client_language'), ({**EMAIL, 'cc_admin': 1}, 'payload')):
+                     ({**EMAIL, 'client_language': 'fr'}, 'client_language'), ({**EMAIL, 'cc_admin': 1}, 'payload'), ({**EMAIL, 'daily_limit': 0}, 'daily_limit'),
+                     ({**EMAIL, 'daily_limit': 10001}, 'daily_limit'), ({**EMAIL, 'daily_limit': 1.5}, 'daily_limit'), ({**EMAIL, 'daily_limit': 'abc'}, 'daily_limit'),
+                     ({**EMAIL, 'daily_limit': None}, 'daily_limit')):
         st, _, b = post(adm, 'email', body_, V['email'])
         check(f'correos: {f} inválido → 422', st == 422 and b['error'].get('field') == f, b)
     st, _, e = post(adm, 'email', {**EMAIL, 'cc_admin': True, 'client_enabled': True, 'reply_to': 'compras.qa@supplyflow.invalid', 'client_language': 'en', 'max_recipients': 20}, V['email'])
     ge = J(groups(org), 'legacy_email')
     check('correos: guardados en legacy_email', st == 200 and e['saved'] and ge['emailCcAdmin'] is True and ge['emailClientEnabled'] is True and ge['emailReplyTo'] == 'compras.qa@supplyflow.invalid'
           and ge['emailClientLanguage'] == 'en' and ge['emailMaxRecipients'] == 20 and ge['_qa_seed'] == 'qa-settings-v1', ge)
+    check('correos: sin «daily_limit» no se toca el límite diario (sigue el predeterminado)', 'emailDailyRecipientLimit' not in ge and resp(adm, S)[2]['email']['daily_limit'] is None, ge)
+    s = resp(adm, S)[2]; V = s['versions']
+    E2 = {**EMAIL, 'cc_admin': True, 'client_enabled': True, 'reply_to': 'compras.qa@supplyflow.invalid', 'client_language': 'en', 'max_recipients': 20}
+    st, _, d0 = post(adm, 'email', {**E2, 'daily_limit': 1500}, V['email'])
+    check('límite diario: guardar el predeterminado (1,500) sin haber otro no es un cambio', st == 200 and d0['saved'] is False and 'emailDailyRecipientLimit' not in J(groups(org), 'legacy_email'), d0)
+    st, _, d1 = post(adm, 'email', {**E2, 'daily_limit': '100'}, V['email'])
+    ge = J(groups(org), 'legacy_email')
+    check('límite diario: guardado en legacy_email (emailDailyRecipientLimit) con la bitácora', st == 200 and d1['saved'] and d1['changed'] == ['emailDailyRecipientLimit']
+          and ge['emailDailyRecipientLimit'] == 100 and ge['emailMaxRecipients'] == 20 and ge['_qa_seed'] == 'qa-settings-v1'
+          and int(sql(f"SELECT COUNT(*) FROM audit_events WHERE organization_id={org} AND action_code='settings.email.update' AND JSON_VALUE(changes_json,'$.changes.emailDailyRecipientLimit.to')='100'")[0][0]) >= 1, [d1, ge])
+    s = resp(adm, S)[2]; V = s['versions']
+    q = resp(adm, S + '/email-quota')[2]
+    check('límite diario: GET /settings y la cuota de hoy usan el guardado', s['email']['daily_limit'] == 100 and s['email']['daily_limit_default'] == 1500
+          and q['daily_limit'] == 100 and q['limit_source'] == 'saved' and q['available'] == max(0, 100 - q['used_today']), [s['email'], q])
+    st, _, d2 = post(adm, 'email', {**E2, 'daily_limit': 1500}, V['email'])
+    s = resp(adm, S)[2]; V = s['versions']
+    check('límite diario: volver a 1,500 una vez guardado sí es un cambio', st == 200 and d2['saved'] and J(groups(org), 'legacy_email')['emailDailyRecipientLimit'] == 1500
+          and s['email']['daily_limit'] == 1500 and resp(adm, S + '/email-quota')[2]['limit_source'] == 'saved', d2)
+    st, _, d3 = post(adm, 'email', {**E2, 'daily_limit': 100}, V['email'])
     s = resp(adm, S)[2]; V = s['versions']
 
     # ---- Pestaña 1: identidad y logotipo ----
@@ -293,7 +314,7 @@ try:
                 f"VALUES ({org},'{lid}','qa.quota','QA-CUOTA','{json.dumps(rec)}','{code}',{leg},'{when:%Y-%m-%d %H:%M:%S}');")
         st, _, q1 = resp(adm, S + '/email-quota')
         check('cuota de hoy: suma solo los destinatarios enviados hoy (Para+CC+CCO: 3 + 2) y no los fallidos ni los de ayer', st == 200 and q1['used_today'] - q0['used_today'] == 5
-              and q1['sends_today'] - q0['sends_today'] == 2 and q1['available'] == max(0, 1500 - q1['used_today']) and q1['date'] == q0['date'], [q0, q1])
+              and q1['sends_today'] - q0['sends_today'] == 2 and q1['available'] == max(0, 100 - q1['used_today']) and q1['daily_limit'] == 100 and q1['date'] == q0['date'], [q0, q1])
     finally:
         sql(f"DELETE FROM supplyflow_dev.email_delivery_logs WHERE organization_id={org} AND legacy_id LIKE 'qa-quota-%';")
     check('cuota de hoy: los envíos sintéticos se retiraron', resp(adm, S + '/email-quota')[2]['used_today'] == q0['used_today'])

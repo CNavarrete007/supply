@@ -402,6 +402,11 @@ final class SettingsWriteRepository
                         'max_recipients' => 'emailMaxRecipients'] as $field => $k) {
                         self::put($e, $k, $in[$field], $changes);
                     }
+                    // Límite diario de destinatarios (clave nueva de SupplyFlow en legacy_email). Sin guardar rige el predeterminado
+                    // (1,500): guardar ese mismo valor no es un cambio.
+                    if ($in['daily_limit'] !== null && (property_exists($e, 'emailDailyRecipientLimit') || $in['daily_limit'] !== SettingsReadRepository::EMAIL_DAILY_RECIPIENTS)) {
+                        self::put($e, 'emailDailyRecipientLimit', $in['daily_limit'], $changes);
+                    }
                     break;
             }
             $written = [];

@@ -18,7 +18,7 @@ aviso «Datos de MariaDB (solo lectura)», y no guarda nada.
 | 2 Matriz de parámetros | Guardar parámetros | `legacy_purchasing`: `currency`, `reqPrefix`, `poPrefix`, `alertDays`, `minQuotes`, `tax` | `POST /api/v1/settings/parameters` (JSON) |
 | 3 Aprobaciones de cotización | Guardar límites de aprobación | `legacy_quote_policy`: `customerQuoteApprovalEnabled`, `…Currency`, `…ItemApprovalLimit`, `…TotalApprovalLimit`, `…UpdatedAt`, `…UpdatedBy` y, si cambian, **una versión nueva** en `approval_policy_versions` | `POST /api/v1/settings/approvals` (JSON) |
 | 4 Condiciones de cotización | Guardar condiciones de cotización | `legacy_quote_conditions.customerQuoteDefaultConditions` (hasta 8, ES/EN, multilínea) | `POST /api/v1/settings/conditions` (JSON) |
-| 5 Correos automáticos | Guardar correos automáticos | `legacy_email`: 9 interruptores, `emailSenderName`, `emailReplyTo`, `emailClientLanguage`, `emailMaxRecipients` | `POST /api/v1/settings/email` (JSON) |
+| 5 Correos automáticos | Guardar correos automáticos | `legacy_email`: 9 interruptores, `emailSenderName`, `emailReplyTo`, `emailClientLanguage`, `emailMaxRecipients` y `emailDailyRecipientLimit` (límite diario, clave de SupplyFlow) | `POST /api/v1/settings/email` (JSON) |
 
 `GET /api/v1/settings/write-status` sirve de diagnóstico y no muestra secretos. Responde
 `{enabled, code, expected_grants: 14, missing_grants, can_write, sections}`. `GET /api/v1/settings` agrega `versions`, que es la
@@ -35,11 +35,17 @@ Efectos en otros módulos:
   día en el banner de la esquina»): muestra en un aviso en la **esquina inferior derecha** (se cierra con × o solo a los 10 s) los
   destinatarios disponibles de hoy, como `MailApp.getRemainingDailyQuota()` del original. Lo calcula
   `GET /api/v1/settings/email-quota` (solo lectura, misma sesión y sección que la consulta de Configuración, sin cuentas ni
-  permisos nuevos): **1,500** (cuota diaria de destinatarios de MailApp con cuenta de Google Workspace) menos los destinatarios
-  Para + CC + CCO de los envíos con resultado «enviado» registrados **hoy** en `email_delivery_logs`, en la zona horaria de la
-  organización (`organizations.business_timezone`, America/Mexico_City por omisión). Responde `date`, `timezone`, `daily_limit`,
-  `used_today`, `sends_today`, `available` y `service_connected: false`. Como SupplyFlow no envía correos, normalmente verás
-  1,500 disponibles; si la cuenta del original era de Gmail personal (cuota de 100), hay que ajustar el límite.
+  permisos nuevos): el **límite diario** menos los destinatarios Para + CC + CCO de los envíos con resultado «enviado» registrados
+  **hoy** en `email_delivery_logs`, en la zona horaria de la organización (`organizations.business_timezone`, America/Mexico_City por
+  omisión). Responde `date`, `timezone`, `daily_limit`, `limit_source` (`saved`/`default`), `default_limit`, `used_today`,
+  `sends_today`, `available` y `service_connected: false`. Como SupplyFlow no envía correos, normalmente verás todo el límite disponible.
+- **Límite diario de destinatarios** (pestaña 5, 14 dic 2026, pedido del usuario: «Haz que el límite se guarde en la pestaña 5»): campo
+  del bloque «Remitente y comportamiento» que se guarda con «Guardar correos automáticos» en `legacy_email.emailDailyRecipientLimit`
+  (entero de 1 a 10,000; `422 INVALID_SETTINGS` con `field: daily_limit` fuera de rango). Mientras no se guarde uno rige el
+  **predeterminado 1,500** (cuota diaria de MailApp con Google Workspace; 100 con Gmail personal) y guardar 1,500 sin haber otro no
+  es un cambio; ya guardado, cualquier valor cuenta, también volver a 1,500. Si la petición no trae `daily_limit` el valor guardado
+  no se toca. `GET /settings` lo devuelve en `email.daily_limit` (null = sin guardar) y `email.daily_limit_default`; el aviso de la
+  cuota indica si usa el límite guardado o el predeterminado. Misma cuenta `settingswrite` (14 permisos), sin migraciones.
 - La **identidad de la pestaña 1** (nombre, texto inferior, empresa y logotipo) por ahora solo se guarda y se muestra en la propia
   pestaña. La barra lateral y los formatos impresos (OC, entrega, reportes) siguen con la identidad fija de Grupo Gerez; el usuario
   eligió mantener fija la barra lateral (14 dic 2026).
@@ -311,15 +317,19 @@ automáticamente si existe su secreto.
 
 ## Pruebas (datos sintéticos)
 
-- `tests/settings_write_http_check.py`: **62/62** (incluye la cuota: envíos sintéticos de hoy y de ayer, enviados y fallidos; solo
-  cuentan los destinatarios enviados hoy y los registros se retiran al terminar). Siembra con `tests/tools/settings_seed.py`, que se niega a correr si encuentra
+- `tests/settings_write_http_check.py`: **72/72** (incluye la cuota: envíos sintéticos de hoy y de ayer, enviados y fallidos; solo
+  cuentan los destinatarios enviados hoy y los registros se retiran al terminar; y el límite diario: 0, 10,001, 1.5, texto y null
+  → 422; sin `daily_limit` no cambia; 1,500 sin guardar no es cambio; 100 se guarda con bitácora y lo usan `GET /settings` y la
+  cuota; volver a 1,500 sí se guarda). Siembra con `tests/tools/settings_seed.py`, que se niega a correr si encuentra
   configuración real. Cubre:
   - 401/403/CSRF/422/415/428/412/409/413, idempotencia y concurrencia (200 + 412).
   - Las 5 pestañas, con claves ajenas conservadas y grupos intactos byte a byte.
   - Logotipo: reemplazar, reutilizar y eliminar.
   - Política: v2, v3 desactivada, anteriores intactas, y que Cotizaciones aplica la más reciente.
   - Bitácora.
-- `tests/frontend/settings_write_ui_e2e.cjs`: **32/32**. Guarda las 5 pestañas desde los botones y revisa:
+- `tests/frontend/settings_write_ui_e2e.cjs`: **37/37**. Guarda las 5 pestañas desde los botones y revisa:
+  - Límite diario: muestra 1,500 sin guardar, rechaza 0 sin llamar a la API, guarda 100, el aviso de la esquina dice «de 100» y
+    «guardado en la pestaña 5», y repetirlo da «Sin cambios por guardar».
   - Sin aviso verde superior con el guardado habilitado (español e inglés).
   - Encabezados del POST, logotipo servido y política v2.
   - Identidad predeterminada: con la identidad importada la pestaña abre con Grupo Gerez y la nota sin llamar a la API; «Guardar»
@@ -329,7 +339,7 @@ automáticamente si existe su secreto.
   - Respuesta perdida y reintento con la misma clave.
 - `tests/frontend/settings_ui_e2e.cjs` (**54/54** con la identidad importada; incluye el aviso de la cuota en la esquina): modo «no habilitado en este equipo», sin escrituras;
   comprueba Grupo Gerez predeterminado y que «Guardar» lo valida sin guardarlo.
-- `tests/settings_http_check.py` (**22/22**): lectura, `versions` y la cuota de hoy (401/403/422, disponibles = 1,500 − usados).
+- `tests/settings_http_check.py` (**22/22**): lectura, `versions` y la cuota de hoy (401/403/422, disponibles = límite guardado o 1,500 − usados).
 - `tests/settingswrite_contract_check.py` (**24/24**): el contrato PHP es igual al de `provision.py`, y overlay y scripts lo incluyen.
 - `tests/frontend/settings_model.test.mjs` (**15**; incluye el texto del aviso de la cuota; incluye los valores de Grupo Gerez, cuándo son predeterminados y que el PNG
   cumple los límites del servidor).

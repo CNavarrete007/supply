@@ -47,8 +47,10 @@ try:
     check('historial: 422 con page_size > 50 o página inválida', status(adm, L + '?page_size=51') == 422 and status(adm, L + '?page=0') == 422 and status(adm, L + '?page=abc') == 422)
     check('logotipo: 404 con parámetros', status(adm, G + '?x=1') == 404)
     st, hd, raw = resp(adm, Q); q = json.loads(raw)
-    check('cuota de hoy: 200 sin caché, límite 1,500 y disponibles = límite − usados (sin servicio conectado)', st == 200 and 'no-store' in hd.get('Cache-Control', '')
-          and q['daily_limit'] == 1500 and isinstance(q['used_today'], int) and q['available'] == max(0, 1500 - q['used_today']) and q['service_connected'] is False
+    lim = s['email']['daily_limit'] or 1500  # el guardado en la pestaña 5 o el predeterminado
+    check('cuota de hoy: 200 sin caché, límite de la pestaña 5 (o 1,500) y disponibles = límite − usados (sin servicio conectado)', st == 200 and 'no-store' in hd.get('Cache-Control', '')
+          and q['daily_limit'] == lim and q['limit_source'] == ('saved' if s['email']['daily_limit'] else 'default') and q['default_limit'] == 1500
+          and isinstance(q['used_today'], int) and q['available'] == max(0, lim - q['used_today']) and q['service_connected'] is False
           and re.fullmatch(r'\d{4}-\d{2}-\d{2}', q['date']) and q['timezone'] and q['sends_today'] >= 0, q)
     check('cuota de hoy: 422 con parámetros', status(adm, Q + '?x=1') == 422)
     tok = json.loads(adm.open(API + '/api/v1/auth/csrf').read())['csrf_token']
@@ -68,7 +70,8 @@ try:
     check('condiciones: ES/EN con estado activo', isinstance(s['conditions'], list) and all(set(c) >= {'active', 'es', 'en'} and isinstance(c['active'], bool) for c in s['conditions']))
     e = s['email']
     check('correos: interruptores booleanos y máximo entero', all(isinstance(e[k], bool) for k in ('internal_enabled', 'cc_buyer', 'cc_admin', 'client_enabled', 'req_created', 'process_updates', 'quote_client'))
-          and (e['max_recipients'] is None or isinstance(e['max_recipients'], int)) and e['client_language'] in (None, '', 'es', 'en', 'document'))
+          and (e['max_recipients'] is None or isinstance(e['max_recipients'], int)) and e['client_language'] in (None, '', 'es', 'en', 'document')
+          and (e['daily_limit'] is None or (isinstance(e['daily_limit'], int) and 1 <= e['daily_limit'] <= 10000)) and e['daily_limit_default'] == 1500)
     blob = json.dumps(s)
     check('sin ids internos, contraseñas ni rutas de almacenamiento', not re.search(r'"(id|organization_id|file_id|user_id|storage_key|password[a-z_]*)"\s*:', blob) and '/run/' not in blob and 'imports/' not in blob)
 

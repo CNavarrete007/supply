@@ -156,11 +156,12 @@ const TEXTS = {
       optEn: "Inglés",
       optUseDoc: "Usar el idioma de documentos para clientes",
       maxRecipients: "Máximo de destinatarios por evento",
+      dailyLimit: "Límite diario de destinatarios",
+      dailyLimitHint: "Lo usa «Consultar cuota disponible». Cuota diaria de MailApp: 1,500 con Google Workspace; 100 con Gmail personal.",
       btnSave: "Guardar correos automáticos",
       btnCheckQuota: "Consultar cuota disponible",
       quotaTitle: "Cuota disponible de hoy",
       quotaLoading: "Consultando la cuota…",
-      quotaNote: "Cuota diaria de MailApp (Google Workspace) menos los destinatarios registrados hoy en MariaDB.",
       quotaClose: "Cerrar",
       historyLoading: "Cargando historial de correos...",
       historyError: "No se pudo leer el historial de correos.",
@@ -355,11 +356,12 @@ const TEXTS = {
       optEn: "English",
       optUseDoc: "Use customer document language",
       maxRecipients: "Max recipients per event",
+      dailyLimit: "Daily recipient limit",
+      dailyLimitHint: "Used by «Check Available Quota». MailApp daily quota: 1,500 with Google Workspace; 100 with personal Gmail.",
       btnSave: "Save Automatic Emails",
       btnCheckQuota: "Check Available Quota",
       quotaTitle: "Today's available quota",
       quotaLoading: "Checking the quota…",
-      quotaNote: "MailApp daily quota (Google Workspace) minus the recipients recorded today in MariaDB.",
       quotaClose: "Close",
       historyLoading: "Loading email log...",
       historyError: "The email log could not be read.",
@@ -796,7 +798,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
               <>
                 <p data-testid="cfg-quota-available" className="text-sm font-black text-slate-900">{v.main}</p>
                 <p className="text-[11px] font-semibold text-slate-600">{v.detail}</p>
-                <p className="text-[10px] font-medium leading-relaxed text-slate-400">{t.tab5.quotaNote}</p>
+                <p data-testid="cfg-quota-note" className="text-[10px] font-medium leading-relaxed text-slate-400">{v.note}</p>
               </>
             );
           })()}
@@ -1934,6 +1936,25 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                       onChange={handleEmailInputChange}
                       className="w-full px-3.5 py-2 text-xs bg-white border border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                     />
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label htmlFor="cfg-email-daily-limit" className="block text-xs font-extrabold text-slate-500 mb-1.5">
+                      {t.tab5.dailyLimit}
+                    </label>
+                    <input
+                      id="cfg-email-daily-limit"
+                      data-testid="cfg-email-daily-limit"
+                      type="number"
+                      min="1"
+                      max="10000"
+                      step="1"
+                      name="limiteDiario"
+                      value={emailConfig.limiteDiario}
+                      onChange={handleEmailInputChange}
+                      className="w-full md:w-1/2 px-3.5 py-2 text-xs bg-white border border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                    <p className="mt-1 text-[10px] font-medium leading-relaxed text-slate-400">{t.tab5.dailyLimitHint}</p>
                   </div>
                 </div>
 

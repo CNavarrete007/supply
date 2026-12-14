@@ -185,7 +185,27 @@ function png(w, h, rgb) {
     const [lost, retry] = posts.slice(-2);
     check('reintento: misma Idempotency-Key y el servidor no guarda dos veces («solicitud repetida»)', retry.key === lost.key && retry.status === 200 && m5b.includes('solicitud repetida')
       && s5.email.process_updates === !s0.email.process_updates && s5.email.reply_to === 'compras.qa@supplyflow.invalid' && s5.email.max_recipients === 33, m5b);
+
+    // ---- Pestaña 5: límite diario de destinatarios (se guarda en legacy_email y lo usa «Consultar cuota disponible») ----
+    check('límite diario: sin guardar muestra el predeterminado 1,500', s5.email.daily_limit === null && await val('limiteDiario') === '1500', await val('limiteDiario'));
+    const nPosts = posts.length;
+    await T('cfg-email-daily-limit').fill('0'); await T('cfg-save-email').click();
+    const m5z = await saved('email');
+    check('límite diario 0: la pantalla lo rechaza sin llamar a la API', await kind('email') === 'error' && /entre 1 y 10,000/.test(m5z) && posts.length === nPosts, m5z);
+    await T('cfg-email-daily-limit').fill('100'); await T('cfg-save-email').click();
+    const m5l = await saved('email'); const s6 = await api('/api/v1/settings');
+    check('límite diario 100: guardado en MariaDB', await kind('email') === 'success' && s6.email.daily_limit === 100 && s6.email.max_recipients === 33
+      && posts.at(-1).status === 200 && posts.at(-1).path === '/api/v1/settings/email', m5l);
+    await T('cfg-check-quota').click();
+    await T('cfg-quota-toast').and(page.locator('[data-status=ready]')).waitFor({ timeout: 10000 });
+    const q6 = await api('/api/v1/settings/email-quota'); const toast6 = flat(await T('cfg-quota-toast').innerText());
+    check('aviso de la esquina: usa el límite guardado (100) y lo indica', q6.daily_limit === 100 && q6.limit_source === 'saved'
+      && toast6.includes(`${q6.available.toLocaleString('es-MX')} destinatarios disponibles`) && toast6.includes('de 100') && toast6.includes('guardado en la pestaña 5'), toast6);
     await shot('tab5');
+    await T('cfg-quota-close').click();
+    await T('cfg-save-email').click();
+    await T('cfg-msg-email').filter({ hasText: 'Sin cambios por guardar' }).waitFor({ timeout: 10000 });
+    check('mismo límite otra vez: «Sin cambios por guardar» sin llamar a la API', (await msg('email')).includes('Sin cambios por guardar') && posts.length === nPosts + 1);
 
     // ---- Inglés ----
     await page.locator('header button').filter({ hasText: 'English' }).click(); await page.waitForTimeout(300);
