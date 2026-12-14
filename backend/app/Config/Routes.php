@@ -118,6 +118,9 @@ $routes->get('api/v1/notifications', 'NotificationController::index');
 $routes->get('api/v1/settings', 'SettingsController::index');
 $routes->get('api/v1/settings/email-log', 'SettingsController::emailLog');
 $routes->get('api/v1/settings/logo', 'SettingsController::logo');
+// Configuración › guardado de las pestañas 1 a 5 (14 dic 2026, cuenta settingswrite, overlay compose.supply-settingswrite.yml).
+$routes->get('api/v1/settings/write-status', 'SettingsWriteController::writeStatus');
+$routes->post('api/v1/settings/(identity|parameters|approvals|conditions|email)', 'SettingsWriteController::save/$1');
 // Servicios › escrituras (cuenta servicewrite, Master Admin, CSRF + Idempotency-Key): requisición maestra de servicio y expediente.
 // write-status va ANTES de services/(:segment) para que no se tome como identificador.
 $routes->get('api/v1/services/write-status', 'ServiceWriteController::writeStatus');

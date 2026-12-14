@@ -1,9 +1,11 @@
 // Configuración · pestañas 1 a 5: correspondencia de GET /api/v1/settings con los formularios del diseño, validación
-// y resultado de "Guardar" (valida, NO guarda). Datos sintéticos (node --test).
+// y resultado de "Guardar" (bloqueado con el motivo, o 'save' cuando el guardado está habilitado: 14 dic 2026) y cargas útiles
+// del POST /api/v1/settings/{pestaña} con los nombres de SettingsWriteInput.php. Datos sintéticos (node --test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, validateIdentity, validateParams, validateApprovals,
-  validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, RULE_YES, RULE_NO, MAX_CONDITIONS } from '../../src/views/settings/settingsModel.mjs';
+  validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, RULE_YES, RULE_NO, MAX_CONDITIONS,
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload } from '../../src/views/settings/settingsModel.mjs';
 
 const SETTINGS = {
   identity: { system_name: 'SUPPLYFLOW QA', slogan: 'COMPRAS QA', company: 'EMPRESA QA', document_language: 'es', client_document_language: 'en', supplier_document_language: 'es', logo: { configured: true, quarantined: false } },
@@ -99,4 +101,49 @@ test('historial, exportación e importación (solo verificación)', () => {
   assert.equal(importCheck('[1]').ok, false);
   const ok = importCheck(JSON.stringify(x));
   assert.equal(ok.ok, true); assert.match(ok.message, /No se aplicó/);
+});
+
+test('modo de guardado según GET /settings/write-status', () => {
+  assert.equal(writeMode(null), 'checking');
+  assert.equal(writeMode({ error: 'x', status: 503 }), 'unknown');
+  assert.equal(writeMode({ enabled: true, can_write: false }), 'role');
+  assert.equal(writeMode({ enabled: true, can_write: true }), 'enabled');
+  assert.equal(writeMode({ enabled: false, code: 'SETTINGS_WRITE_NOT_PROVISIONED', can_write: true }), 'disabled');
+});
+
+test('Guardar habilitado: se envía; bloqueado: explica el motivo y no simula éxito', () => {
+  assert.equal(saveResult('params', [], 'enabled').kind, 'info');
+  assert.equal(saveResult('params', ['IVA por defecto %'], 'enabled').kind, 'save');
+  const off = saveResult('params', ['IVA por defecto %'], 'disabled');
+  assert.equal(off.kind, 'locked'); assert.match(off.text, /SupplyFlow-Activate-Settings\.ps1/); assert.match(off.text, /No se guardó nada en MariaDB\.$/);
+  assert.match(saveResult('email', ['x'], 'role').text, /tu rol solo consulta Configuración/);
+  assert.match(saveResult('email', ['x'], 'checking').text, /comprobando/);
+  assert.match(saveResult('email', ['x'], 'unknown').text, /recarga la página/);
+});
+
+test('texto del resultado del servidor', () => {
+  assert.equal(savedText('params', { saved: true, changed: ['tax'] }), 'Guardado en MariaDB: la matriz de parámetros.');
+  assert.match(savedText('approvals', { saved: true, changed: ['approvalPolicyVersion'], policy_version: 3 }), /Nueva versión v3 de la política/);
+  assert.match(savedText('email', { saved: true, changed: ['emailCcAdmin'], replayed: true }), /no se guardó dos veces/);
+  assert.match(savedText('email', { saved: false }), /^Sin cambios por guardar/);
+  assert.match(savedText('params', { saved: true, changed: [] }, true), /^Saved in MariaDB/);
+});
+
+test('cargas útiles del POST con los nombres de SettingsWriteInput.php', () => {
+  assert.deepEqual(API_SECTION, { identity: 'identity', params: 'parameters', approvals: 'approvals', conditions: 'conditions', email: 'email' });
+  assert.deepEqual(identityPayload(identityFrom(SETTINGS), 'replace'), { system_name: 'SUPPLYFLOW QA', slogan: 'COMPRAS QA', company: 'EMPRESA QA', document_language: 'es',
+    client_document_language: 'en', supplier_document_language: 'es', logo: 'replace' });
+  assert.deepEqual(paramsPayload({ ...paramsFrom(SETTINGS), prefijoRequisicion: ' REQ-QA ', ivaDefecto: '8.5' }), { currency: 'MXN', req_prefix: 'REQ-QA', po_prefix: 'OC', alert_days: 3, min_quotes: 3, tax_pct: '8.5' });
+  assert.deepEqual(approvalsPayload(approvalFrom(SETTINGS)), { enabled: true, currency: 'MXN', item_limit: '15000', total_limit: '35000.02' });
+  assert.equal(approvalsPayload({ ...approvalFrom(SETTINGS), activarRegla: RULE_NO }).enabled, false);
+  assert.deepEqual(conditionsPayload([{ activa: 1, es: ' Línea 1\r\nLínea 2 ', en: 'Line' }]), { conditions: [{ active: true, es: 'Línea 1\nLínea 2', en: 'Line' }] });
+  const e = emailPayload(emailFrom(SETTINGS));
+  assert.deepEqual(Object.keys(e).sort(), ['cc_admin', 'cc_buyer', 'client_enabled', 'client_language', 'delivery', 'internal_enabled', 'invoice', 'max_recipients', 'process_updates',
+    'quote_client', 'reply_to', 'req_created', 'sender_name']);
+  assert.equal(e.client_language, 'document'); assert.equal(e.max_recipients, 15); assert.equal(e.quote_client, true);
+});
+
+test('condiciones multilínea son válidas; caracteres de control no', () => {
+  assert.equal(validateConditions([{ activa: true, es: 'Uno\nDos', en: 'One\nTwo' }]), null);
+  assert.ok(validateConditions([{ activa: true, es: 'Uno\u0007', en: 'One' }]));
 });

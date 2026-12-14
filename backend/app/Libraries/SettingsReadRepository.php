@@ -8,11 +8,12 @@ use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 
 /**
- * Configuración · pestañas 1 a 5, SOLO LECTURA (SELECT). Fuente: los grupos de organization_settings que importó el
- * sistema original (legacy_branding, legacy_localization, legacy_organization, legacy_purchasing, legacy_quote_policy,
+ * Configuración · pestañas 1 a 5, lectura (SELECT con la cuenta API). Fuente: los grupos de organization_settings que importó
+ * el sistema original (legacy_branding, legacy_localization, legacy_organization, legacy_purchasing, legacy_quote_policy,
  * legacy_quote_conditions, legacy_email), la política versionada approval_policy_versions, currencies, units,
  * document_sequences y el historial email_delivery_logs. No expone credenciales ni datos de contacto del contratista,
- * ni el prompt/endpoint de IA (legacy_ai no tiene pantalla). Guardar configuración NO está expuesto.
+ * ni el prompt/endpoint de IA (legacy_ai no tiene pantalla). Desde el 14 dic 2026 cada pestaña lleva su versión
+ * (`versions`, huella de SettingsWriteInput::fingerprint) para guardarla con If-Match (SettingsWriteRepository).
  */
 final class SettingsReadRepository
 {
@@ -35,7 +36,7 @@ final class SettingsReadRepository
 
     private const GROUPS = ['legacy_branding', 'legacy_localization', 'legacy_organization', 'legacy_purchasing', 'legacy_quote_policy', 'legacy_quote_conditions', 'legacy_email', 'legacy_counters'];
 
-    /** @return array<string,array{json:array<string,mixed>,updated_at:?string,updated_by:?string}> */
+    /** @return array<string,array{json:array<string,mixed>,raw:string,updated_at:?string,updated_by:?string}> */
     private function groups(int $org): array
     {
         $in = implode(',', array_fill(0, count(self::GROUPS), '?'));
@@ -47,7 +48,7 @@ final class SettingsReadRepository
             [$org, ...self::GROUPS]
         ) as $r) {
             $j = json_decode((string) $r['settings_json'], true);
-            $out[$r['settings_group']] = ['json' => is_array($j) ? $j : [], 'updated_at' => $r['updated_at'], 'updated_by' => $r['updated_by']];
+            $out[$r['settings_group']] = ['json' => is_array($j) ? $j : [], 'raw' => (string) $r['settings_json'], 'updated_at' => $r['updated_at'], 'updated_by' => $r['updated_by']];
         }
         return $out;
     }
@@ -115,6 +116,12 @@ final class SettingsReadRepository
                 $meta[$name] = ['updated_at' => $x['updated_at'], 'updated_by' => $x['updated_by']];
             }
         }
+        $raw = array_map(static fn ($x) => $x['raw'], $g);
+        $latest = (int) ($this->rows("SELECT MAX(version_number) AS v FROM approval_policy_versions WHERE organization_id=? AND applies_to='customer_quote'", [$org])[0]['v'] ?? 0);
+        $versions = [];
+        foreach (array_keys(SettingsWriteInput::SECTIONS) as $section) {
+            $versions[$section] = SettingsWriteInput::fingerprint($section, $raw, $latest);
+        }
         $counters = [];
         foreach ($g['legacy_counters']['json'] ?? [] as $k => $v) {
             if (is_int($v)) {
@@ -152,8 +159,7 @@ final class SettingsReadRepository
             'currencies' => array_map(static fn ($r) => ['code' => $r['code'], 'name' => $r['name'], 'active' => (bool) $r['active']], $this->rows('SELECT code,name,active FROM currencies ORDER BY code')),
             'units' => (int) ($this->rows('SELECT COUNT(*) AS n FROM units WHERE organization_id=?', [$org])[0]['n'] ?? 0),
             'meta' => (object) $meta,
-            'read_only' => true,
-            'write_enabled' => false,
+            'versions' => $versions,
         ];
     }
 

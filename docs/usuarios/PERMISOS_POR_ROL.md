@@ -113,7 +113,7 @@ bloqueos de escrituras comerciales no autorizadas, etc.
 | Matriz General | Matriz general y requisiciones | — |
 | Reportes | Reportes, CSV, matriz | — |
 | Usuarios y roles | Usuarios, roles, funciones, bitácora y fotografías | — (Administrador / Master Admin) |
-| Configuración | Configuración y registro de correos | — |
+| Configuración | Configuración, registro de correos y diagnóstico del guardado (`settings/write-status`) | Guardar las pestañas 1 a 5 (14 dic 2026, cuenta `settingswrite`; `docs/configuracion/GUARDADO_CONFIGURACION.md`) |
 | Automatización con IA, Ayuda e Instructivo | (sin pantalla en el menú todavía) | — |
 | Cualquier sección | Monedas, categorías y logotipos | — |
 

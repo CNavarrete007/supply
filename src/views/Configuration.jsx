@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { getSettings, getEmailLog, SETTINGS_LOGO_URL } from './settings/api';
+import { getSettings, getEmailLog, getWriteStatus, saveSettings, newKey, SETTINGS_LOGO_URL } from './settings/api';
 import { identityFrom, paramsFrom, approvalFrom, conditionsFrom, emailFrom, changedFields, changedConditions, fieldLabel, validateIdentity, validateParams, validateApprovals,
-  validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, MAX_CONDITIONS, EMAIL_LANGS, TOTAL_BASES } from './settings/settingsModel.mjs';
+  validateConditions, validateEmail, approvalWarnings, saveResult, statusTone, utcText, recipientLines, exportConfig, importCheck, MAX_CONDITIONS, EMAIL_LANGS, TOTAL_BASES,
+  writeMode, savedText, API_SECTION, identityPayload, paramsPayload, approvalsPayload, conditionsPayload, emailPayload } from './settings/settingsModel.mjs';
 
 // DICCIONARIO DE TRADUCCIONES
 const TEXTS = {
@@ -11,7 +12,14 @@ const TEXTS = {
     statusLoading: "Cargando la configuración registrada en MariaDB...",
     statusError: "No se pudo leer la configuración de MariaDB.",
     statusReady: "Datos de MariaDB (solo lectura)",
-    statusReadyNote: "Los valores provienen de organization_settings. \"Guardar\" valida los datos, pero no los guarda: la escritura de configuración aún no está autorizada.",
+    statusReadyNote: "Los valores provienen de organization_settings. \"Guardar\" valida los datos, pero no los guarda: el guardado de Configuración no está habilitado en este equipo (falta activar la cuenta de escritura settingswrite con SupplyFlow-Activate-Settings.ps1).",
+    statusWrite: "Datos de MariaDB",
+    statusWriteNote: "Los valores provienen de organization_settings. \"Guardar\" guarda cada pestaña en MariaDB con bitácora; los cambios de la pestaña 3 crean una versión nueva de la política de aprobación que Cotizaciones aplica desde hoy.",
+    statusRoleNote: "Los valores provienen de organization_settings. Tu rol solo consulta Configuración: \"Guardar\" valida los datos, pero no los guarda.",
+    statusCheckingNote: "Los valores provienen de organization_settings. Comprobando si el guardado está habilitado en este equipo…",
+    statusUnknownNote: "Los valores provienen de organization_settings. No se pudo comprobar si el guardado está habilitado: recarga la página.",
+    saving: "Guardando en MariaDB…",
+    reloadTab: "Recargar pestaña",
     retry: "Reintentar",
     loadFirst: "Espera a que se cargue la configuración de MariaDB antes de continuar.",
     updatedText: "Última actualización: {0} · {1}",
@@ -201,7 +209,14 @@ const TEXTS = {
     statusLoading: "Loading the settings stored in MariaDB...",
     statusError: "The settings could not be read from MariaDB.",
     statusReady: "MariaDB data (read-only)",
-    statusReadyNote: "Values come from organization_settings. \"Save\" validates the data but does not store it: settings writes are not authorized yet.",
+    statusReadyNote: "Values come from organization_settings. \"Save\" validates the data but does not store it: saving Settings is not enabled on this computer (activate the settingswrite account with SupplyFlow-Activate-Settings.ps1).",
+    statusWrite: "MariaDB data",
+    statusWriteNote: "Values come from organization_settings. \"Save\" stores each tab in MariaDB with an audit record; tab 3 changes create a new approval policy version that Quotes applies from today.",
+    statusRoleNote: "Values come from organization_settings. Your role can only view Settings: \"Save\" validates the data but does not store it.",
+    statusCheckingNote: "Values come from organization_settings. Checking whether saving is enabled on this computer…",
+    statusUnknownNote: "Values come from organization_settings. Could not check whether saving is enabled: reload the page.",
+    saving: "Saving in MariaDB…",
+    reloadTab: "Reload tab",
     retry: "Retry",
     loadFirst: "Wait for the MariaDB settings to load before continuing.",
     updatedText: "Last update: {0} · {1}",
@@ -395,9 +410,18 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   // Estado para controlar qué tarjeta/sección está activa (por defecto la 1)
   const [activeTab, setActiveTab] = useState(1);
 
-  // --- DATOS DE MARIADB (solo lectura): GET /api/v1/settings ---
-  // Los formularios se llenan con lo registrado en organization_settings; "Guardar" valida y no guarda.
+  // --- DATOS DE MARIADB: GET /api/v1/settings; guardado por pestaña (14 dic 2026) con POST /api/v1/settings/{recurso} ---
+  // Los formularios se llenan con lo registrado en organization_settings; "Guardar" valida y, si el guardado está habilitado
+  // (GET /api/v1/settings/write-status), guarda la pestaña con If-Match (su versión) e Idempotency-Key.
   const [load, setLoad] = useState({ status: 'loading', data: null, error: null });
+  const [ws, setWs] = useState(null);
+  const [saving, setSaving] = useState('');
+  const [logoKey, setLogoKey] = useState(0);
+  const pendingKeys = useRef({});
+  // Versión (If-Match) de cada pestaña TAL COMO SE CARGÓ su formulario: recargar una pestaña no adelanta la versión de las demás,
+  // así otra pestaña con datos anteriores recibe 412 en lugar de sobrescribir lo que guardó otra sesión.
+  const [ver, setVer] = useState({});
+  const mode = writeMode(ws);
   const [reload, setReload] = useState(0);
   const [orig, setOrig] = useState(null);
   const [msg, setMsg] = useState({});
@@ -418,7 +442,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     setTabMsg('identity', null);
   };
 
-  // Logotipo: vista previa local; no se sube (la escritura no está autorizada).
+  // Logotipo: vista previa local; se sube al pulsar "Guardar" (multipart, almacenamiento privado) si el guardado está habilitado.
   const handleLogoUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -433,12 +457,57 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     setLogoFile(null); setLogoRemoved(true); setTabMsg('identity', null);
   };
 
-  const finishSave = (section, title, err, changes) => {
+  // Vuelve a leer MariaDB y reemplaza SOLO la pestaña indicada (las demás conservan lo que se esté capturando).
+  const refreshSection = async (section) => {
+    const d = await getSettings();
+    const from = { identity: identityFrom, params: paramsFrom, approvals: approvalFrom, conditions: conditionsFrom, email: emailFrom }[section];
+    const fresh = from(d);
+    setOrig((prev) => ({ ...(prev || {}), [section]: fresh }));
+    if (section === 'identity') { setIdentityForm(fresh); setLogoFile(null); setLogoRemoved(false); setLogoMissing(false); setLogoKey((n) => n + 1); }
+    if (section === 'params') setParamsForm(fresh);
+    if (section === 'approvals') setApprovalForm(fresh);
+    if (section === 'conditions') setConditions(fresh);
+    if (section === 'email') setEmailConfig(fresh);
+    setVer((prev) => ({ ...prev, [API_SECTION[section]]: d.versions?.[API_SECTION[section]] }));
+    setLoad({ status: 'ready', data: d, error: null });
+  };
+
+  const reloadSection = (section) => {
+    setTabMsg(section, { kind: 'info', text: t.statusLoading });
+    refreshSection(section).then(() => setTabMsg(section, null)).catch((e) => setTabMsg(section, { kind: 'error', text: e.message }));
+  };
+
+  const finishSave = async (section, title, err, changes, payload, logo = null) => {
     if (!ready) { setTabMsg(section, { kind: 'error', text: t.loadFirst }); return; }
+    if (saving) return;
     if (err) { setTabMsg(section, { kind: 'error', text: err.message, field: err.field }); return; }
-    const r = saveResult(section, changes);
-    setTabMsg(section, r);
-    if (onNotify && r.kind === 'locked') onNotify(title, r.text, 'warning');
+    const r = saveResult(section, changes, mode);
+    if (r.kind !== 'save') {
+      setTabMsg(section, r);
+      if (onNotify && r.kind === 'locked') onNotify(title, r.text, 'warning');
+      return;
+    }
+    // La misma clave al reintentar el MISMO guardado (sin respuesta o error del servidor): nunca se guarda dos veces.
+    const sig = JSON.stringify(payload) + (logo ? `|${logo.name}|${logo.size}|${logo.lastModified}` : '');
+    const prev = pendingKeys.current[section];
+    const key = prev && prev.sig === sig ? prev.key : newKey();
+    pendingKeys.current[section] = { sig, key };
+    const api = API_SECTION[section];
+    setSaving(section);
+    setTabMsg(section, { kind: 'info', text: t.saving });
+    try {
+      const out = await saveSettings({ section: api, version: ver[api], key, payload, logo });
+      delete pendingKeys.current[section];
+      const text = savedText(section, out, isEn);
+      setTabMsg(section, { kind: out.saved ? 'success' : 'info', text });
+      if (onNotify && out.saved) onNotify(title, text, 'success');
+      await refreshSection(section).catch(() => setReload((n) => n + 1));
+    } catch (e2) {
+      if (e2.status && e2.status < 500) delete pendingKeys.current[section];
+      setTabMsg(section, { kind: 'error', text: e2.message, field: e2.field, stale: e2.status === 412 });
+    } finally {
+      setSaving('');
+    }
   };
 
   const handleSaveIdentity = (e) => {
@@ -446,7 +515,8 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
     const { logotipoUrl, ...fields } = identityForm;
     const { logotipoUrl: _o, ...origFields } = orig?.identity || {};
     const changes = [...changedFields(origFields, fields), ...(logoFile || logoRemoved ? [fieldLabel('logotipoUrl')] : [])];
-    finishSave('identity', t.tab1.visualTitle, validateIdentity(identityForm, { logoFile }), changes);
+    const logoAction = logoFile ? 'replace' : logoRemoved ? 'remove' : 'keep';
+    finishSave('identity', t.tab1.visualTitle, validateIdentity(identityForm, { logoFile }), changes, identityPayload(identityForm, logoAction), logoFile);
   };
 
   // --- ESTADOS DE TARJETA 2 (MATRIZ DE PARÁMETROS) ---
@@ -460,7 +530,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
 
   const handleSaveParams = (e) => {
     e.preventDefault();
-    finishSave('params', t.tab2.title, validateParams(paramsForm, currencies), changedFields(orig?.params, paramsForm));
+    finishSave('params', t.tab2.title, validateParams(paramsForm, currencies), changedFields(orig?.params, paramsForm), paramsPayload(paramsForm));
   };
 
   // --- ESTADOS DE TARJETA 3 (APROBACIONES DE COTIZACIÓN) ---
@@ -474,7 +544,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
 
   const handleSaveApprovals = (e) => {
     e.preventDefault();
-    finishSave('approvals', t.tab3.title, validateApprovals(approvalForm, currencies), changedFields(orig?.approvals, approvalForm));
+    finishSave('approvals', t.tab3.title, validateApprovals(approvalForm, currencies), changedFields(orig?.approvals, approvalForm), approvalsPayload(approvalForm));
   };
   const policy = settings?.approvals?.policy || null;
   const approvalNotes = ready ? approvalWarnings(approvalForm, policy) : [];
@@ -518,7 +588,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
 
   const handleSaveConditions = (e) => {
     e.preventDefault();
-    finishSave('conditions', t.tab4.title, validateConditions(conditions), changedConditions(orig?.conditions, conditions));
+    finishSave('conditions', t.tab4.title, validateConditions(conditions), changedConditions(orig?.conditions, conditions), conditionsPayload(conditions));
   };
 
   const activeCount = conditions.filter((c) => c.activa).length;
@@ -547,7 +617,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
 
   const handleSaveEmails = (e) => {
     e.preventDefault();
-    finishSave('email', t.tab5.historyTitle, validateEmail(emailConfig), changedFields(orig?.email, emailConfig));
+    finishSave('email', t.tab5.historyTitle, validateEmail(emailConfig), changedFields(orig?.email, emailConfig), emailPayload(emailConfig));
   };
 
   // --- TARJETA 6: exportar la configuración leída de MariaDB; importar solo verifica el archivo ---
@@ -603,11 +673,13 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   useEffect(() => {
     const c = new AbortController();
     setLoad((l) => ({ ...l, status: 'loading', error: null }));
+    getWriteStatus(c.signal).then((w) => { if (!c.signal.aborted) setWs(w); })
+      .catch((e) => { if (!c.signal.aborted) setWs({ error: e.message, status: e.status }); });
     getSettings(c.signal).then((d) => {
       if (c.signal.aborted) return;
       const o = { identity: identityFrom(d), params: paramsFrom(d), approvals: approvalFrom(d), conditions: conditionsFrom(d), email: emailFrom(d) };
       setOrig(o); setIdentityForm(o.identity); setParamsForm(o.params); setApprovalForm(o.approvals); setConditions(o.conditions); setEmailConfig(o.email);
-      setLogoFile(null); setLogoRemoved(false); setLogoMissing(false); setMsg({});
+      setLogoFile(null); setLogoRemoved(false); setLogoMissing(false); setMsg({}); pendingKeys.current = {}; setVer(d.versions || {});
       setLoad({ status: 'ready', data: d, error: null });
     }).catch((e) => { if (!c.signal.aborted) setLoad({ status: 'error', data: null, error: e }); });
     return () => c.abort();
@@ -633,8 +705,14 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
   const saveMsg = (section) => {
     const m = msg[section];
     if (!m) return null;
-    const tone = m.kind === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : m.kind === 'locked' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-blue-200 bg-blue-50 text-blue-800';
-    return <div role={m.kind === 'error' ? 'alert' : 'status'} data-testid={`cfg-msg-${section}`} className={`rounded-xl border px-4 py-2.5 text-[12px] font-semibold ${tone}`}>{m.kind === 'locked' ? '🔒 ' : ''}{m.text}</div>;
+    const tone = m.kind === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : m.kind === 'locked' ? 'border-amber-300 bg-amber-50 text-amber-900'
+      : m.kind === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-blue-200 bg-blue-50 text-blue-800';
+    return (
+      <div role={m.kind === 'error' ? 'alert' : 'status'} data-testid={`cfg-msg-${section}`} data-kind={m.kind} className={`flex flex-col sm:flex-row sm:items-center gap-2 justify-between rounded-xl border px-4 py-2.5 text-[12px] font-semibold ${tone}`}>
+        <span>{m.kind === 'locked' ? '🔒 ' : m.kind === 'success' ? '✅ ' : ''}{m.text}</span>
+        {m.stale && <button type="button" data-testid={`cfg-reload-${section}`} onClick={() => reloadSection(section)} className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700 cursor-pointer">{t.reloadTab}</button>}
+      </div>
+    );
   };
   const metaOf = group => settings?.meta?.[group] || null;
   const metaText = group => { const m = metaOf(group); return m && (m.updated_at || m.updated_by) ? t.updatedText.replace('{0}', utcText(m.updated_at, isEn)).replace('{1}', m.updated_by || t.unknownUser) : t.noRecord; };
@@ -662,9 +740,9 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
         </div>
       )}
       {ready && (
-        <div role="status" data-testid="cfg-status" className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
-          <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">{t.statusReady}</span>
-          <span className="font-medium leading-relaxed">{t.statusReadyNote}</span>
+        <div role="status" data-testid="cfg-status" data-mode={mode} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
+          <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">{mode === 'enabled' ? t.statusWrite : t.statusReady}</span>
+          <span className="font-medium leading-relaxed">{{ enabled: t.statusWriteNote, role: t.statusRoleNote, checking: t.statusCheckingNote, unknown: t.statusUnknownNote }[mode] || t.statusReadyNote}</span>
         </div>
       )}
 
@@ -801,6 +879,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                         />
                       ) : ready && settings.identity?.logo?.configured && !logoRemoved && !logoMissing ? (
                         <img
+                          key={logoKey}
                           src={SETTINGS_LOGO_URL}
                           alt="Logotipo Principal"
                           data-testid="cfg-logo"
@@ -817,6 +896,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                     {/* Inputs & Botón Eliminar */}
                     <div className="space-y-2 w-full">
                       <input
+                        key={`logo-input-${logoKey}`}
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         onChange={handleLogoUpload}
@@ -925,9 +1005,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
               <div className="pt-4">
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
+                  data-testid="cfg-save-identity"
+                  disabled={!!saving}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
                 >
-                  <span>💾</span> {t.tab1.btnSave}
+                  <span>💾</span> {saving === 'identity' ? t.saving : t.tab1.btnSave}
                 </button>
               </div>
               <p className="text-[10px] font-medium text-slate-400">{metaText('legacy_branding')}</p>
@@ -1129,9 +1211,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
             <div className="pt-2">
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
+                data-testid="cfg-save-params"
+                disabled={!!saving}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
               >
-                <span>💾</span> {t.tab2.btnSave}
+                <span>💾</span> {saving === 'params' ? t.saving : t.tab2.btnSave}
               </button>
             </div>
             <p className="text-[10px] font-medium text-slate-400">{metaText('legacy_purchasing')}</p>
@@ -1336,9 +1420,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
             <div className="pt-2">
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
+                data-testid="cfg-save-approvals"
+                disabled={!!saving}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
               >
-                <span>💾</span> {t.tab3.btnSave}
+                <span>💾</span> {saving === 'approvals' ? t.saving : t.tab3.btnSave}
               </button>
             </div>
             {saveMsg('approvals')}
@@ -1501,9 +1587,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
             <div className="pt-2">
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
+                data-testid="cfg-save-conditions"
+                disabled={!!saving}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
               >
-                <span>💾</span> {t.tab4.btnSave}
+                <span>💾</span> {saving === 'conditions' ? t.saving : t.tab4.btnSave}
               </button>
             </div>
             <p className="text-[10px] font-medium text-slate-400">{metaText('legacy_quote_conditions')}</p>
@@ -1754,9 +1842,11 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                 <div className="flex items-center gap-3 pt-2">
                   <button
                     type="submit"
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
+                    data-testid="cfg-save-email"
+                    disabled={!!saving}
+                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-wait text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2 cursor-pointer"
                   >
-                    <span>💾</span> {t.tab5.btnSave}
+                    <span>💾</span> {saving === 'email' ? t.saving : t.tab5.btnSave}
                   </button>
 
                   <button

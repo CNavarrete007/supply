@@ -85,14 +85,17 @@ final class CustomerQuoteWriteRepository extends QuoteWriteBase
         return $out;
     }
 
-    /** Enabled, effective client-quote approval policy (same pick as the card) or null. */
+    /**
+     * Effective client-quote approval policy (same pick as the card) or null. The most recent effective version decides
+     * (14 dic 2026: Configuración saves new versions); if that version is disabled there is no policy («requerir siempre 3 firmas»).
+     */
     private function policy(int $org): ?array
     {
-        foreach ($this->rows('SELECT id,applies_to,version_number,currency_code,unit_price_limit,document_limit,total_basis,comparison_operator FROM approval_policy_versions
-            WHERE organization_id=? AND enabled=1 AND (effective_from IS NULL OR effective_from<=CURDATE()) AND (effective_until IS NULL OR effective_until>=CURDATE())
+        foreach ($this->rows('SELECT id,applies_to,version_number,enabled,currency_code,unit_price_limit,document_limit,total_basis,comparison_operator FROM approval_policy_versions
+            WHERE organization_id=? AND (effective_from IS NULL OR effective_from<=CURDATE()) AND (effective_until IS NULL OR effective_until>=CURDATE())
             ORDER BY applies_to,version_number DESC,id DESC', [$org]) as $pol) {
             if (preg_match('/customer|client|cotiz/i', (string) $pol['applies_to'])) {
-                return $pol;
+                return (int) $pol['enabled'] === 1 ? $pol : null;
             }
         }
         return null;

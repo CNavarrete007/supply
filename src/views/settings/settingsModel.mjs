@@ -1,7 +1,8 @@
-// Configuración · pestañas 1 a 5 conectadas a MariaDB en modo lectura (GET /api/v1/settings y /settings/email-log).
+// Configuración · pestañas 1 a 5 conectadas a MariaDB (GET /api/v1/settings y /settings/email-log) y, desde el 14 dic 2026
+// (autorizado por el usuario: «ayudame a autorizar en mi pc guardar los datos en MariaDB»), guardado por pestaña con
+// POST /api/v1/settings/{identity|parameters|approvals|conditions|email} (cuenta settingswrite, If-Match, Idempotency-Key).
 // Lógica pura (node --test): mapeo de los grupos de organization_settings del original a los formularios del diseño,
-// validación, detección de cambios y textos de bloqueo. Guardar valida y NO guarda: no hay endpoint de escritura ni
-// cuenta SQL de configuración autorizada (cambiar estos parámetros afecta folios, aprobaciones y correos).
+// validación (la misma que aplica el servidor), detección de cambios, cargas útiles y textos de estado.
 
 export const LANGS = [['en', 'English'], ['es', 'Español']];
 export const langLabel = code => (LANGS.find(l => l[0] === code)?.[1]) || '';
@@ -15,6 +16,7 @@ export const TOTAL_BASES = { beforeTaxAfterDiscount: 'Subtotal después de descu
 const str = v => (v === null || v === undefined ? '' : String(v));
 const chars = s => [...String(s ?? '')].length;
 const CONTROL = /[\x00-\x1f\x7f]/;
+const CONTROL_MULTILINE = /[\x00-\x08\x0b-\x1f\x7f]/; // las condiciones admiten saltos de línea y tabuladores
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
 export function identityFrom(s) {
@@ -101,7 +103,8 @@ export function validateConditions(list = []) {
   if (list.length > MAX_CONDITIONS) return bad('conditions', `Se permiten como máximo ${MAX_CONDITIONS} condiciones para conservar el diseño del documento.`);
   const i = list.findIndex(c => !str(c.es).trim() || !str(c.en).trim());
   if (i >= 0) return bad('conditions', `La condición ${i + 1} requiere texto en español y en inglés.`);
-  const j = list.findIndex(c => chars(c.es) > 500 || chars(c.en) > 500 || CONTROL.test(c.es) || CONTROL.test(c.en));
+  const clean = v => str(v).replace(/\r\n/g, '\n').trim();
+  const j = list.findIndex(c => chars(clean(c.es)) > 500 || chars(clean(c.en)) > 500 || CONTROL_MULTILINE.test(clean(c.es)) || CONTROL_MULTILINE.test(clean(c.en)));
   if (j >= 0) return bad('conditions', `La condición ${j + 1} admite hasta 500 caracteres por idioma, sin caracteres de control.`);
   return null;
 }
@@ -131,11 +134,55 @@ export function approvalWarnings(f, policy) {
 }
 
 const SECTION = { identity: 'la identidad e idiomas', params: 'la matriz de parámetros', approvals: 'los límites de aprobación', conditions: 'las condiciones de cotización', email: 'la configuración de correos' };
-/** Resultado de "Guardar": sin cambios, o validado y no guardado (con la lista de cambios). */
-export function saveResult(section, changes) {
-  if (!changes.length) return { kind: 'info', text: 'Sin cambios por guardar: los valores coinciden con MariaDB.' };
-  return { kind: 'locked', text: `Datos validados, pero no se guardó ${SECTION[section]}: la escritura de configuración requiere un endpoint propio y una cuenta SQL con permiso UPDATE sobre organization_settings (y versionado de approval_policy_versions), que no están autorizados. Cambios detectados: ${changes.join(', ')}. No se guardó nada en MariaDB.` };
+const SECTION_EN = { identity: 'identity and languages', params: 'the parameter matrix', approvals: 'the approval limits', conditions: 'the quote conditions', email: 'the email settings' };
+/** Pestaña de la pantalla → recurso del servidor (POST /api/v1/settings/{recurso}). */
+export const API_SECTION = Object.freeze({ identity: 'identity', params: 'parameters', approvals: 'approvals', conditions: 'conditions', email: 'email' });
+
+/**
+ * Modo de guardado según GET /api/v1/settings/write-status: 'enabled' (guarda en MariaDB), 'disabled' (falta activar la cuenta
+ * settingswrite en este equipo), 'role' (el rol solo consulta Configuración), 'checking' (aún sin respuesta) o 'unknown' (error).
+ */
+export function writeMode(ws) {
+  if (!ws) return 'checking';
+  if (ws.error) return 'unknown';
+  if (ws.can_write === false) return 'role';
+  return ws.enabled ? 'enabled' : 'disabled';
 }
+
+/**
+ * Resultado de "Guardar" antes de enviar: sin cambios (info), bloqueado (con el motivo y la lista de cambios) o 'save' (se envía).
+ * Sin `mode` se comporta como antes del 14 dic 2026 (validado y no guardado).
+ */
+export function saveResult(section, changes, mode = 'disabled') {
+  if (!changes.length) return { kind: 'info', text: 'Sin cambios por guardar: los valores coinciden con MariaDB.' };
+  if (mode === 'enabled') return { kind: 'save', text: '' };
+  const why = mode === 'role' ? 'tu rol solo consulta Configuración (se necesita «Puede crear, editar…» en Usuarios y roles → Roles y permisos)'
+    : mode === 'checking' ? 'aún se está comprobando si el guardado está habilitado; espera un momento y vuelve a presionar «Guardar»'
+      : mode === 'unknown' ? 'no se pudo comprobar si el guardado está habilitado (recarga la página)'
+        : 'el guardado de Configuración no está habilitado en este equipo (falta activar la cuenta de escritura settingswrite: SupplyFlow-Activate-Settings.ps1, guía docs/configuracion/GUARDADO_CONFIGURACION.md)';
+  return { kind: 'locked', text: `Datos validados, pero no se guardó ${SECTION[section]}: ${why}. Cambios detectados: ${changes.join(', ')}. No se guardó nada en MariaDB.` };
+}
+
+/** Texto del resultado del servidor (POST /api/v1/settings/{recurso}). */
+export function savedText(section, out, en = false) {
+  if (!out?.saved) return en ? 'No changes to save: the values already match MariaDB.' : 'Sin cambios por guardar: los valores ya coinciden con MariaDB.';
+  const policy = (out.changed || []).includes('approvalPolicyVersion') && out.policy_version
+    ? (en ? ` New version v${out.policy_version} of the quote approval policy (Quotes applies it from today).` : ` Nueva versión v${out.policy_version} de la política de aprobación de cotizaciones (Cotizaciones la aplica desde hoy).`) : '';
+  return en ? `Saved in MariaDB: ${SECTION_EN[section]}.${policy}${out.replayed ? ' (repeated request: it was not saved twice).' : ''}`
+    : `Guardado en MariaDB: ${SECTION[section]}.${policy}${out.replayed ? ' (solicitud repetida: no se guardó dos veces).' : ''}`;
+}
+
+// ---- Cargas útiles del guardado (mismos nombres y reglas que SettingsWriteInput.php) ----
+export const identityPayload = (f, logo = 'keep') => ({ system_name: str(f.nombreSistema).trim(), slogan: str(f.textoInferior).trim(), company: str(f.empresaContratista).trim(),
+  document_language: langCode(f.idiomaPredeterminado), client_document_language: langCode(f.idiomaClientes), supplier_document_language: langCode(f.idiomaProveedores), logo });
+export const paramsPayload = f => ({ currency: str(f.monedaBase), req_prefix: str(f.prefijoRequisicion).trim(), po_prefix: str(f.prefijoOrdenCompra).trim(),
+  alert_days: Number(str(f.diasAlerta).trim()), min_quotes: Number(str(f.cotizacionesMinimas).trim()), tax_pct: str(f.ivaDefecto).trim() });
+export const approvalsPayload = f => ({ enabled: f.activarRegla === RULE_YES, currency: str(f.monedaRegla), item_limit: str(f.limiteArticulo).trim(), total_limit: str(f.limiteTotal).trim() });
+export const conditionsPayload = list => ({ conditions: (list || []).map(c => ({ active: !!c.activa, es: str(c.es).replace(/\r\n/g, '\n').trim(), en: str(c.en).replace(/\r\n/g, '\n').trim() })) });
+export const emailPayload = f => ({ internal_enabled: !!f.activarInternos, cc_buyer: !!f.copiarComprador, cc_admin: !!f.copiarAdministradores, client_enabled: !!f.activarCliente,
+  req_created: !!f.confirmarRequisicion, process_updates: !!f.avisarAvances, quote_client: !!f.avisarCotizacion, delivery: !!f.avisarEntrega, invoice: !!f.avisarFactura,
+  sender_name: str(f.nombreRemitente).trim(), reply_to: str(f.correoResponder).trim(), client_language: (EMAIL_LANGS.find(l => l[1] === f.idiomaCliente)?.[0]) || '',
+  max_recipients: Number(str(f.maxDestinatarios).trim()) });
 
 export const statusTone = s => (/enviad|sent/i.test(s) ? 'green' : /omit|skip/i.test(s) ? 'amber' : /error|fail|fall/i.test(s) ? 'red' : 'gray');
 export function utcText(v, en = false) {

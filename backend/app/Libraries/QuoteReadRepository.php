@@ -285,11 +285,25 @@ final class QuoteReadRepository
     {
         $fx = $this->rows('SELECT v.usd_mxn_rate,v.eur_mxn_rate,v.exchange_rate_date,v.exchange_rate_source,v.folio FROM customer_quote_versions v
             WHERE v.organization_id=? AND (v.usd_mxn_rate IS NOT NULL OR v.eur_mxn_rate IS NOT NULL) ORDER BY v.exchange_rate_date DESC,v.id DESC LIMIT 1', [$org]);
-        $policies = $this->rows('SELECT id,applies_to,version_number,currency_code AS currency,unit_price_limit,document_limit,total_basis,comparison_operator,rules_json,effective_from,effective_until
-            FROM approval_policy_versions WHERE organization_id=? AND enabled=1 AND (effective_from IS NULL OR effective_from<=CURDATE()) AND (effective_until IS NULL OR effective_until>=CURDATE())
-            ORDER BY applies_to,version_number DESC,id DESC', [$org]);
-        foreach ($policies as &$p) { $p['version_number'] = (int) $p['version_number']; $p['rules'] = $p['rules_json'] === null ? null : json_decode((string) $p['rules_json'], true); unset($p['rules_json'], $p['id']); }
-        unset($p);
+        // Por cada ámbito, la versión vigente más reciente decide (14 dic 2026: Configuración guarda versiones nuevas); si está
+        // desactivada, ese ámbito no tiene política («requerir siempre 3 firmas»).
+        $policies = [];
+        $seen = [];
+        foreach ($this->rows('SELECT id,applies_to,version_number,enabled,currency_code AS currency,unit_price_limit,document_limit,total_basis,comparison_operator,rules_json,effective_from,effective_until
+            FROM approval_policy_versions WHERE organization_id=? AND (effective_from IS NULL OR effective_from<=CURDATE()) AND (effective_until IS NULL OR effective_until>=CURDATE())
+            ORDER BY applies_to,version_number DESC,id DESC', [$org]) as $p) {
+            if (isset($seen[$p['applies_to']])) {
+                continue;
+            }
+            $seen[$p['applies_to']] = true;
+            if ((int) $p['enabled'] !== 1) {
+                continue;
+            }
+            $p['version_number'] = (int) $p['version_number'];
+            $p['rules'] = $p['rules_json'] === null ? null : json_decode((string) $p['rules_json'], true);
+            unset($p['rules_json'], $p['id'], $p['enabled']);
+            $policies[] = $p;
+        }
         $issuer = $this->rows('SELECT legal_name,tax_identifier,phone,email,postal_address FROM organizations WHERE id=? LIMIT 1', [$org])[0] ?? null;
         // Tarjeta 6 · «Revisó» y «Autorizó»: usuarios activos con acceso (nombre y puesto).
         // can_sign: solo un Master Admin firma en SupplyFlow (validar, revisar y autorizar); se avisa al asignar a alguien más.

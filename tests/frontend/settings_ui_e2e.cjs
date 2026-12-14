@@ -1,6 +1,8 @@
 // Configuración · pestañas 1 a 7 · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
-// Solo lectura: toda petición /api que no sea GET (salvo login/logout) se aborta y se reporta. Los valores esperados salen
-// de GET /api/v1/settings y /settings/email-log leídos aquí (no del código de la pantalla).
+// Modo «guardado NO habilitado en este equipo» (como una PC sin la cuenta settingswrite): GET /settings/write-status se responde
+// aquí con enabled:false y toda petición /api que no sea GET (salvo login/logout) se aborta y se reporta. El guardado real se
+// prueba en tests/frontend/settings_write_ui_e2e.cjs. Los valores esperados salen de GET /api/v1/settings y /settings/email-log
+// leídos aquí (no del código de la pantalla).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_NONADMIN_USER=<correo>] [SF_SHOTS=<dir>] node tests/frontend/settings_ui_e2e.cjs
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -35,6 +37,10 @@ async function login(page, email) {
   const writes = [];
   await context.route('**/api/**', route => {
     const r = route.request();
+    if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/v1/settings/write-status') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, code: 'SETTINGS_WRITE_NOT_PROVISIONED', expected_grants: 14, missing_grants: [], can_write: true,
+        sections: ['identity', 'parameters', 'approvals', 'conditions', 'email'] }) });
+    }
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
@@ -54,6 +60,7 @@ async function login(page, email) {
     check('la pantalla consulta GET /api/v1/settings (200)', (await resp).status() === 200);
     await T('cfg-status').filter({ hasText: 'solo lectura' }).waitFor();
     check('aviso: datos de MariaDB (solo lectura) y "Guardar" no guarda', /Datos de MariaDB \(solo lectura\)/i.test(await T('cfg-status').innerText()) && (await T('cfg-status').innerText()).includes('no los guarda'));
+    check('aviso: indica cómo habilitar el guardado en este equipo', (await T('cfg-status').innerText()).includes('SupplyFlow-Activate-Settings.ps1') && (await T('cfg-status').getAttribute('data-mode')) === 'disabled');
     check('sin el aviso genérico de módulo pendiente', !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
     const body = flat(await page.locator('main').innerText());
     check('sin datos de demostración del diseño', !/Hornbeck|Hool Energy|compras@grupogerez|REQ-2026-0042/i.test(body));
@@ -72,10 +79,11 @@ async function login(page, email) {
     await save('Guardar identidad e idiomas');
     check('Guardar sin cambios: "Sin cambios por guardar"', (await msg('identity')).includes('Sin cambios por guardar'));
     await page.locator('[name=nombreSistema]').fill('SISTEMA QA EDITADO');
-    await page.locator('[name=idiomaProveedores]').selectOption('English');
+    await page.locator('[name=idiomaProveedores]').selectOption(s.identity.supplier_document_language === 'en' ? 'Español' : 'English');
     await save('Guardar identidad e idiomas');
     const m1 = await msg('identity');
-    check('Guardar con cambios: validado y NO guardado, con los campos detectados', m1.includes('Datos validados, pero no se guardó la identidad e idiomas') && m1.includes('Nombre mostrado en el sistema') && m1.includes('Documentos para proveedores') && m1.endsWith('No se guardó nada en MariaDB.'));
+    check('Guardar con cambios: validado y NO guardado, con los campos detectados', m1.includes('Datos validados, pero no se guardó la identidad e idiomas') && m1.includes('Nombre mostrado en el sistema') && m1.includes('Documentos para proveedores') && m1.endsWith('No se guardó nada en MariaDB.'), m1);
+    check('Guardar con cambios: explica que falta activar la cuenta settingswrite', m1.includes('falta activar la cuenta de escritura settingswrite'));
     await page.locator('[name=nombreSistema]').fill('');
     await save('Guardar identidad e idiomas');
     check('validación: nombre vacío', (await T('cfg-msg-identity').getAttribute('role')) === 'alert' && (await msg('identity')).includes('Captura nombre mostrado en el sistema'));

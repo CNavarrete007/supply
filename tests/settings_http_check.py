@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Configuración · pestañas 1 a 5: GET /api/v1/settings, /settings/email-log y /settings/logo (SOLO LECTURA; apto para la base real).
-Verifica 401/403/422/404, que no existan rutas de escritura, contrato de respuesta, filtros y paginación del historial de
+"""Configuración · pestañas 1 a 5: GET /api/v1/settings, /settings/email-log y /settings/logo (esta prueba SOLO LEE; apta para la base real).
+Verifica 401/403/422/404, que esos tres recursos no acepten escrituras (el guardado vive en POST /settings/{pestaña}, ver
+tests/settings_write_http_check.py), contrato de respuesta con la versión de cada pestaña, filtros y paginación del historial de
 correos, logotipo verificado (200 image/* o 404) y ausencia de ids internos. Con SF_SQLQ (comando que ejecuta mariadb con los
 argumentos dados, p. ej. `docker exec -i ... mariadb -u<lectura> supplyflow_dev`) compara además los valores con
 organization_settings y email_delivery_logs de forma independiente.
@@ -47,8 +48,10 @@ try:
     check('logotipo: 404 con parámetros', status(adm, G + '?x=1') == 404)
     tok = json.loads(adm.open(API + '/api/v1/auth/csrf').read())['csrf_token']
     w = {m: status(adm, p, method=m, body=b'{}', headers={'Content-Type': 'application/json', 'X-SF-CSRF': tok}) for m in ('POST', 'PUT', 'PATCH', 'DELETE') for p in (S, L, G)}
-    check('sin rutas de escritura (POST/PUT/PATCH/DELETE ≠ 2xx)', all(not 200 <= v < 300 for v in w.values()), json.dumps(w))
-    check('contrato: secciones y solo lectura', all(k in s for k in ('identity', 'parameters', 'approvals', 'conditions', 'email', 'currencies', 'meta')) and s.get('read_only') is True and s.get('write_enabled') is False)
+    check('lectura: /settings, /email-log y /logo no aceptan POST/PUT/PATCH/DELETE (≠ 2xx)', all(not 200 <= v < 300 for v in w.values()), json.dumps(w))
+    check('contrato: secciones y versión (If-Match) de cada pestaña', all(k in s for k in ('identity', 'parameters', 'approvals', 'conditions', 'email', 'currencies', 'meta', 'versions'))
+          and sorted(s['versions']) == ['approvals', 'conditions', 'email', 'identity', 'parameters'] and all(re.fullmatch(r'[a-f0-9]{32}', v) for v in s['versions'].values())
+          and 'read_only' not in s)
     codes = [c['code'] for c in s['currencies']]
     check('monedas del catálogo (código y nombre)', codes and all(re.fullmatch(r'[A-Z]{3}', c) for c in codes) and all(c.get('name') for c in s['currencies']))
     p = s['parameters']

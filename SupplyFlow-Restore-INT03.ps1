@@ -61,6 +61,9 @@ if ($ReceptionWrite) { $Files += 'compose.supply-receptionwrite.yml' }
 # Factura (registrar, editar, cancelar y eliminar logicamente facturas de SupplyFlow con su XML/PDF privado; las importadas son de consulta): cuenta invoicewrite (docs/facturas/GUARDADO_FACTURAS.md).
 $InvoiceWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\invoicewrite-db-password.txt') -PathType Leaf
 if ($InvoiceWrite) { $Files += 'compose.supply-invoicewrite.yml' }
+# Configuracion (guardar las pestanas 1 a 5 en organization_settings, logotipo privado y versiones de la politica de aprobacion): cuenta settingswrite (docs/configuracion/GUARDADO_CONFIGURACION.md).
+$SettingsWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\settingswrite-db-password.txt') -PathType Leaf
+if ($SettingsWrite) { $Files += 'compose.supply-settingswrite.yml' }
 $script:Problems = New-Object System.Collections.Generic.List[string]
 
 function Say([string]$Status, [string]$Text) { Write-Host ('[{0,-7}] {1}' -f $Status, $Text) }
@@ -244,6 +247,8 @@ switch ($Phase) {
     else { Say 'INFO' 'Guardado de Recepcion y Entrega NO habilitado: falta secrets\receptionwrite-db-password.txt (ver docs/recepcion/GUARDADO_RECEPCION_ENTREGA.md).' }
     if ($InvoiceWrite) { Say 'OK' 'Factura: overlay compose.supply-invoicewrite.yml incluido (el modulo avisa si falta aprovisionar la cuenta o sus 43 permisos).' }
     else { Say 'INFO' 'Guardado de Factura NO habilitado: falta secrets\invoicewrite-db-password.txt (ver docs/facturas/GUARDADO_FACTURAS.md).' }
+    if ($SettingsWrite) { Say 'OK' 'Configuracion: overlay compose.supply-settingswrite.yml incluido (la pantalla avisa si falta aprovisionar la cuenta o sus 14 permisos).' }
+    else { Say 'INFO' 'Guardado de Configuracion NO habilitado: falta secrets\settingswrite-db-password.txt (ver docs/configuracion/GUARDADO_CONFIGURACION.md).' }
     if ($ok) { Say 'PASS' 'SupplyFlow en http://localhost:8080 (inicia sesion con tu usuario de la PC anterior).'; exit 0 }
     exit 1
   }

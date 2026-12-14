@@ -1,0 +1,46 @@
+# Configuración (guardar las pestañas 1 a 5 en organization_settings, logotipo privado y nuevas versiones de la política de aprobación): overlay aditivo. No modifica db, sus volúmenes ni las cuentas existentes.
+# Requiere ${SUPPLYFLOW_LOCAL_PRIVATE_DIR}/secrets/settingswrite-db-password.txt (64 hex) y aprovisionar una vez con:
+#   docker compose ... -f compose.supply-settingswrite.yml --profile settingswrite-tools run --rm settingswrite-db-tools provision
+services:
+  api:
+    environment:
+      SETTINGSWRITE_DB_USERNAME: supplyflow_settingswrite_local
+      SETTINGSWRITE_DB_PASSWORD_FILE: /run/secrets/settingswrite_db_password
+    secrets:
+      - settingswrite_db_password
+
+  settingswrite-db-tools:
+    profiles: ["settingswrite-tools"]
+    build:
+      context: ./docker/supply-dev/db-provision
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/settingswrite/provision.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: UTC
+    volumes:
+      - type: volume
+        source: supplyflow_db_socket
+        target: /run/mysqld
+        read_only: true
+      - type: bind
+        source: ./docker/supply-settingswrite
+        target: /settingswrite
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets
+        target: /run/supply-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+
+secrets:
+  settingswrite_db_password:
+    file: ${SUPPLYFLOW_LOCAL_PRIVATE_DIR:?Requires private local directory}/secrets/settingswrite-db-password.txt
