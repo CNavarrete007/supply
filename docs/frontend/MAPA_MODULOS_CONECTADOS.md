@@ -390,7 +390,7 @@ Pantalla `src/views/ProcessFlow.jsx` con el mismo diseño; todas las cifras fija
 
 ## Portal del Cliente (acceso del cliente y vista previa interna)
 
-**Acceso del cliente (16 dic 2026):** la ruta pública `/portal` (y la pestaña interna) muestra `ClientPortalAccess`. El cliente escribe su número y la clave que genera el sistema en Clientes → Registro y actualización → «Portal del cliente»; con la sesión (cookie `sf_portal` HttpOnly, 8 h) ve `ClientPortal mode="client"` con **solo sus datos**, sin selector de cliente y con «Cerrar sesión». Clave incorrecta → mensaje genérico; 5 intentos fallidos en 15 min → bloqueo. Detalle: `docs/clientes/PORTAL_CLIENTE.md`.
+**Acceso del cliente (16 dic 2026):** la ruta pública `/portal` (y la pestaña interna) muestra `ClientPortalAccess`. El cliente escribe su número y la clave que genera el sistema en Clientes → Registro y actualización → «Portal del cliente»; con la sesión (cookie `sf_portal` HttpOnly, 8 h) ve `ClientPortal mode="client"` con **solo sus datos**, sin selector de cliente y con «Cerrar sesión». En la pestaña interna el acceso **abre `/portal` en otra pestaña del navegador** (17 dic 2026) y el módulo muestra «abierto en otra pestaña» con «Abrir portal en otra pestaña» y «Cerrar sesión del cliente». Clave incorrecta → mensaje genérico; 5 intentos fallidos en 15 min → bloqueo. Detalle: `docs/clientes/PORTAL_CLIENTE.md`.
 
 **Vista previa interna (23 nov 2026):** «Abrir vista previa del portal» (Master Admin) muestra `ClientPortal` con el diseño original y datos de MariaDB, tal como los vería el cliente seleccionado.
 - **Encabezado**: insignia «Vista previa interna · solo lectura» y aviso.
@@ -408,5 +408,5 @@ Pantalla `src/views/ProcessFlow.jsx` con el mismo diseño; todas las cifras fija
   - `tests/frontend/portal_model.test.mjs` (4)
   - `tests/frontend/portal_ui_e2e.cjs` (26)
   - `tests/client_portal_http_check.py` (14)
-  - `tests/client_portal_access_http_check.py` (59) y `tests/frontend/clients_portal_ui_e2e.cjs` (62): clave, `/portal`, sesión y cierre
+  - `tests/client_portal_access_http_check.py` (59) y `tests/frontend/clients_portal_ui_e2e.cjs` (77): clave, `/portal`, sesión y cierre
 

@@ -36,6 +36,13 @@ Ahora funciona así, de extremo a extremo:
    - Botón «Cerrar sesión».
 6. **Pestaña interna «Portal del Cliente»:**
    - Incluye el mismo acceso, la dirección pública con su enlace y la **vista previa** (Master Admin) que ya existía.
+   - **Al ingresar número y clave, el portal se abre en otra pestaña del navegador** (`/portal`) y no dentro del módulo
+     (17 dic 2026, pedido del usuario). El módulo muestra «Portal del cliente abierto en otra pestaña» con el cliente, y dos
+     botones: **Abrir portal en otra pestaña** y **Cerrar sesión del cliente**.
+   - Si el navegador bloquea la pestaña nueva, el módulo lo avisa y el botón la abre.
+   - Al volver al módulo se comprueba si la sesión sigue activa. Si el cliente la cerró en la otra pestaña, regresa al
+     formulario.
+   - En la dirección pública `/portal` la vista del cliente se abre en esa misma página, como antes.
 
 Los clientes importados de Excel y los creados en la ficha quedan con el portal **deshabilitado**. La clave se genera solo
 desde el panel, nunca en la importación.
@@ -165,7 +172,7 @@ existe el secreto. También lo hacen `SupplyFlow-Activate-Settings.ps1` y `Suppl
 | `tests/portal_contract_check.py` (permisos PHP = `provision.py`, columnas usadas, sin DELETE, Argon2id sin vencimiento, overlay, rutas, script y arranque; estático) | 28/28 |
 | `tests/client_portal_access_http_check.py` (generar, regenerar, deshabilitar, idempotencia, Master Admin, login correcto e incorrecto, límite de intentos, alcance por cliente, cookies, cierre de sesiones; **solo base desechable**) | 59/59 |
 | `tests/client_portal_http_check.py` (vista previa interna) | 14/14 |
-| `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna, eliminación e importación, móvil) | 62/62 |
+| `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil) | 77/77 |
 | `tests/frontend/portal_ui_e2e.cjs` (vista previa y acceso fallido) | 26/26 |
 
 ## Corrección incluida: límite de intentos del acceso interno

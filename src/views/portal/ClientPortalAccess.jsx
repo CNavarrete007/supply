@@ -5,10 +5,24 @@
 //   y nunca se guarda en el navegador ni se escribe en la consola.
 // - Cerrar sesión: POST /api/v1/portal/client/logout (revoca la sesión en el servidor y borra la cookie).
 // Se usa en la dirección pública /portal (main.jsx) y dentro de la pestaña interna «Portal del Cliente» (CustomerPortal).
+// - Dentro de la pestaña interna (embedded) la vista del cliente NO se abre en el módulo (17 dic 2026, pedido del usuario): al
+//   validar la clave se abre /portal en otra pestaña del navegador (la cookie del portal es del mismo sitio, así que entra con la
+//   sesión recién creada) y el módulo muestra «abierto en otra pestaña» con «Abrir portal en otra pestaña» y «Cerrar sesión del
+//   cliente». Si el navegador bloquea la pestaña nueva, el botón (un enlace normal) la abre. Al volver al módulo se comprueba si la
+//   sesión sigue activa (p. ej., el cliente la cerró en la otra pestaña).
 import React, { useEffect, useState } from 'react';
-import { Lock, KeyRound, Info, LogIn } from 'lucide-react';
+import { Lock, KeyRound, Info, LogIn, ExternalLink, LogOut, CheckCircle2 } from 'lucide-react';
 import ClientPortal from '../ClientPortal';
-import { clientSession, clientLogin, clientLogout } from './api';
+import { clientSession, clientLogin, clientLogout, PORTAL_PATH } from './api';
+
+// Abre /portal en otra pestaña. Sin «noopener» en window.open para saber si el navegador la bloqueó (con «noopener» siempre
+// devuelve null); se corta el vínculo con esta pestaña en cuanto se abre.
+function openPortalTab() {
+  let w = null;
+  try { w = window.open(PORTAL_PATH, '_blank'); } catch { w = null; }
+  if (w) { try { w.opener = null; } catch { /* sin acceso: no importa */ } }
+  return !!w;
+}
 
 const TEXT = {
   es: {
@@ -29,6 +43,13 @@ const TEXT = {
     expired: 'Tu sesión terminó. Inicia sesión de nuevo.',
     badge: 'Acceso seguro de clientes',
     lang: 'EN',
+    handoffTitle: 'Portal del cliente abierto en otra pestaña',
+    handoffPending: 'La sesión del cliente está activa en este navegador.',
+    handoffDesc: 'La sesión del cliente es independiente de tu sesión de SupplyFlow y dura 8 horas. Ciérrala al terminar.',
+    handoffBlocked: 'El navegador bloqueó la pestaña nueva. Usa «Abrir portal en otra pestaña».',
+    openTab: 'Abrir portal en otra pestaña',
+    signOutClient: 'Cerrar sesión del cliente',
+    otherTabEnded: 'La sesión del cliente ya no está activa (se cerró en la otra pestaña o terminó).',
   },
   en: {
     title: 'Customer Tracking Portal',
@@ -48,6 +69,13 @@ const TEXT = {
     expired: 'Your session ended. Please sign in again.',
     badge: 'Secure client access',
     lang: 'ES',
+    handoffTitle: 'Client portal opened in another tab',
+    handoffPending: 'The client session is active in this browser.',
+    handoffDesc: 'The client session is separate from your SupplyFlow session and lasts 8 hours. Sign it out when you finish.',
+    handoffBlocked: 'The browser blocked the new tab. Use «Open portal in another tab».',
+    openTab: 'Open portal in another tab',
+    signOutClient: 'Sign out client',
+    otherTabEnded: 'The client session is no longer active (it was closed in the other tab or ended).',
   },
 };
 
@@ -59,6 +87,7 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', extra = n
   const [accessKey, setAccessKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { tone: 'error'|'info', text }
+  const [opened, setOpened] = useState(null); // embedded: true = pestaña abierta, false = bloqueada, null = sesión previa
 
   useEffect(() => {
     const c = new AbortController();
@@ -72,6 +101,23 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', extra = n
     return () => c.abort();
   }, []);
 
+  // Pestaña interna con la sesión del cliente abierta en otra pestaña: al volver, comprobar si sigue activa.
+  const handoff = embedded && state.status === 'signed-in';
+  useEffect(() => {
+    if (!handoff) return undefined;
+    let busyCheck = false;
+    const recheck = () => {
+      if (busyCheck || document.visibilityState === 'hidden') return;
+      busyCheck = true;
+      clientSession().then(s => {
+        if (!s) { setState({ status: 'signed-out', client: null }); setOpened(null); setMessage({ tone: 'info', text: t.otherTabEnded }); }
+      }).catch(() => { /* error de red: se conserva el aviso actual */ }).finally(() => { busyCheck = false; });
+    };
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => { window.removeEventListener('focus', recheck); document.removeEventListener('visibilitychange', recheck); };
+  }, [handoff, t.otherTabEnded]);
+
   const submit = async e => {
     e.preventDefault();
     if (busy) return;
@@ -82,6 +128,7 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', extra = n
     setBusy(true); setMessage(null);
     try {
       const r = await clientLogin(code, key);
+      if (embedded) { setOpened(openPortalTab()); setClientNumber(''); }
       setState({ status: 'signed-in', client: r.client });
     } catch (err) {
       setMessage({ tone: 'error', text: err.message });
@@ -93,12 +140,14 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', extra = n
   const signOut = async () => {
     try { await clientLogout(); setMessage({ tone: 'info', text: t.signedOut }); } catch (err) { setMessage({ tone: 'error', text: err.message }); }
     setState({ status: 'signed-out', client: null });
+    setOpened(null);
   };
   const sessionEnded = () => { setState({ status: 'signed-out', client: null }); setMessage({ tone: 'info', text: t.expired }); };
 
-  if (state.status === 'signed-in') {
+  if (state.status === 'signed-in' && !embedded) {
     return <ClientPortal mode="client" lang={lang} onExit={signOut} onSessionEnd={sessionEnded} />;
   }
+  const client = state.client || {};
 
   const card = (
     <div data-testid="portal-login" className="w-full max-w-xl bg-white rounded-3xl shadow-2xl shadow-slate-200/60 border border-slate-100 p-8 sm:p-10 md:p-14 text-center">
@@ -119,6 +168,30 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', extra = n
 
       {state.status === 'checking' ? (
         <p role="status" data-testid="portal-checking" className="text-sm text-slate-500">{t.checking}</p>
+      ) : handoff ? (
+        <div data-testid="portal-handoff" className="text-left space-y-4">
+          <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="min-w-0 text-xs text-emerald-900 leading-relaxed">
+              <p className="font-extrabold text-sm">{opened === null ? t.handoffPending : t.handoffTitle}</p>
+              <p data-testid="portal-handoff-client" className="mt-1 font-bold break-words">{client.code}{client.name ? ` · ${client.name}` : ''}</p>
+              <p className="mt-1">{t.handoffDesc}</p>
+            </div>
+          </div>
+          {opened === false && (
+            <p role="alert" data-testid="portal-handoff-blocked" className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-semibold">{t.handoffBlocked}</p>
+          )}
+          <div className="flex flex-col sm:flex-row gap-3 text-sm font-semibold">
+            <a href={PORTAL_PATH} target="_blank" rel="noopener noreferrer" data-testid="portal-handoff-open" onClick={() => setOpened(true)}
+              className="flex-1 py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2">
+              <ExternalLink className="w-4 h-4" />{t.openTab}
+            </a>
+            <button type="button" data-testid="portal-handoff-signout" onClick={signOut}
+              className="flex-1 py-3 px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 flex items-center justify-center gap-2 cursor-pointer">
+              <LogOut className="w-4 h-4" /><span>{t.signOutClient}</span>
+            </button>
+          </div>
+        </div>
       ) : (
         <form onSubmit={submit} className="space-y-5 text-left" noValidate>
           <div>

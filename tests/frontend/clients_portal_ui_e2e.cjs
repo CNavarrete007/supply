@@ -49,7 +49,8 @@ const ALLOWED = [
   const created = [];
   let csrfToken = '';
   const adminWrite = async (method, path, data, extra = {}) => {
-    if (!csrfToken) csrfToken = (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
+    // Token CSRF nuevo en cada escritura, como la aplicación: el acceso del portal en esta misma sesión del navegador lo renueva.
+    csrfToken = (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
     const r = await page.request.fetch(UI + path, { method, headers: { 'Content-Type': 'application/json', 'X-SF-CSRF': csrfToken, 'Idempotency-Key': crypto.randomUUID(), ...extra }, data });
     return { status: r.status(), body: await r.json().catch(() => ({})) };
   };
@@ -182,6 +183,58 @@ const ALLOWED = [
     await T(page, 'client-portal').waitFor({ timeout: 20000 });
     check('vista previa interna sigue disponible (selector de clientes, solo lectura)', await T(page, 'cp-client').isVisible() && (await T(page, 'cp-alert').innerText()).includes('/portal'));
     await T(page, 'cp-exit').click();
+
+    // ===== 5b) Pestaña interna: al ingresar la clave, el portal se abre en OTRA pestaña (no dentro del módulo) =====
+    const k5 = await adminWrite('POST', `/api/v1/catalogs/clients/${qa1.id}/portal/key`, {});
+    check('clave nueva para la prueba de la pestaña interna (201)', k5.status === 201 && KEY_RE.test(k5.body.key || ''), String(k5.status));
+    await T(page, 'portal-login').waitFor();
+    await T(page, 'portal-client').fill('QA01'); await T(page, 'portal-key').fill(k5.body.key);
+    const tabEv = context.waitForEvent('page', { timeout: 15000 });
+    const inLogin = page.waitForResponse(r => /\/portal\/client\/login$/.test(r.url()));
+    await T(page, 'portal-submit').click();
+    check('pestaña interna: POST /portal/client/login 200', (await inLogin).status() === 200);
+    const tab = await tabEv;
+    tab.on('pageerror', e => jsErrors.push(String(e)));
+    await tab.waitForLoadState('domcontentloaded');
+    check('se abre una pestaña nueva en /portal', new URL(tab.url()).pathname === '/portal', tab.url());
+    await T(tab, 'client-portal').waitFor({ timeout: 20000 });
+    check('la pestaña nueva entra con la sesión del cliente (vista del cliente QA01)', (await T(tab, 'cp-session-client').innerText()).includes('QA01') && await T(tab, 'cp-client').count() === 0);
+    await T(page, 'portal-handoff').waitFor();
+    check('el módulo NO muestra la vista del cliente: muestra «abierto en otra pestaña»', await T(page, 'client-portal').count() === 0
+      && /abierto en otra pestaña/.test(await T(page, 'portal-handoff').innerText()) && (await T(page, 'portal-handoff-client').innerText()).includes('QA01'));
+    check('la clave no queda en el módulo', await T(page, 'portal-key').count() === 0 && !(await page.content()).includes(k5.body.key));
+    check('«Abrir portal en otra pestaña» es un enlace a /portal en pestaña nueva', await T(page, 'portal-handoff-open').getAttribute('href') === '/portal' && await T(page, 'portal-handoff-open').getAttribute('target') === '_blank');
+    await shot(page, '5_pestana_interna_abierta');
+    // El cliente cierra la sesión en la otra pestaña: al volver al módulo se detecta.
+    const tabOut = tab.waitForResponse(r => /\/portal\/client\/logout$/.test(r.url()));
+    await T(tab, 'cp-exit').click();
+    check('cerrar sesión en la otra pestaña → logout 200', (await tabOut).status() === 200);
+    await tab.close();
+    await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await T(page, 'portal-access-message').filter({ hasText: 'ya no está activa' }).waitFor({ timeout: 10000 });
+    check('al volver al módulo: sesión terminada y regresa al formulario', await T(page, 'portal-handoff').count() === 0 && await T(page, 'portal-submit').isVisible());
+    // Navegador que bloquea la pestaña nueva: se avisa y el enlace la abre.
+    await page.evaluate(() => { window.open = () => null; });
+    await T(page, 'portal-client').fill('QA01'); await T(page, 'portal-key').fill(k5.body.key);
+    const inLogin2 = page.waitForResponse(r => /\/portal\/client\/login$/.test(r.url()));
+    await T(page, 'portal-submit').click();
+    check('segundo acceso 200', (await inLogin2).status() === 200);
+    await T(page, 'portal-handoff-blocked').waitFor();
+    check('pestaña bloqueada: aviso y botón para abrirla', (await T(page, 'portal-handoff-blocked').innerText()).includes('bloqueó') && await T(page, 'client-portal').count() === 0);
+    const tabEv2 = context.waitForEvent('page', { timeout: 15000 });
+    await T(page, 'portal-handoff-open').click();
+    const tab2 = await tabEv2; tab2.on('pageerror', e => jsErrors.push(String(e)));
+    await T(tab2, 'client-portal').waitFor({ timeout: 20000 });
+    check('el botón abre el portal del cliente en otra pestaña', (await T(tab2, 'cp-session-client').innerText()).includes('QA01'));
+    await tab2.close(); await page.bringToFront();
+    const hOut = page.waitForResponse(r => /\/portal\/client\/logout$/.test(r.url()));
+    await T(page, 'portal-handoff-signout').click();
+    check('«Cerrar sesión del cliente» desde el módulo → logout 200', (await hOut).status() === 200);
+    await T(page, 'portal-access-message').filter({ hasText: 'Cerraste tu sesión' }).waitFor();
+    check('después de cerrar: sin sesión del cliente (401)', (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+    const d5 = await adminWrite('POST', `/api/v1/catalogs/clients/${qa1.id}/portal/disable`, { reason: 'Fin de la prueba de la pestaña interna' });
+    check('portal de QA01 deshabilitado de nuevo al terminar', d5.status === 200, String(d5.status));
+    await page.reload(); await page.locator('nav button').filter({ hasText: /Portal del Cliente$/ }).first().waitFor({ timeout: 15000 });
 
     // ================= 6) Matriz: «Eliminar» (lógico, sin historial) =================
     const code = `QA-PUI-${RUN}`;
