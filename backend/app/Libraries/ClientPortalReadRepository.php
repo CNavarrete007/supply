@@ -47,6 +47,65 @@ final class ClientPortalReadRepository
         return implode(',', array_map(static fn ($k) => "'{$k}'", self::VISIBLE_QUOTE_KEYS));
     }
 
+    /**
+     * Sesión de cliente vigente (cookie sf_portal, 16 dic 2026): la sesión no está revocada ni vencida, su clave sigue vigente y el
+     * cliente sigue activo, no eliminado y con el portal habilitado y no bloqueado. Deshabilitar el portal, generar otra clave,
+     * inactivar o eliminar al cliente cierra el acceso de inmediato. Solo se compara la huella SHA-256 del token.
+     * @return array{session_id:int,org:int,client_id:int,id:string,code:string,name:string,expires_at:string}|null
+     */
+    public function session(?string $cookie): ?array
+    {
+        if (! is_string($cookie) || preg_match('/^[a-f0-9]{64}$/D', $cookie) !== 1) {
+            return null;
+        }
+        $r = $this->rows(
+            "SELECT s.id AS session_id,s.organization_id AS org,s.client_id,ce.public_id AS id,c.code,c.legal_name AS name,s.expires_at
+             FROM auth_sessions s
+             JOIN portal_access_tokens t ON t.id=s.portal_access_token_id AND t.organization_id=s.organization_id AND t.client_id=s.client_id
+             JOIN clients c ON c.id=s.client_id AND c.organization_id=s.organization_id
+             JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'
+             WHERE s.token_sha256=UNHEX(?) AND s.principal_kind='client_portal' AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP(6)
+               AND t.revoked_at IS NULL AND t.expires_at>UTC_TIMESTAMP(6) AND c.portal_enabled=1 AND c.portal_locked=0
+               AND c.status_code='active' AND ce.archived_at IS NULL LIMIT 1",
+            [hash('sha256', $cookie)]
+        )[0] ?? null;
+        if (! $r) {
+            return null;
+        }
+        return ['session_id' => (int) $r['session_id'], 'org' => (int) $r['org'], 'client_id' => (int) $r['client_id'], 'id' => (string) $r['id'],
+            'code' => (string) $r['code'], 'name' => (string) $r['name'], 'expires_at' => (string) $r['expires_at']];
+    }
+
+    /**
+     * Estado del portal de un cliente para la ficha (sin la clave, su huella ni su selector): portal habilitado, clave vigente
+     * (fecha, quién la generó, último uso), sesiones abiertas y claves generadas.
+     */
+    public function access(int $org, int $client): array
+    {
+        $c = $this->rows('SELECT c.code,c.legal_name AS name,c.status_code AS status,c.portal_enabled,c.portal_locked FROM clients c WHERE c.organization_id=? AND c.id=?', [$org, $client])[0];
+        $key = $this->rows(
+            "SELECT t.created_at AS issued_at,t.last_used_at,COALESCE(NULLIF(TRIM(p.display_name),''),u.login_email) AS issued_by
+             FROM portal_access_tokens t LEFT JOIN users u ON u.id=t.issued_by AND u.organization_id=t.organization_id
+             LEFT JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id
+             WHERE t.organization_id=? AND t.client_id=? AND t.revoked_at IS NULL AND t.expires_at>UTC_TIMESTAMP(6) ORDER BY t.id DESC LIMIT 1",
+            [$org, $client]
+        )[0] ?? null;
+        $n = $this->rows(
+            "SELECT (SELECT COUNT(*) FROM portal_access_tokens t WHERE t.organization_id=? AND t.client_id=?) AS keys_issued,
+                    (SELECT COUNT(*) FROM auth_sessions s WHERE s.organization_id=? AND s.client_id=? AND s.principal_kind='client_portal' AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP(6)) AS sessions,
+                    (SELECT MAX(s.created_at) FROM auth_sessions s WHERE s.organization_id=? AND s.client_id=? AND s.principal_kind='client_portal') AS last_login_at",
+            [$org, $client, $org, $client, $org, $client]
+        )[0];
+        $enabled = (int) $c['portal_enabled'] === 1 && (int) $c['portal_locked'] === 0;
+        return [
+            'code' => (string) $c['code'], 'name' => (string) $c['name'], 'status' => (string) $c['status'],
+            'portal_enabled' => (bool) $c['portal_enabled'], 'portal_locked' => (bool) $c['portal_locked'],
+            'key' => $key ? ['active' => true, 'issued_at' => $key['issued_at'], 'issued_by' => $key['issued_by'], 'last_used_at' => $key['last_used_at'], 'expires' => 'never'] : null,
+            'can_sign_in' => $enabled && $key !== null && $c['status'] === 'active',
+            'active_sessions' => (int) $n['sessions'], 'keys_issued' => (int) $n['keys_issued'], 'last_login_at' => $n['last_login_at'],
+        ];
+    }
+
     /** Clientes de la organización con el estado de su portal (para el selector de la vista previa interna). */
     public function clients(int $org): array
     {

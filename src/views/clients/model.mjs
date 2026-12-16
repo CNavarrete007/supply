@@ -1,6 +1,6 @@
-// Clientes · lógica pura (sin red). La validación de importación es una VISTA PREVIA local:
-// no guarda nada; reproduce las reglas descritas en el diseño original para revisar un archivo antes
-// de que exista un endpoint de importación con autorización y auditoría en el servidor.
+// Clientes · lógica pura (sin red). La validación de importación es una VISTA PREVIA local que reproduce las reglas del diseño
+// original y las del servidor; el guardado (POST /api/v1/catalogs/clients/import) vuelve a clasificar cada fila en MariaDB, que
+// manda (p. ej., números reservados de clientes eliminados o cambios hechos por otra persona mientras se revisaba el archivo).
 import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './form.mjs';
 
 export const STATUS_ES = { active: 'Activo', inactive: 'Inactivo', blocked: 'Bloqueado' };
@@ -39,8 +39,30 @@ export function mapHeaders(headers = []) {
 }
 
 export const splitMulti = v => String(v ?? '').split(/[;,|\n\r]+/).map(x => x.trim()).filter(Boolean);
-const cell = (row, i) => (i >= 0 && row[i] !== undefined && row[i] !== null ? String(row[i]).trim() : '');
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Igual que el servidor: los espacios (incluidos saltos de línea) se reducen a uno y se recorta.
+const clean = v => String(v ?? '').replace(/\s+/gu, ' ').trim();
+const cell = (row, i) => (i >= 0 && row[i] !== undefined && row[i] !== null ? clean(row[i]) : '');
+// Cercano a FILTER_VALIDATE_EMAIL de PHP (el servidor decide): parte local sin espacios ni puntos dobles, dominio con punto.
+const EMAIL = /^(?!\.)(?!.*\.\.)[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}(?<!\.)@(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+// Reglas del servidor (ClientInput::CODE_PATTERN / TAX_PATTERN y longitudes de las columnas de MariaDB).
+export const CODE_RE = /^[\p{L}\p{N}][\p{L}\p{N}._\-/ ]{0,79}$/u;
+export const TAX_RE = /^[\p{L}\p{N}&\-. ]{1,64}$/u;
+export const IMPORT_MAX_ROWS = 5000;
+const LIMITS = { code: 80, name: 255, brand: 255, rfc: 64, project: 255, contract: 255 };
+const len = v => [...String(v)].length;
+const CONTROL = /[\u0000-\u001F\u007F]/u;
+const uniqueCi = list => { const seen = new Set(); return list.filter(v => { const k = v.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); };
+
+/** Campo que el servidor rechazaría en la fila (null si ninguno), en el mismo orden que ClientInput::import. */
+export function invalidField(r) {
+  for (const k of ['code', 'name', 'brand', 'rfc', 'project', 'contract']) {
+    const v = k === 'project' ? r.rawProject : k === 'contract' ? r.rawContract : r[k];
+    if (len(v) > LIMITS[k] || CONTROL.test(v) || (k === 'code' && v !== '' && !CODE_RE.test(v)) || (k === 'rfc' && v !== '' && !TAX_RE.test(v))) return k;
+  }
+  if (r.emails.length > 20 || r.emails.some(e => len(e) > 254 || !EMAIL.test(e))) return 'emails';
+  if (r.contacts.length > 20 || r.contacts.some(c => len(c) > 255)) return 'contacts';
+  return null;
+}
 
 /**
  * @param existingCodes iterable of client numbers already in MariaDB
@@ -54,12 +76,14 @@ export function analyzeImport(headers = [], rows = [], existingCodes = [], opts 
   const out = [];
   rows.forEach((row, idx) => {
     if (!Array.isArray(row) || !row.some(c => String(c ?? '').trim() !== '')) return;
+    const rawProject = cell(row, map.project);
+    const rawContract = cell(row, map.contract);
     const r = {
       n: idx + 1, code: cell(row, map.code), name: cell(row, map.name), brand: cell(row, map.brand), rfc: cell(row, map.rfc),
-      project: cell(row, map.project) || String(opts.defaultProject || '').trim(),
-      contract: cell(row, map.contract) || String(opts.defaultContract || '').trim(),
-      emails: [...new Set(map.emails.flatMap(i => splitMulti(row[i])))],
-      contacts: [...new Set(map.contacts.flatMap(i => splitMulti(row[i])))],
+      // project/contract muestran el predeterminado; raw* son las celdas tal cual (el servidor aplica el predeterminado solo a nuevos).
+      project: rawProject || clean(opts.defaultProject), contract: rawContract || clean(opts.defaultContract), rawProject, rawContract,
+      emails: uniqueCi(map.emails.flatMap(i => splitMulti(row[i]).map(clean))),
+      contacts: uniqueCi(map.contacts.flatMap(i => splitMulti(row[i]).map(clean))),
       issues: [],
     };
     if (!r.code) r.issues.push('code');
@@ -67,16 +91,43 @@ export function analyzeImport(headers = [], rows = [], existingCodes = [], opts 
     if (!r.project) r.issues.push('project');
     if (!r.contract) r.issues.push('contract');
     if (r.emails.some(e => !EMAIL.test(e))) r.issues.push('email');
+    r.invalid = invalidField(r);
     const key = r.code.toUpperCase();
-    if (r.code && seen.has(key)) r.outcome = 'duplicate_in_file';
+    if (r.invalid) r.outcome = 'invalid';
+    else if (r.code && seen.has(key)) r.outcome = 'duplicate_in_file';
     else if (r.code && existing.has(key)) r.outcome = opts.duplicateMode === 'update' ? 'existing_update' : 'existing_skip';
     else r.outcome = r.issues.length ? 'new_incomplete' : 'new';
-    if (r.code) seen.add(key);
+    if (r.code && !r.invalid) seen.add(key);
     out.push(r);
   });
-  const counts = { total: out.length, new: 0, new_incomplete: 0, existing_skip: 0, existing_update: 0, duplicate_in_file: 0 };
+  const counts = { total: out.length, new: 0, new_incomplete: 0, existing_skip: 0, existing_update: 0, duplicate_in_file: 0, invalid: 0 };
   for (const r of out) counts[r.outcome]++;
   return { rows: out, counts, unknown, recognized, map };
+}
+
+// Recorta un texto demasiado largo a max+1 caracteres (sin partir caracteres): el servidor sigue viendo que excede el límite y
+// marca la fila como inválida, pero el envío no crece sin control.
+const clip = (v, max) => (len(v) > max ? [...String(v)].slice(0, max + 1).join('') : String(v));
+
+/** Cuerpo de POST /api/v1/catalogs/clients/import a partir del análisis (celdas tal cual; el servidor valida y clasifica). */
+export function importPayload(analysis, opts = {}, fileName = '') {
+  return {
+    options: { duplicate_mode: opts.duplicateMode === 'update' ? 'update' : 'skip', new_status: opts.newStatus === 'inactive' ? 'inactive' : 'active',
+      default_project: clip(clean(opts.defaultProject), 255), default_contract: clip(clean(opts.defaultContract), 255) },
+    file_name: clip(String(fileName || '').replace(/[\u0000-\u001F\u007F]/gu, ''), 255),
+    rows: analysis.rows.slice(0, IMPORT_MAX_ROWS).map(r => ({
+      n: r.n, code: clip(r.code, 80), name: clip(r.name, 255), brand_name: clip(r.brand, 255), tax_id: clip(r.rfc, 64),
+      project: clip(r.rawProject, 255), contract: clip(r.rawContract, 255),
+      emails: r.emails.slice(0, 21).map(e => clip(e, 254)), contacts: r.contacts.slice(0, 21).map(c => clip(c, 255)),
+    })),
+  };
+}
+
+/** Resumen del resultado del servidor (counts de la respuesta). */
+export function importSummary(counts = {}) {
+  const n = k => Number(counts[k] || 0);
+  return { saved: n('created') + n('created_incomplete') + n('updated'), created: n('created'), incomplete: n('created_incomplete'), updated: n('updated'), unchanged: n('unchanged'),
+    skipped: n('skipped'), duplicates: n('duplicate_in_file'), reserved: n('reserved'), ambiguous: n('ambiguous'), invalid: n('invalid') };
 }
 
 export const TEMPLATE_HEADERS = ['Client number', 'Legal / company name', 'Brand name', 'RFC', 'Email', 'Email 2', 'Contact', 'Contact 2', 'Project', 'Contract number'];

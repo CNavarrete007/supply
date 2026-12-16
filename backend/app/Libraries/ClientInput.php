@@ -277,4 +277,95 @@ class ClientInput
         }
         return $dims;
     }
+
+    public const IMPORT_MAX_ROWS = 5000;
+    public const CODE_PATTERN = '/^[\p{L}\p{N}][\p{L}\p{N}._\-\/ ]{0,79}$/uD';
+    public const TAX_PATTERN = '/^[\p{L}\p{N}&\-. ]{1,64}$/uD';
+
+    /**
+     * Importación de Excel (16 dic 2026): {options:{duplicate_mode,new_status,default_project,default_contract}, file_name, rows:[{n,code,
+     * name,brand_name,tax_id,project,contract,emails[],contacts[]}]}. Las celdas llegan tal cual del archivo (project/contract SIN el
+     * predeterminado: el servidor lo aplica solo a clientes nuevos). Un error de estructura → 422; un valor que MariaDB no acepta
+     * (número con caracteres no permitidos, RFC, longitud, correo) marca SOLO esa fila como inválida (`invalid` = campo) y no se guarda.
+     * @return array{options:array<string,string>,file_name:string,rows:list<array<string,mixed>>}
+     */
+    public static function import(mixed $j): array
+    {
+        if (! is_array($j) || array_is_list($j) || array_diff(array_keys($j), ['options', 'file_name', 'rows']) !== []) {
+            self::bad('body');
+        }
+        $o = $j['options'] ?? null;
+        if (! is_array($o) || ($o !== [] && array_is_list($o)) || array_diff(array_keys($o), ['duplicate_mode', 'new_status', 'default_project', 'default_contract']) !== []) {
+            self::bad('options');
+        }
+        $mode = $o['duplicate_mode'] ?? 'skip';
+        $status = $o['new_status'] ?? 'active';
+        if (! in_array($mode, ['skip', 'update'], true)) {
+            self::bad('options.duplicate_mode');
+        }
+        if (! in_array($status, ['active', 'inactive'], true)) {
+            self::bad('options.new_status');
+        }
+        $options = ['duplicate_mode' => $mode, 'new_status' => $status, 'default_project' => self::text($o, 'default_project', 255), 'default_contract' => self::text($o, 'default_contract', 255)];
+        $file = self::text($j, 'file_name', 255);
+        $rows = $j['rows'] ?? null;
+        if (! is_array($rows) || ! array_is_list($rows) || $rows === [] || count($rows) > self::IMPORT_MAX_ROWS) {
+            self::bad('rows');
+        }
+        $out = [];
+        $numbers = [];
+        foreach ($rows as $i => $r) {
+            $field = 'rows.' . $i;
+            if (! is_array($r) || array_is_list($r) || array_diff(array_keys($r), ['n', 'code', 'name', 'brand_name', 'tax_id', 'project', 'contract', 'emails', 'contacts']) !== []) {
+                self::bad($field);
+            }
+            $n = $r['n'] ?? null;
+            if (! is_int($n) || $n < 1 || $n > 1000000 || isset($numbers[$n])) {
+                self::bad($field . '.n');
+            }
+            $numbers[$n] = true;
+            $row = ['n' => $n, 'invalid' => null];
+            foreach (['code' => 80, 'name' => 255, 'brand_name' => 255, 'tax_id' => 64, 'project' => 255, 'contract' => 255] as $k => $max) {
+                $v = $r[$k] ?? '';
+                if (! is_string($v)) {
+                    self::bad($field . '.' . $k);
+                }
+                $v = trim(preg_replace('/\s+/u', ' ', $v) ?? '');
+                if ($row['invalid'] === null && (mb_strlen($v) > $max || preg_match('/[\x00-\x1F\x7F]/u', $v) === 1 || ! mb_check_encoding($v, 'UTF-8')
+                    || ($k === 'code' && $v !== '' && preg_match(self::CODE_PATTERN, $v) !== 1) || ($k === 'tax_id' && $v !== '' && preg_match(self::TAX_PATTERN, $v) !== 1))) {
+                    $row['invalid'] = $k;
+                }
+                $row[$k] = $v;
+            }
+            foreach (['emails' => 254, 'contacts' => 255] as $k => $max) {
+                $list = $r[$k] ?? [];
+                if (! is_array($list) || ! array_is_list($list) || count($list) > 50) {
+                    self::bad($field . '.' . $k);
+                }
+                $vals = [];
+                $seen = [];
+                foreach ($list as $item) {
+                    if (! is_string($item)) {
+                        self::bad($field . '.' . $k);
+                    }
+                    $item = trim(preg_replace('/\s+/u', ' ', $item) ?? '');
+                    if ($item === '' || isset($seen[mb_strtolower($item)])) {
+                        continue;
+                    }
+                    $seen[mb_strtolower($item)] = true;
+                    if ($row['invalid'] === null && (mb_strlen($item) > $max || preg_match('/[\x00-\x1F\x7F]/u', $item) === 1 || ! mb_check_encoding($item, 'UTF-8')
+                        || ($k === 'emails' && filter_var($item, FILTER_VALIDATE_EMAIL) === false))) {
+                        $row['invalid'] = $k;
+                    }
+                    $vals[] = $item;
+                }
+                if ($row['invalid'] === null && count($vals) > 20) {
+                    $row['invalid'] = $k;
+                }
+                $row[$k] = $vals;
+            }
+            $out[] = $row;
+        }
+        return ['options' => $options, 'file_name' => $file, 'rows' => $out];
+    }
 }

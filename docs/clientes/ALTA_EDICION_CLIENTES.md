@@ -43,8 +43,66 @@ logotipo. Ahora la ficha es un formulario completo (diseño de las imágenes de 
   **🧹 Limpiar** (vacía el formulario y lo deja en modo alta; no borra nada en MariaDB) y **📋 Ver matriz** (abre la
   tarjeta Matriz). Para editar otro cliente se elige en los selectores o con "Ficha" en la matriz; "Nuevo cliente"
   sigue disponible en la matriz.
-- **Portal del cliente y su clave**: siguen bloqueados. La tabla `portal_access_tokens` exige claves con hash, vencimiento
-  y bitácora; se habilitarán con el diseño de seguridad del Portal. Nunca se guardan claves en texto.
+- **Portal del cliente y su clave** (16 dic 2026): el selector y el campo de clave sin efecto se reemplazaron por el
+  panel **«Portal del cliente»**. Solo Master Admin puede usarlo y requiere la cuenta `portal`. Ofrece:
+  - **Generar y habilitar**: clave generada por el sistema, sin vencimiento. Se muestra una sola vez y solo se guarda su
+    huella Argon2id.
+  - **Generar nueva clave**: revoca la anterior y cierra las sesiones.
+  - **Deshabilitar portal**.
+
+  El cliente entra en `/portal` con su número y la clave. Detalle, seguridad y activación: `docs/clientes/PORTAL_CLIENTE.md`.
+
+## Eliminar cliente (16 dic 2026, «Lógica, sin historial»)
+
+Botón **Eliminar** en cada fila de la Matriz (solo Master Admin, con la cuenta `catalogwrite` ya activa):
+
+- El diálogo carga la versión vigente del cliente y exige **escribir el número de cliente exacto**. El motivo es opcional.
+- **Sin historial** → eliminación **lógica**:
+  - Se marca `business_entities.archived_at`, sube la versión y se apaga su portal.
+  - **No se borra ninguna fila**: ficha, contactos, correos, logotipo, bitácora y claves del portal se conservan.
+  - Desaparece del catálogo, la matriz, los selectores, los reportes y el dashboard.
+  - Su número queda **reservado**: un alta o una importación con ese número responde «pertenece a un cliente eliminado».
+- **Con historial** → `409 CLIENT_HAS_HISTORY` con la lista de lo que lo menciona (requisiciones, cotizaciones, facturas,
+  entregas, servicios, firmas, eventos…) y el botón «Abrir ficha». La recomendación es cambiarlo a «Inactivo».
+  - El historial se comprueba con la cuenta API en **todas** las llaves foráneas hacia `clients`/`business_entities`, con el
+    cliente bloqueado. Así, una tabla nueva del esquema también cuenta.
+  - No son historial sus propias referencias: ficha, bitácora, mapa de importación y acceso al portal.
+- Controles:
+  - `DELETE /api/v1/catalogs/clients/{id}` (JSON `{code, reason}`);
+  - CSRF, `Idempotency-Key`, `If-Match` = versión (412 si cambió; el diálogo recarga);
+  - `422 CODE_MISMATCH` si el número no coincide;
+  - bitácora `client.delete` con el estado anterior.
+- **Siguen bloqueados**: restaurar un cliente eliminado y la eliminación física.
+
+## Guardar la importación de Excel (16 dic 2026)
+
+La tarjeta **Importar** ya no es solo una vista previa: **Guardar importación** → confirmar →
+`POST /api/v1/catalogs/clients/import`.
+
+**Cómo procesa el servidor:**
+- **No confía en la vista previa**: vuelve a clasificar cada fila contra MariaDB.
+- Guarda todo en **una sola transacción**, con un candado que evita dos importaciones a la vez (`409 IMPORT_BUSY`).
+
+**Resultado por fila** (mismos nombres en la vista previa y en el resultado):
+
+| Resultado | Qué pasa |
+|---|---|
+| Nuevo | Se da de alta con el estatus elegido (Activo/Inactivo). |
+| Nuevo incompleto | Le falta número, razón social, proyecto o contrato. Se da de alta **Inactivo** y marcado incompleto, con número `PROV-AAAAMMDD-NNNN` o razón social provisional (como el sistema original). |
+| Existente | Se omite o, con «Actualizar», se completa solo con las celdas no vacías (no borra contactos ni correos). Si no hay cambios, queda «sin cambios». |
+| Repetido en el archivo | Solo se guarda la primera aparición (sin distinguir mayúsculas). |
+| Reservado | El número es de un cliente eliminado; no se guarda. |
+| Ambiguo | Hay varios clientes con ese número en distinto uso de mayúsculas; se actualiza desde la ficha. |
+| Inválido | Un valor que MariaDB no acepta (caracteres del número, RFC, longitud, correo). Solo esa fila no se guarda y se indica el campo. |
+
+**Límites y controles:**
+- Hasta 5,000 filas y 6 MB de contenido.
+- `Idempotency-Key`: reintentar no duplica.
+- CSRF y solo Master Admin.
+- Bitácora `client.import` (lote, archivo, opciones y conteos) más `client.create` / `client.update` por fila.
+- Los clientes importados quedan con el portal **deshabilitado**; la clave solo se genera desde la ficha.
+
+No requiere permisos nuevos: usa los 35 de `catalogwrite`.
 
 ## Seguridad y trazabilidad (servidor)
 
@@ -216,7 +274,10 @@ con autorización.
 | Prueba | Resultado (sandbox sintético) |
 |---|---|
 | `tests/frontend/clients_form.test.mjs` (lógica del formulario y firma del guardado automático) | 6/6 |
-| `tests/frontend/clients_model.test.mjs` | 6/6 |
+| `tests/frontend/clients_model.test.mjs` (incluye las reglas del servidor para la importación) | 8/8 |
 | `tests/clients_write_http_check.py` (contrato de escritura; **solo base desechable**, `SF_SYNTHETIC_WRITES=1`) | 44/44 |
 | `tests/frontend/clients_write_ui_e2e.cjs` (alta y edición automáticas, matriz sincronizada, guardado manual, conflicto en pausa, Limpiar/Ver matriz guardan lo pendiente, duplicado; **solo base desechable**) | 40/40 |
 | `tests/frontend/clients_ui_e2e.cjs` (consulta, sin escrituras) | 29/29 |
+| `tests/clients_delete_import_http_check.py` (eliminación lógica con y sin historial, número reservado, If-Match, importación con todos los resultados, idempotencia, candado; **solo base desechable**) | 54/54 |
+| `tests/frontend/clients_portal_ui_e2e.cjs` (panel del portal, `/portal`, eliminar, guardar importación, móvil; **solo base desechable**) | 62/62 |
+| `tests/client_portal_access_http_check.py` (clave del portal y sesión del cliente; **solo base desechable**) | 59/59 |

@@ -4,7 +4,7 @@ import { LOGO_TYPES, LOGO_MAX_SOURCE_BYTES, LOGO_MAX_BYTES } from '../clients/fo
 
 const KINDS = ['clients', 'suppliers', 'supplier-offerings'];
 
-async function csrf() {
+export async function csrf() {
   const r = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });
   const b = await r.json().catch(() => ({}));
   if (!r.ok || !b.csrf_token) { const e = new Error('CSRF'); e.status = r.status; throw e; }

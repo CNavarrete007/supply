@@ -61,7 +61,11 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     await page.waitForFunction(n => [...document.querySelectorAll('[data-testid=client-form] input')].some(i => i.value === n), qa1.name, { timeout: 10000 });
     const values = await page.getByTestId('client-form').locator('input').evaluateAll(els => els.map(e => e.value));
     check('ficha carga datos reales', values.includes('QA01') && values.includes(qa1.name) && values.some(v => v.includes('Contacto Cliente QA')) && values.includes('compras@cliente.invalid'), values.join(' | '));
-    check('guardar habilitado; portal y su clave bloqueados y no expuestos', await page.getByRole('button', { name: /Guardar cliente/ }).isEnabled() && await page.getByLabel('Clave del portal').inputValue() === '' && await page.getByLabel('Clave del portal').isDisabled() && await page.getByLabel('Portal del cliente', { exact: true }).isDisabled());
+    await page.getByTestId('portal-state').waitFor({ timeout: 10000 });
+    const portal1 = await (await page.request.get(UI + '/api/v1/catalogs/clients/' + qa1.id + '/portal')).json();
+    check('guardar habilitado; portal con su estado real y sin clave visible', await page.getByRole('button', { name: /Guardar cliente/ }).isEnabled()
+      && (await page.getByTestId('portal-key-state').innerText()) === (portal1.item.key ? 'Vigente · sin vencimiento' : 'Sin clave') && await page.getByTestId('portal-key-value').count() === 0
+      && (portal1.service.available ? await page.getByTestId('portal-issue').isVisible() : await page.getByTestId('portal-service').isVisible()), JSON.stringify(portal1.item));
     check('ficha en modo edición con versión', /Editando QA01 · v\d+/.test(await page.getByTestId('form-mode').innerText()));
     // Política de precios y recompra (clients.repeat_*): valores reales de MariaDB, modo consulta.
     const pol = page.getByTestId('repeat-policy');
@@ -112,11 +116,11 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const txt = await preview.textContent();
     check('importación detecta 4 filas', /Se detectaron 4 fila/.test(txt), txt.slice(0, 200));
     const card = async label => Number((await preview.getByText(label, { exact: true }).first().locator('xpath=preceding-sibling::div').textContent()).trim());
-    check('nuevo=1, incompleto=1, existente=1, repetido=1', await card('Nuevo') === 1 && await card('Nuevo incompleto') === 1 && await card('Existe · se omitiría') === 1 && await card('Repetido en archivo') === 1);
+    check('nuevo=1, inválido (correo)=1, existente=1, repetido=1', await card('Nuevo') === 1 && await card('Nuevo incompleto') === 0 && await card('Inválido · no se guardará') === 1 && await card('Existe · se omitiría') === 1 && await card('Repetido en archivo') === 1);
     check('valores múltiples separados', txt.includes('nuevo@cliente.invalid, otro@cliente.invalid') && txt.includes('Ana, Luis'));
     await page.getByRole('combobox').filter({ hasText: 'Omitir duplicados existentes' }).selectOption('update');
     check('regla "actualizar existentes" recalcula', await card('Existe · se actualizaría') === 1);
-    check('guardar en MariaDB bloqueado', await page.getByRole('button', { name: /Guardar en MariaDB/ }).isDisabled());
+    check('«Guardar en MariaDB» habilitado (esta prueba es de solo lectura y no lo pulsa)', await page.getByRole('button', { name: /Guardar en MariaDB/ }).isEnabled() && await page.getByTestId('import-portal-note').isVisible());
     await preview.scrollIntoViewIfNeeded();
     await shot(page, 'clientes_4_importacion');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Descargar plantilla/ }).click()]);

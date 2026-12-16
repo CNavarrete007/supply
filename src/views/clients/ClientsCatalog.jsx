@@ -1,18 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Lock, Plus, Upload, Search, Download, Edit3, ExternalLink, Table as TableIcon, CheckCircle2, ChevronLeft, ChevronRight, Eye, RefreshCw, AlertCircle, Loader2, KeyRound, X } from 'lucide-react';
+import { ShieldCheck, Plus, Upload, Search, Download, Edit3, ExternalLink, Table as TableIcon, CheckCircle2, ChevronLeft, ChevronRight, Eye, RefreshCw, AlertCircle, Loader2, X, Trash2, Save } from 'lucide-react';
 import { listCatalog, getCatalogRecord } from '../../catalogApi';
 import { matrixClients } from '../../matrixApi';
 import { DetailPanel, translateStatus } from '../catalog/shared';
-import { analyzeImport, TEMPLATE_HEADERS, initials, clientIndicators } from './model.mjs';
+import { analyzeImport, TEMPLATE_HEADERS, initials, clientIndicators, importPayload, importSummary } from './model.mjs';
 import { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage, SALES_POLICIES, SOURCING_POLICIES, STATUSES } from './form.mjs';
 import { useCatalogAutosave } from '../catalog/useCatalogAutosave';
 import { CatalogWriteStatus } from '../catalog/CatalogWriteStatus';
 import { WRITE_TABLES } from '../catalog/writeStatus.mjs';
+import { PortalAccessPanel } from './PortalAccessPanel';
+import { DeleteClientDialog } from './DeleteClientDialog';
+import { importClients, newKey } from './clientsApi';
 
 // Clientes · diseño Grupo Gerez (4 tarjetas) conectado a MariaDB.
 // Lectura real: /api/v1/catalogs/clients[/{id}] y /api/v1/matrix/clients. Sin datos de demostración.
-// Alta, edición, eliminación e importación con guardado no existen todavía en el backend: se muestran
-// bloqueadas. La importación ofrece una VISTA PREVIA local (no envía ni guarda el archivo).
+// Escrituras (sesión, CSRF, Idempotency-Key y bitácora): alta/edición con guardado automático (tarjeta 1), clave del portal
+// generada por el sistema (tarjeta 1, Master Admin; PortalAccessPanel), eliminación LÓGICA sin historial (matriz;
+// DeleteClientDialog) e importación de Excel con vista previa local y guardado en MariaDB (tarjeta 4).
 
 const T = {
   es: {
@@ -23,7 +27,7 @@ const T = {
       indicators: { title: 'Indicadores de clientes', desc: 'Resumen de actividad, estatus y requisiciones relacionadas.', emoji: '📊' },
       import: { title: 'Importar Excel', desc: 'Validación previa del archivo contra la base compartida.', emoji: '📥' },
     },
-    lock: 'El alta y la edición de clientes se guardan en MariaDB con autorización, CSRF, idempotencia, control de versión y bitácora. La eliminación, el guardado de importaciones y el acceso al portal siguen bloqueados.',
+    lock: 'El alta, la edición, la eliminación (lógica y solo sin historial), la importación de Excel y la clave del portal del cliente se guardan en MariaDB con autorización, CSRF, idempotencia, control de versión y bitácora.',
     refresh: 'Actualizar', source: 'Fuente: MariaDB',
   },
   en: {
@@ -34,7 +38,7 @@ const T = {
       indicators: { title: 'Client Metrics', desc: 'Activity summary, status, and linked requisitions.', emoji: '📊' },
       import: { title: 'Import Excel', desc: 'Pre-validation of the file against the shared database.', emoji: '📥' },
     },
-    lock: 'Creating and editing clients is saved to MariaDB with authorization, CSRF, idempotency, version control and audit. Deleting, saving imports and portal access remain blocked.',
+    lock: 'Creating, editing, deleting (logical and only without history), Excel import and the client portal key are saved to MariaDB with authorization, CSRF, idempotency, version control and audit.',
     refresh: 'Refresh', source: 'Source: MariaDB',
   },
 };
@@ -47,8 +51,24 @@ const OUTCOME = {
   existing_skip: ['bg-slate-100 text-slate-600 border-slate-200', 'Existe · se omitiría', 'Exists · would skip'],
   existing_update: ['bg-blue-50 text-blue-700 border-blue-200', 'Existe · se actualizaría', 'Exists · would update'],
   duplicate_in_file: ['bg-rose-50 text-rose-700 border-rose-200', 'Repetido en archivo', 'Repeated in file'],
+  invalid: ['bg-rose-100 text-rose-800 border-rose-300', 'Inválido · no se guardará', 'Invalid · will not be saved'],
+};
+// Resultado real del servidor por fila (POST /api/v1/catalogs/clients/import).
+const SAVED = {
+  new: ['bg-emerald-50 text-emerald-700 border-emerald-200', 'Creado', 'Created'],
+  new_incomplete: ['bg-amber-50 text-amber-700 border-amber-200', 'Creado incompleto (inactivo)', 'Created incomplete (inactive)'],
+  existing_update: ['bg-blue-50 text-blue-700 border-blue-200', 'Actualizado', 'Updated'],
+  existing_unchanged: ['bg-slate-100 text-slate-600 border-slate-200', 'Sin cambios', 'Unchanged'],
+  existing_skip: ['bg-slate-100 text-slate-600 border-slate-200', 'Omitido (ya existe)', 'Skipped (exists)'],
+  duplicate_in_file: ['bg-rose-50 text-rose-700 border-rose-200', 'Repetido en archivo', 'Repeated in file'],
+  reserved: ['bg-rose-50 text-rose-700 border-rose-200', 'Número reservado', 'Reserved number'],
+  ambiguous: ['bg-rose-50 text-rose-700 border-rose-200', 'Ambiguo', 'Ambiguous'],
+  invalid: ['bg-rose-100 text-rose-800 border-rose-300', 'Inválido', 'Invalid'],
 };
 const ISSUE = { code: ['sin número (provisional)', 'no number (provisional)'], name: ['sin razón social (provisional)', 'no legal name (provisional)'], project: ['sin proyecto', 'no project'], contract: ['sin contrato', 'no contract'], email: ['correo inválido', 'invalid email'] };
+const INVALID = { code: ['número con caracteres no permitidos o muy largo', 'number has invalid characters or is too long'], name: ['razón social demasiado larga', 'legal name too long'], brand: ['nombre comercial demasiado largo', 'brand name too long'],
+  rfc: ['RFC con caracteres no permitidos', 'tax ID has invalid characters'], project: ['proyecto demasiado largo', 'project too long'], contract: ['contrato demasiado largo', 'contract too long'],
+  emails: ['correo que MariaDB no acepta o más de 20', 'email not accepted or more than 20'], contacts: ['contacto demasiado largo o más de 20', 'contact too long or more than 20'] };
 
 function Field({ label, children, required }) {
   return <div><label className="block text-[11px] font-bold text-slate-700 mb-1">{label}{required && <span className="text-red-500"> *</span>}</label>{children}</div>;
@@ -85,6 +105,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [detailId, setDetailId] = useState(null);
+  const [deleteId, setDeleteId] = useState(null);
   const pageSize = 25;
   // Solo reinicia la página si la búsqueda cambió (antes, el primer disparo tras montar regresaba a la página 1).
   useEffect(() => { const task = setTimeout(() => { const next = input.trim(); if (next !== q) { setQ(next); setPage(1); } }, 300); return () => clearTimeout(task); }, [input]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -146,13 +167,40 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
   }, [tab, revision, listRev]);
   const ind = useMemo(() => clientIndicators(summary, fullList, all.items), [summary, fullList, all.items]);
 
-  // ---------- Importación (vista previa local) ----------
+  // ---------- Importación (vista previa local + guardado en MariaDB) ----------
   const [file, setFile] = useState(null);
   const [sheet, setSheet] = useState({ headers: [], rows: [] });
   const [importError, setImportError] = useState('');
   const [reading, setReading] = useState(false);
-  const [opts, setOpts] = useState({ defaultProject: '', defaultContract: '', duplicateMode: 'skip', newStatus: 'active', newPortal: 'disabled' });
+  const IMPORT_DEFAULTS = { defaultProject: '', defaultContract: '', duplicateMode: 'skip', newStatus: 'active' };
+  const [opts, setOpts] = useState(IMPORT_DEFAULTS);
   const analysis = useMemo(() => analyzeImport(sheet.headers, sheet.rows, all.items.map(c => c.code), opts), [sheet, all.items, opts]);
+  // Una Idempotency-Key por archivo + reglas: reintentar el mismo guardado no duplica clientes; cambiar algo genera otra.
+  const importKey = useMemo(() => newKey(), [sheet, opts, file]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [imp, setImp] = useState({ confirm: false, saving: false, error: '', result: null });
+  const saveImport = async () => {
+    if (!file || !analysis.rows.length || imp.saving) return;
+    const payload = importPayload(analysis, opts, file.name);
+    const body = JSON.stringify(payload);
+    if (new Blob([body]).size > 6 * 1024 * 1024) { setImp(x => ({ ...x, confirm: false, error: tx('El contenido supera 6 MB; divide el archivo en partes más pequeñas.', 'The content exceeds 6 MB; split the file into smaller parts.') })); return; }
+    setImp(x => ({ ...x, saving: true, error: '' }));
+    try {
+      const r = await importClients(payload, importKey);
+      if (!r.ok) {
+        const e = r.data?.error || {};
+        setImp(x => ({ ...x, saving: false, confirm: false, error: r.status === 401 ? tx('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired. Sign in again; nothing was saved.')
+          : `${e.message || tx('No se pudo guardar la importación. No se guardó nada.', 'The import could not be saved. Nothing was saved.')}${e.field ? ` (${e.field})` : ''}` }));
+        return;
+      }
+      const sum = importSummary(r.data.counts);
+      setImp({ confirm: false, saving: false, error: '', result: { ...r.data, file: file.name } });
+      setFile(null); setSheet({ headers: [], rows: [] });
+      setListRev(n => n + 1);
+      notify(tx('Importador Excel', 'Excel importer'), tx(`Importación guardada en MariaDB: ${sum.created} creado(s), ${sum.incomplete} incompleto(s), ${sum.updated} actualizado(s).`, `Import saved to MariaDB: ${sum.created} created, ${sum.incomplete} incomplete, ${sum.updated} updated.`), 'success');
+    } catch {
+      setImp(x => ({ ...x, saving: false, error: tx('Sin conexión con el servidor. Reintenta: la misma importación no se duplica.', 'No connection to the server. Retry: the same import is not duplicated.') }));
+    }
+  };
   const readFile = async (picked) => {
     if (!picked) return;
     setImportError('');
@@ -165,13 +213,13 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       const ws = wb.Sheets[wb.SheetNames[0]];
       const data = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }) : [];
       const headers = (data[0] || []).map((h, i) => (String(h ?? '').trim() || `COLUMNA_${i + 1}`));
-      setFile(picked); setSheet({ headers, rows: data.slice(1, 5001) });
-      notify(tx('Importador Excel', 'Excel importer'), tx(`Archivo leído localmente (${Math.max(0, data.length - 1)} filas). No se guardó nada.`, `File read locally (${Math.max(0, data.length - 1)} rows). Nothing was saved.`));
+      setFile(picked); setSheet({ headers, rows: data.slice(1, 5001) }); setImp({ confirm: false, saving: false, error: '', result: null });
+      notify(tx('Importador Excel', 'Excel importer'), tx(`Archivo leído en tu navegador (${Math.max(0, data.length - 1)} filas). Revisa la vista previa y guarda en MariaDB cuando esté lista.`, `File read in your browser (${Math.max(0, data.length - 1)} rows). Review the preview and save to MariaDB when ready.`));
     } catch {
       setImportError(tx('No se pudo leer el archivo. Verifica que sea un Excel o CSV válido.', 'The file could not be read. Check it is a valid Excel or CSV file.'));
     } finally { setReading(false); }
   };
-  const resetImport = () => { setFile(null); setSheet({ headers: [], rows: [] }); setImportError(''); setOpts({ defaultProject: '', defaultContract: '', duplicateMode: 'skip', newStatus: 'active', newPortal: 'disabled' }); };
+  const resetImport = () => { setFile(null); setSheet({ headers: [], rows: [] }); setImportError(''); setOpts(IMPORT_DEFAULTS); setImp({ confirm: false, saving: false, error: '', result: null }); };
   const downloadTemplate = async () => {
     const XLSX = await import('xlsx');
     const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS]);
@@ -201,7 +249,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       </button>; })}
     </div>
 
-    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{t.lock}</span></div>
+    <div data-testid="clients-security-note" className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-slate-600"><ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" /><span>{t.lock}</span></div>
 
     {/* Contenedor dinámico */}
     <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
@@ -256,12 +304,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Field label={tx('Estatus', 'Status')}><select aria-label={tx('Estatus', 'Status')} value={form.status} onChange={e => set('status', e.target.value)} className={fieldCls}>{STATUSES.map(([v, es, e]) => <option key={v} value={v}>{en ? e : es}</option>)}</select></Field>
-            <Field label={tx('Portal del cliente', 'Customer Portal')}><select disabled aria-label={tx('Portal del cliente', 'Customer portal')} value={form.portal_enabled ? 'enabled' : 'disabled'} className={`${fieldCls} bg-slate-50 cursor-not-allowed`}><option value="enabled">{tx('Habilitado', 'Enabled')}</option><option value="disabled">{tx('Deshabilitado', 'Disabled')}</option></select></Field>
-            <Field label={tx('Clave de acceso al portal', 'Portal Access Key')}>
-              <div className="flex gap-2"><input type="text" disabled aria-label={tx('Clave del portal', 'Portal key')} placeholder={tx('Asigna una clave de 4 a 20 caracteres', 'Assign a 4 to 20 character key')} className={`${fieldCls} bg-slate-50 cursor-not-allowed`} />
-                <button type="button" disabled title={tx('Requiere el diseño de seguridad del Portal del Cliente', 'Requires the Customer Portal security design')} className="px-3 py-2 bg-slate-200 text-slate-500 text-[11px] font-bold rounded-xl whitespace-nowrap flex items-center gap-1 cursor-not-allowed"><KeyRound className="w-3.5 h-3.5" />{tx('Generar y habilitar', 'Generate & enable')}</button></div>
-              <p className="text-[10px] text-amber-600 mt-1 leading-tight">{tx('El portal y su clave se habilitarán con el diseño de seguridad del Portal del Cliente (claves con hash, vencimiento y bitácora). Nunca se guardan claves en texto.', 'The portal and its key will be enabled with the Customer Portal security design (hashed keys, expiry and audit). Keys are never stored in plain text.')}</p>
-            </Field>
+            <div className="sm:col-span-2"><PortalAccessPanel clientId={form.id} version={form.version} refresh={revision} en={en} tx={tx} notify={notify} onChanged={() => setListRev(n => n + 1)} /></div>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Field label={tx('Dirección', 'Address')}><input type="text" aria-label={tx('Dirección', 'Address')} value={form.address} maxLength={2000} onChange={e => set('address', e.target.value)} className={inp('address')} /></Field>
@@ -361,6 +404,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
                 <td className="py-3 px-3 sticky right-0 bg-white shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)]"><div className="flex flex-col items-stretch gap-1 min-w-[84px]">
                   <button type="button" onClick={() => setDetailId(c.id)} className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer border border-blue-100"><Eye className="w-3 h-3" />{tx('Ver', 'View')}</button>
                   <button type="button" onClick={() => openFicha(c.id)} className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer"><Edit3 className="w-3 h-3" />{tx('Ficha', 'Record')}</button>
+                  <button type="button" data-testid="client-delete" onClick={() => setDeleteId(c.id)} className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer border border-rose-100"><Trash2 className="w-3 h-3" />{tx('Eliminar', 'Delete')}</button>
                   <button type="button" disabled={!c.portal_enabled} onClick={() => onNavigate('portal')} title={c.portal_enabled ? tx('Abrir Portal del Cliente', 'Open Customer Portal') : tx('Portal deshabilitado para este cliente', 'Portal disabled for this client')} className="px-2 py-1 bg-purple-600 hover:bg-purple-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-[10px] font-bold rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer"><ExternalLink className="w-3 h-3" />PORTAL</button>
                 </div></td>
               </tr>)}
@@ -401,11 +445,11 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
         </div>
       </div>}
 
-      {/* TARJETA 4: Importar Excel (vista previa local, sin guardado) */}
+      {/* TARJETA 4: Importar Excel (vista previa local y guardado en MariaDB; el servidor reclasifica cada fila) */}
       {tab === 'import' && <div className="space-y-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <div><h3 className="text-base font-black text-slate-800">{tx('Importación masiva de clientes desde Excel', 'Bulk Client Import from Excel')}</h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">{tx('Analiza el archivo y valida duplicados contra los clientes registrados en MariaDB. La lectura es local: el archivo no se envía ni se guarda.', 'Analyzes the file and checks duplicates against clients stored in MariaDB. Reading is local: the file is not uploaded or saved.')}</p></div>
+            <p className="text-[11px] text-slate-400 mt-0.5">{tx('Analiza el archivo y valida duplicados contra los clientes registrados en MariaDB. El archivo se lee en tu navegador; al guardar se envían solo los datos de las filas (el archivo no se sube ni se guarda).', 'Analyzes the file and checks duplicates against clients stored in MariaDB. The file is read in your browser; saving sends only the row data (the file is not uploaded or stored).')}</p></div>
           <span className="px-3 py-1 bg-purple-100 text-purple-700 font-bold text-[10px] rounded-full border border-purple-200">Excel / XLSX / XLS / CSV</span>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -420,7 +464,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
             </div>
             {importError && <p role="alert" className="text-xs text-rose-700 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{importError}</p>}
             <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-xl text-[11px] text-slate-600 leading-relaxed"><span className="font-bold text-blue-900">{tx('Columnas reconocidas:', 'Recognized Columns:')}</span> {tx('Client number, Legal / company name, Brand name, RFC, Email y Contact (también Email 2, Email 3, Contact 2, Contact 3, Project y Contract number, y sus equivalentes en español). Una celda puede tener varios valores separados por punto y coma, coma, barra vertical o salto de línea. Conserva Client number y RFC como texto en Excel para no perder ceros iniciales.', 'Client number, Legal / company name, Brand name, RFC, Email and Contact (also Email 2, Email 3, Contact 2, Contact 3, Project and Contract number, and Spanish equivalents). A cell may hold several values separated by semicolon, comma, vertical bar or newline. Keep Client number and Tax ID as text in Excel to preserve leading zeros.')}</div>
-            <div className="p-4 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-slate-600 leading-relaxed"><span className="font-bold text-amber-900">{tx('Importación editable:', 'Editable import:')}</span> {tx('en el sistema original, las filas con datos faltantes se guardaban como registros incompletos e inactivos (número o nombre provisional). Esta vista previa las identifica; el guardado se habilitará con el endpoint de importación.', 'in the original system, rows with missing data were saved as incomplete, inactive records (provisional number or name). This preview flags them; saving will be enabled with the import endpoint.')}</div>
+            <div className="p-4 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-slate-600 leading-relaxed"><span className="font-bold text-amber-900">{tx('Importación editable:', 'Editable import:')}</span> {tx('como en el sistema original, las filas con datos faltantes se guardan como clientes incompletos e Inactivos: sin número reciben uno provisional (PROV-AAMMDD-NNNN) y sin razón social, un nombre provisional; complétalos después en su ficha. Las filas con valores que MariaDB no acepta se marcan «Inválido» y no se guardan.', 'as in the original system, rows with missing data are saved as incomplete, Inactive clients: without a number they get a provisional one (PROV-YYMMDD-NNNN) and without a legal name, a provisional name; complete them later in their record. Rows with values MariaDB does not accept are marked «Invalid» and are not saved.')}</div>
           </div>
           <div className="p-5 bg-slate-50/40 border border-slate-200/70 rounded-2xl space-y-4">
             <h4 className="text-xs font-bold text-slate-800">{tx('Reglas para la importación', 'Import Rules')}</h4>
@@ -428,14 +472,40 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
             <Field label={tx('Número de contrato predeterminado (opcional)', 'Default Contract Number (optional)')}><input type="text" value={opts.defaultContract} onChange={e => setOpts(o => ({ ...o, defaultContract: e.target.value }))} placeholder={tx('Se aplica cuando la fila no incluye Contract number', 'Applied when row lacks Contract number')} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-slate-700" /><p className="text-[10px] text-slate-400 mt-1">{tx('Si permanece vacío, la fila se marca como incompleta.', 'If blank, the row is flagged as incomplete.')}</p></Field>
             <Field label={tx('Tratamiento de números de cliente existentes', 'Existing Client Numbers Handling')}><select value={opts.duplicateMode} onChange={e => setOpts(o => ({ ...o, duplicateMode: e.target.value }))} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:ring-2 focus:ring-blue-500 outline-none"><option value="skip">{tx('Omitir duplicados existentes', 'Skip existing duplicates')}</option><option value="update">{tx('Actualizar registros existentes', 'Update existing records')}</option></select></Field>
             <Field label={tx('Estatus para clientes nuevos', 'Status for new clients')}><select value={opts.newStatus} onChange={e => setOpts(o => ({ ...o, newStatus: e.target.value }))} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:ring-2 focus:ring-blue-500 outline-none"><option value="active">{tx('Activo', 'Active')}</option><option value="inactive">{tx('Inactivo', 'Inactive')}</option></select></Field>
-            <Field label={tx('Portal para clientes nuevos', 'Portal for new clients')}><select value={opts.newPortal} onChange={e => setOpts(o => ({ ...o, newPortal: e.target.value }))} className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:ring-2 focus:ring-blue-500 outline-none"><option value="disabled">{tx('Deshabilitado', 'Disabled')}</option><option value="enabled">{tx('Habilitado', 'Enabled')}</option></select><p className="text-[10px] text-slate-400 mt-1 leading-tight">{tx('Si se habilita, el cliente quedaría sin clave hasta configurarla con el endpoint seguro de credenciales.', 'If enabled, the client would have no key until set through the secure credentials endpoint.')}</p></Field>
+            <p data-testid="import-portal-note" className="text-[10px] text-slate-500 leading-tight rounded-lg bg-white border border-slate-200 px-3 py-2">{tx('Portal: los clientes importados quedan con el portal deshabilitado. Genera su clave desde su ficha (tarjeta 1, «Portal del cliente»); la clave la genera el sistema y solo un Administrador puede hacerlo.', 'Portal: imported clients keep the portal disabled. Generate their key from their record (card 1, «Client portal»); the key is generated by the system and only an Administrator can do it.')}</p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button type="button" onClick={downloadTemplate} className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"><Download className="w-3.5 h-3.5" />{tx('Descargar plantilla', 'Download template')}</button>
               <button type="button" onClick={resetImport} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-1.5">✏️ {tx('Limpiar', 'Clear')}</button>
-              <button type="button" disabled title={t.lock} className="px-4 py-2 bg-slate-200 text-slate-500 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-not-allowed"><Lock className="w-3.5 h-3.5" />{tx('Guardar en MariaDB', 'Save to MariaDB')}</button>
+              <button type="button" data-testid="import-save" disabled={!file || !analysis.rows.length || imp.saving || reading} onClick={() => setImp(x => ({ ...x, confirm: true, error: '' }))}
+                className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-sm">{imp.saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Guardar en MariaDB', 'Save to MariaDB')}</button>
             </div>
+            {imp.confirm && <div data-testid="import-confirm" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2">
+              <p className="text-[11px] text-emerald-900 font-semibold">{tx(`Se enviarán ${analysis.counts.total} fila(s) de «${file?.name || ''}»: ${analysis.counts.new} nueva(s), ${analysis.counts.new_incomplete} incompleta(s) (se crean Inactivas), ${opts.duplicateMode === 'update' ? `${analysis.counts.existing_update} actualización(es)` : `${analysis.counts.existing_skip} existente(s) omitida(s)`}, ${analysis.counts.duplicate_in_file} repetida(s) y ${analysis.counts.invalid} inválida(s) que no se guardan. MariaDB vuelve a validar cada fila. ¿Guardar?`, `${analysis.counts.total} row(s) from «${file?.name || ''}» will be sent: ${analysis.counts.new} new, ${analysis.counts.new_incomplete} incomplete (created Inactive), ${opts.duplicateMode === 'update' ? `${analysis.counts.existing_update} update(s)` : `${analysis.counts.existing_skip} existing skipped`}, ${analysis.counts.duplicate_in_file} repeated and ${analysis.counts.invalid} invalid that are not saved. MariaDB validates every row again. Save?`)}</p>
+              <div className="flex flex-wrap gap-2 text-[11px] font-bold"><button type="button" data-testid="import-confirm-yes" disabled={imp.saving} onClick={saveImport} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1.5">{imp.saving && <Loader2 className="w-3 h-3 animate-spin" />}{tx('Sí, guardar en MariaDB', 'Yes, save to MariaDB')}</button>
+                <button type="button" disabled={imp.saving} onClick={() => setImp(x => ({ ...x, confirm: false }))} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-lg">{tx('Cancelar', 'Cancel')}</button></div>
+            </div>}
+            {imp.error && <p role="alert" data-testid="import-error" className="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex gap-1.5"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{imp.error}</p>}
           </div>
         </div>
+
+        {imp.result && (() => { const sum = importSummary(imp.result.counts); return <div className="space-y-3 pt-6 border-t border-slate-100" data-testid="import-result">
+          <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 flex flex-wrap items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" /><span>{tx(`Importación guardada en MariaDB${imp.result.replayed ? ' (ya se había guardado; no se duplicó)' : ''} · «${imp.result.file}» · lote ${String(imp.result.id).slice(0, 8)}`, `Import saved to MariaDB${imp.result.replayed ? ' (already saved; not duplicated)' : ''} · «${imp.result.file}» · batch ${String(imp.result.id).slice(0, 8)}`)}</span>
+            <button type="button" onClick={() => setTab('matrix')} className="ml-auto px-3 py-1 bg-white border border-emerald-200 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] rounded-lg">{tx('Ver matriz', 'View matrix')}</button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" data-testid="import-result-counts">
+            {[[sum.created, tx('Creados', 'Created')], [sum.incomplete, tx('Creados incompletos (inactivos)', 'Created incomplete (inactive)')], [sum.updated, tx('Actualizados', 'Updated')], [sum.unchanged, tx('Sin cambios', 'Unchanged')], [sum.skipped, tx('Omitidos (ya existen)', 'Skipped (exist)')],
+              [sum.duplicates, tx('Repetidos en archivo', 'Repeated in file')], [sum.reserved, tx('Números reservados', 'Reserved numbers')], [sum.ambiguous, tx('Ambiguos', 'Ambiguous')], [sum.invalid, tx('Inválidos', 'Invalid')]].map(([n, label]) =>
+              <div key={label} className="rounded-xl border border-slate-200 bg-white px-3 py-2"><div className="text-lg font-black tabular-nums text-slate-900">{n}</div><div className="text-[10px] font-bold text-slate-500">{label}</div></div>)}
+          </div>
+          <div className="border border-slate-200/80 rounded-2xl overflow-hidden bg-white"><div className="overflow-x-auto max-h-[320px]"><table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold text-slate-600 uppercase"><tr>{['#', tx('Resultado', 'Result'), tx('No. cliente', 'Client No.'), tx('Detalle', 'Detail')].map(h => <th key={h} className="py-2 px-3">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">{imp.result.rows.slice(0, 500).map(r => { const o = SAVED[r.outcome] || SAVED.invalid; return <tr key={r.n} data-testid="import-result-row" data-outcome={r.outcome}>
+              <td className="py-2 px-3 font-bold text-blue-600/70">{r.n}</td><td className="py-2 px-3 whitespace-nowrap"><span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${o[0]}`}>{en ? o[2] : o[1]}</span></td>
+              <td className="py-2 px-3 font-bold whitespace-nowrap">{show(r.code)}</td>
+              <td className="py-2 px-3 text-[11px] text-slate-600">{r.reason || (r.provisional_code ? tx('Número provisional', 'Provisional number') : '')}{r.provisional_name ? ` · ${tx('nombre provisional', 'provisional name')}` : ''}{r.outcome === 'new' || r.outcome === 'new_incomplete' ? ` ${translateStatus(r.status, en)}` : ''}</td></tr>; })}</tbody></table></div></div>
+          {imp.result.rows.length > 500 && <p className="text-[11px] text-slate-400">{tx(`Se muestran 500 de ${imp.result.rows.length} filas; los totales consideran todas.`, `Showing 500 of ${imp.result.rows.length} rows; totals include all.`)}</p>}
+        </div>; })()}
 
         {file && sheet.headers.length > 0 && <div className="space-y-4 pt-6 border-t border-slate-100" data-testid="import-preview">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -445,20 +515,20 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
           </div>
           {all.error && <p className="text-[11px] text-amber-700">{tx('No se pudo consultar el catálogo; la comparación con clientes existentes no está disponible.', 'The catalog could not be queried; comparison with existing clients is unavailable.')}</p>}
           {analysis.unknown.length > 0 && <p className="text-[11px] text-slate-500">{tx('Columnas no reconocidas (se ignoran):', 'Unrecognized columns (ignored):')} {analysis.unknown.join(', ')}</p>}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3" data-testid="import-preview-counts">
             {Object.entries(OUTCOME).map(([k, [cls, es, e]]) => <div key={k} className={`rounded-xl border px-3 py-2 ${cls}`}><div className="text-lg font-black tabular-nums">{analysis.counts[k]}</div><div className="text-[10px] font-bold">{en ? e : es}</div></div>)}
           </div>
-          <p className="text-[11px] text-slate-500">{tx(`Si se guardara: los nuevos quedarían ${opts.newStatus === 'active' ? 'Activos' : 'Inactivos'} con portal ${opts.newPortal === 'enabled' ? 'habilitado' : 'deshabilitado'}; los incompletos quedarían Inactivos para completarse después.`, `If saved: new clients would be ${opts.newStatus === 'active' ? 'Active' : 'Inactive'} with portal ${opts.newPortal === 'enabled' ? 'enabled' : 'disabled'}; incomplete ones would be Inactive to be completed later.`)}</p>
+          <p className="text-[11px] text-slate-500">{tx(`Al guardar: los nuevos quedan ${opts.newStatus === 'active' ? 'Activos' : 'Inactivos'} con el portal deshabilitado; los incompletos quedan Inactivos para completarse después; los números de clientes eliminados están reservados (lo indica el resultado).`, `On save: new clients are ${opts.newStatus === 'active' ? 'Active' : 'Inactive'} with the portal disabled; incomplete ones are Inactive to be completed later; numbers of deleted clients are reserved (the result shows it).`)}</p>
           <div className="border border-slate-200/80 rounded-2xl overflow-hidden bg-white shadow-xs"><div className="overflow-x-auto max-h-[380px]"><table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/80 text-[10px] font-extrabold text-slate-600 uppercase tracking-wider z-10"><tr>
               {['#', tx('Resultado', 'Result'), tx('No. cliente', 'Client No.'), tx('Razón social', 'Legal name'), tx('Marca', 'Brand'), 'RFC', tx('Proyecto', 'Project'), tx('Contrato', 'Contract'), tx('Correos', 'Emails'), tx('Contactos', 'Contacts'), tx('Observaciones', 'Notes')].map(h => <th key={h} className="py-3 px-4 whitespace-nowrap">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {analysis.rows.slice(0, 300).map(r => <tr key={r.n} className="hover:bg-slate-50/60 transition-colors text-slate-700 text-xs">
+              {analysis.rows.slice(0, 300).map(r => <tr key={r.n} data-testid="import-preview-row" data-outcome={r.outcome} className="hover:bg-slate-50/60 transition-colors text-slate-700 text-xs">
                 <td className="py-3 px-4 font-bold text-blue-600/70 text-center text-[11px]">{r.n}</td>
                 <td className="py-3 px-4 whitespace-nowrap"><span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${OUTCOME[r.outcome][0]}`}>{en ? OUTCOME[r.outcome][2] : OUTCOME[r.outcome][1]}</span></td>
                 <td className="py-3 px-4 whitespace-nowrap font-bold">{show(r.code)}</td><td className="py-3 px-4 min-w-[200px]">{show(r.name)}</td><td className="py-3 px-4">{show(r.brand)}</td><td className="py-3 px-4 font-mono text-[11px]">{show(r.rfc)}</td>
                 <td className="py-3 px-4">{show(r.project)}</td><td className="py-3 px-4">{show(r.contract)}</td><td className="py-3 px-4 text-[11px] min-w-[220px] [overflow-wrap:anywhere]">{r.emails.join(', ') || DASH}</td><td className="py-3 px-4 text-[11px]">{r.contacts.join(', ') || DASH}</td>
-                <td className="py-3 px-4 text-[11px] text-amber-700">{r.issues.map(i => ISSUE[i][en ? 1 : 0]).join(' · ')}</td>
+                <td className="py-3 px-4 text-[11px] text-amber-700">{[...(r.invalid ? [INVALID[r.invalid][en ? 1 : 0]] : []), ...r.issues.map(i => ISSUE[i][en ? 1 : 0])].join(' · ')}</td>
               </tr>)}
             </tbody></table></div></div>
           {analysis.rows.length > 300 && <p className="text-[11px] text-slate-400">{tx(`Se muestran 300 de ${analysis.rows.length} filas; los totales consideran todas.`, `Showing 300 of ${analysis.rows.length} rows; totals include all.`)}</p>}
@@ -467,5 +537,8 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
     </div>
 
     {detailId && <DetailPanel kind="clients" recordId={detailId} en={en} onClose={() => setDetailId(null)} />}
+    {deleteId && <DeleteClientDialog clientId={deleteId} tx={tx} notify={notify} onClose={() => setDeleteId(null)}
+      onOpenRecord={id => { setDeleteId(null); openFicha(id); }}
+      onDeleted={d => { setDeleteId(null); if (form.id === d.id) newClient(); if (selectedId === d.id) setSelectedId(''); setListRev(n => n + 1); }} />}
   </div>;
 }

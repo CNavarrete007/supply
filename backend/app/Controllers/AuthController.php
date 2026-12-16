@@ -53,7 +53,7 @@ final class AuthController extends BaseController
     }
 
     /** Rate limiter uses a private writable volume and fails closed if unavailable. */
-    private function attempt(string $email, bool $failed): bool
+    private function attempt(string $email, ?bool $failed): bool
     {
         $ip = (string) ($this->request->getIPAddress() ?: 'unknown');
         $path = WRITEPATH . 'cache' . DIRECTORY_SEPARATOR . 'sf-auth-' . hash('sha256', $ip . "\n" . $email);
@@ -74,9 +74,11 @@ final class AuthController extends BaseController
                 $count = 0;
             }
             $blocked = $count >= 5;
-            if ($failed && ! $blocked) {
+            // null = solo consultar (no reinicia el contador: antes la consulta previa lo ponía en 0 y el límite nunca se alcanzaba),
+            // true = un intento fallido, false = acceso correcto (reinicia).
+            if ($failed === true && ! $blocked) {
                 $count++;
-            } elseif (! $failed && ! $blocked) {
+            } elseif ($failed === false && ! $blocked) {
                 $count = 0;
             }
             rewind($f);
@@ -109,7 +111,7 @@ final class AuthController extends BaseController
                 || ! is_string($password) || strlen($password) < 1 || strlen($password) > 1024) {
                 return $this->fail(422, 'INVALID_INPUT', 'Datos de acceso no válidos.');
             }
-            if (! $this->attempt($email, false)) {
+            if (! $this->attempt($email, null)) {
                 return $this->fail(429, 'TOO_MANY_ATTEMPTS', 'Demasiados intentos. Prueba más tarde.');
             }
             $repo = new SupplyAuthRepository();
@@ -183,7 +185,7 @@ final class AuthController extends BaseController
             if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254 || ! is_string($current) || $current === '' || strlen($current) > 1024 || ! is_string($new)) {
                 return $this->fail(422, 'INVALID_INPUT', 'Datos no válidos.');
             }
-            if (! $this->attempt($email, false)) {
+            if (! $this->attempt($email, null)) {
                 return $this->fail(429, 'TOO_MANY_ATTEMPTS', 'Demasiados intentos. Prueba más tarde.');
             }
             $check = (new SupplyAuthRepository())->verifyPassword($email, $current);

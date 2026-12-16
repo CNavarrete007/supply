@@ -1,7 +1,7 @@
 // Clientes · pruebas de la lógica pura. Ejecutar: node --test tests/frontend/clients_model.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeHeader, mapHeaders, splitMulti, analyzeImport, initials, clientIndicators, TEMPLATE_HEADERS } from '../../src/views/clients/model.mjs';
+import { normalizeHeader, mapHeaders, splitMulti, analyzeImport, initials, clientIndicators, TEMPLATE_HEADERS, importPayload, importSummary, CODE_RE, TAX_RE } from '../../src/views/clients/model.mjs';
 
 test('headers: original English names and Spanish equivalents, accent/case-insensitive', () => {
   assert.equal(normalizeHeader('  Razón Social / Legal Company Name '), 'razon social legal company name');
@@ -30,10 +30,12 @@ test('outcomes: new, incomplete, existing (case-insensitive), repeated in file, 
     ['', '', '', '', ''],                            // empty → ignored
   ];
   const a = analyzeImport(H, rows, ['QA01', 'QA02']);
-  assert.deepEqual(a.rows.map(r => r.outcome), ['new', 'existing_skip', 'new_incomplete', 'new_incomplete', 'duplicate_in_file']);
+  // Un correo que MariaDB no acepta invalida la fila (el servidor no la guarda); las demás faltas dejan la fila incompleta.
+  assert.deepEqual(a.rows.map(r => r.outcome), ['new', 'existing_skip', 'invalid', 'new_incomplete', 'duplicate_in_file']);
   assert.deepEqual(a.rows[2].issues, ['name', 'project', 'contract', 'email']);
+  assert.equal(a.rows[2].invalid, 'emails');
   assert.deepEqual(a.rows[3].issues, ['code']);
-  assert.deepEqual(a.counts, { total: 5, new: 1, new_incomplete: 2, existing_skip: 1, existing_update: 0, duplicate_in_file: 1 });
+  assert.deepEqual(a.counts, { total: 5, new: 1, new_incomplete: 1, existing_skip: 1, existing_update: 0, duplicate_in_file: 1, invalid: 1 });
   assert.equal(analyzeImport(H, rows, ['QA01'], { duplicateMode: 'update' }).rows[1].outcome, 'existing_update');
 });
 
@@ -65,4 +67,44 @@ test('política de precios y recompra: valores guardados, sin inventar opciones'
   assert.equal(repeatPolicyView({ price_validity_days: 30 }).daysNote, 'Precio histórico vigente por 30 días');
   assert.equal(repeatPolicyView(undefined).empty, true);
   assert.equal(repeatPolicyView({ price_validity_days: null }).days, '');
+});
+
+test('import: reglas del servidor (número, RFC, longitudes, correos, listas) e invalida antes de duplicar', () => {
+  const H2 = ['Client number', 'Legal / company name', 'RFC', 'Project', 'Contract number', 'Email', 'Contact'];
+  const long = 'x'.repeat(256);
+  const rows = [
+    ['#QA', 'Mal número', '', 'P', 'C', '', ''],                 // número con carácter no permitido
+    ['QA-R', 'RFC raro', 'ABC*123', 'P', 'C', '', ''],          // RFC no permitido
+    ['QA-L', long, '', 'P', 'C', '', ''],                       // razón social > 255
+    ['QA-E', 'Correo', '', 'P', 'C', 'a@b', ''],                // correo sin dominio con punto
+    ['QA-E2', 'Correos', '', 'P', 'C', 'Uno@x.com; uno@X.com', ''], // duplicado sin distinguir mayúsculas → 1
+    ['QA-OK', '  Espacios   de   más  ', ' ab-12 3 ', 'P', 'C', '', 'Ana\nLópez'],
+    ['#QA', 'Repetido de inválida', '', 'P', 'C', '', ''],      // la inválida no reserva el número
+  ];
+  const a = analyzeImport(H2, rows, []);
+  assert.deepEqual(a.rows.map(r => r.invalid), ['code', 'rfc', 'name', 'emails', null, null, 'code']);
+  assert.deepEqual(a.rows.map(r => r.outcome), ['invalid', 'invalid', 'invalid', 'invalid', 'new', 'new', 'invalid']);
+  assert.deepEqual(a.rows[4].emails, ['Uno@x.com']);
+  assert.equal(a.rows[5].name, 'Espacios de más');
+  assert.equal(a.rows[5].rfc, 'ab-12 3');
+  assert.deepEqual(a.rows[5].contacts, ['Ana', 'López']);
+  assert.ok(CODE_RE.test('CLI-001/A_1.2 b') && !CODE_RE.test(' CLI') && !CODE_RE.test('-CLI') && TAX_RE.test('XAXX010101000') && !TAX_RE.test('A/B'));
+  const many = Array.from({ length: 21 }, (_, i) => `c${i}@x.com`).join(';');
+  assert.equal(analyzeImport(['Client number', 'Legal name', 'Email'], [['QA-M', 'Muchos', many]], []).rows[0].invalid, 'emails');
+});
+
+test('import: cuerpo del envío con celdas tal cual (sin predeterminados) y recortes seguros', () => {
+  const H3 = ['Client number', 'Legal / company name', 'Brand name', 'RFC', 'Project', 'Contract number', 'Email', 'Contact'];
+  const opts = { defaultProject: ' PRY ', defaultContract: 'CTO', duplicateMode: 'update', newStatus: 'inactive' };
+  const a = analyzeImport(H3, [['QA-P', 'Empresa', 'Marca', 'RFC1', '', '', 'a@x.com', 'Ana'], ['', 'Sin número', '', '', 'P2', 'C2', '', ''], ['QA-X', 'y'.repeat(400), '', '', '', '', '', '']], [], opts);
+  assert.equal(a.rows[0].project, 'PRY');                   // la vista previa muestra el predeterminado
+  const p = importPayload(a, opts, 'clientes\u0007.xlsx');
+  assert.deepEqual(p.options, { duplicate_mode: 'update', new_status: 'inactive', default_project: 'PRY', default_contract: 'CTO' });
+  assert.equal(p.file_name, 'clientes.xlsx');
+  assert.deepEqual(p.rows[0], { n: 1, code: 'QA-P', name: 'Empresa', brand_name: 'Marca', tax_id: 'RFC1', project: '', contract: '', emails: ['a@x.com'], contacts: ['Ana'] });
+  assert.deepEqual(p.rows[1], { n: 2, code: '', name: 'Sin número', brand_name: '', tax_id: '', project: 'P2', contract: 'C2', emails: [], contacts: [] });
+  assert.equal([...p.rows[2].name].length, 256);           // > 255: el servidor la marca inválida sin recibir el texto completo
+  assert.deepEqual(importPayload(a, {}, '').options, { duplicate_mode: 'skip', new_status: 'active', default_project: '', default_contract: '' });
+  assert.deepEqual(importSummary({ created: 2, created_incomplete: 1, updated: 3, unchanged: 1, skipped: 4, duplicate_in_file: 1, reserved: 1, ambiguous: 0, invalid: 2 }),
+    { saved: 6, created: 2, incomplete: 1, updated: 3, unchanged: 1, skipped: 4, duplicates: 1, reserved: 1, ambiguous: 0, invalid: 2 });
 });

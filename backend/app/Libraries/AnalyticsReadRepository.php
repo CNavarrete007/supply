@@ -117,7 +117,7 @@ final class AnalyticsReadRepository
             SELECT ce.public_id AS id,c.code,c.legal_name AS name
             FROM clients c
             JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'
-            WHERE c.organization_id=? ORDER BY c.legal_name,c.id
+            WHERE c.organization_id=? AND ce.archived_at IS NULL ORDER BY c.legal_name,c.id
             SQL, [$org]);
     }
 
@@ -166,7 +166,7 @@ final class AnalyticsReadRepository
             'sourcing' => $this->sourcing($where, $binds),
             'invoices' => $this->moneyByCurrency($org, $where, $binds, 'invoices'),
             'catalogs' => [
-                'clients' => (int) ($this->one('SELECT COUNT(*) AS total FROM clients WHERE organization_id=?', [$org])['total'] ?? 0),
+                'clients' => (int) ($this->one('SELECT COUNT(*) AS total FROM clients c JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id WHERE c.organization_id=? AND ce.archived_at IS NULL', [$org])['total'] ?? 0),
                 'suppliers' => (int) ($this->one('SELECT COUNT(*) AS total FROM suppliers WHERE organization_id=?', [$org])['total'] ?? 0),
             ],
             'definitions' => [
@@ -419,7 +419,7 @@ final class AnalyticsReadRepository
     /** Políticas de recompra de los clientes (filtro de cliente; no depende del periodo). */
     private function clientPolicies(int $org, array $filter): array
     {
-        $w = 'c.organization_id=?'; $b = [$org];
+        $w = 'c.organization_id=? AND ce.archived_at IS NULL'; $b = [$org];
         if (($filter['client'] ?? 'all') !== 'all') { $w .= ' AND ce.public_id=?'; $b[] = $filter['client']; }
         $from = " FROM clients c JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client' WHERE {$w}";
         $out = [];

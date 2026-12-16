@@ -1,6 +1,7 @@
-// Portal del Cliente · acceso (no habilitado) y vista previa interna · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
-// Solo lectura: toda petición /api que no sea GET (salvo login/logout) se aborta y se reporta. Lo esperado sale de los GET de
-// /api/v1/portal/preview/... leídos aquí con la misma sesión.
+// Portal del Cliente · pestaña interna (acceso real del cliente + vista previa interna) · E2E de interfaz (Chromium) contra Vite +
+// API + MariaDB SINTÉTICAS. Solo lectura: toda petición /api que no sea GET (salvo login/logout interno y el intento de acceso del
+// cliente) se aborta y se reporta. Lo esperado sale de los GET de /api/v1/portal/preview/... leídos aquí con la misma sesión.
+// El flujo completo de la clave (generar, entrar, regenerar, deshabilitar) está en clients_portal_ui_e2e.cjs.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/portal_ui_e2e.cjs
 const { chromium } = require('playwright');
 const path = require('path');
@@ -25,7 +26,7 @@ const KEY = 'clave-sintetica-e2e-QA';
   await context.route('**/api/**', route => {
     const r = route.request();
     if (r.postData()) bodies.push(r.postData());
-    if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
+    if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url()) || /\/api\/v1\/portal\/client\/login$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
   const T = id => page.getByTestId(id);
@@ -38,16 +39,19 @@ const KEY = 'clave-sintetica-e2e-QA';
     await page.locator('nav button').first().waitFor({ timeout: 20000 });
     const api = async p => (await page.request.get(UI + p)).json();
 
-    // ---- Acceso de clientes: no habilitado y sin exponer la clave ----
+    // ---- Acceso real del cliente: una clave incorrecta se rechaza con un mensaje genérico ----
     await page.locator('nav button').filter({ hasText: /Portal del Cliente$/ }).click();
     await T('portal-access-badge').waitFor();
-    check('acceso: insignia "pendiente de autorización" y sin aviso genérico', (await T('portal-access-badge').innerText()).includes('pendiente de autorización') && !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
-    await page.locator('main input[type=text]').first().fill('QA01');
-    await page.locator('main input[type=password]').fill(KEY);
-    await page.locator('main button[type=submit]').click();
+    check('acceso: insignia «Acceso seguro de clientes» y sin aviso genérico', (await T('portal-access-badge').innerText()).includes('Acceso seguro') && !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
+    check('acceso: dirección pública /portal para los clientes', (await T('portal-public-address').innerText()).includes(`${UI}/portal`));
+    await T('portal-client').fill('QA01');
+    await T('portal-key').fill(KEY);
+    const loginResp = page.waitForResponse(r => /\/api\/v1\/portal\/client\/login$/.test(r.url()));
+    await T('portal-submit').click();
+    check('acceso: clave incorrecta → 401 (POST /portal/client/login)', (await loginResp).status() === 401);
     await T('portal-access-message').waitFor();
-    check('acceso: mensaje honesto (no habilitado, clave no enviada ni guardada)', (await T('portal-access-message').innerText()).includes('todavía no está habilitado') && await page.locator('main input[type=password]').inputValue() === '');
-    check('acceso: la clave no aparece en consola ni en peticiones', !consoleLines.some(l => l.includes(KEY)) && !bodies.some(b => b.includes(KEY)));
+    check('acceso: mensaje genérico y la clave se borra del campo', (await T('portal-access-message').innerText()).includes('Número de cliente o clave incorrectos') && await T('portal-key').inputValue() === '');
+    check('acceso: la clave no aparece en consola y solo viaja en el inicio de sesión', !consoleLines.some(l => l.includes(KEY)) && bodies.filter(b => b.includes(KEY)).length === 1);
     await shot('1_acceso');
 
     // ---- Vista previa interna ----
@@ -56,7 +60,7 @@ const KEY = 'clave-sintetica-e2e-QA';
     await T('portal-preview-open').click();
     await T('client-portal').waitFor({ timeout: 20000 });
     check('vista previa consulta GET /portal/preview/clients/{id} (200)', (await respC).status() === 200);
-    check('insignia y aviso: vista previa interna de solo lectura', (await T('cp-badge').innerText()).includes('solo lectura') && (await T('cp-alert').innerText()).includes('no está habilitado'));
+    check('insignia y aviso: vista previa interna de solo lectura (el cliente entra en /portal)', (await T('cp-badge').innerText()).includes('solo lectura') && (await T('cp-alert').innerText()).includes('/portal'));
     const opts = await T('cp-client').locator('option').allInnerTexts();
     check('selector de clientes = clientes de MariaDB con estado de su portal', opts.length === list.items.length && list.items.every((c, i) => opts[i].startsWith(`${c.code} · ${c.name} · Portal`)));
     const preferred = list.items.find(x => x.portal_enabled && !x.portal_locked && x.requisitions > 0) || list.items.find(x => x.requisitions > 0) || list.items[0];
@@ -90,7 +94,7 @@ const KEY = 'clave-sintetica-e2e-QA';
     check('recepciones, entregas y facturas = API', r.receipts.every(x => docs.includes(x.folio)) && r.deliveries.every(x => docs.includes(x.folio)) && r.invoices.every(x => docs.includes(x.folio)));
     const ph = { receipt: r.receipts.reduce((n, x) => n + x.photos, 0), delivery: r.deliveries.reduce((n, x) => n + x.photos, 0) };
     check('fotografías = API', flat(await T('cp-photos-receipt').innerText()).endsWith(String(ph.receipt)) && flat(await T('cp-photos-delivery').innerText()).endsWith(String(ph.delivery)));
-    check('firma de enterado: bloqueada (escritura) con aviso honesto', r.invoices.length ? (await T('cp-signature').innerText()).includes('se habilitará') : (await T('cp-signature').innerText()).includes('aún no ha sido cargada'));
+    check('firma de enterado: bloqueada (escritura) con aviso honesto', r.invoices.length ? (await T('cp-signature').innerText()).includes('sigue bloqueada') : (await T('cp-signature').innerText()).includes('aún no ha sido cargada'));
 
     if (r.quotes.length) {
       const q = r.quotes[0];

@@ -46,8 +46,16 @@ $routes->delete('api/v1/catalogs/categories/(:segment)', 'CategoryWriteControlle
 $routes->get('api/v1/catalogs/clients', 'CatalogDirectoryController::clients');
 $routes->get('api/v1/catalogs/clients/(:segment)', 'CatalogDirectoryController::client/$1');
 $routes->post('api/v1/catalogs/clients', 'ClientWriteController::create');
+// Clientes › Importar Excel: guardado en una transacción (16 dic 2026).
+$routes->post('api/v1/catalogs/clients/import', 'ClientWriteController::import');
 $routes->put('api/v1/catalogs/clients/(:segment)', 'ClientWriteController::update/$1');
+// Clientes › Matriz › Eliminar: lógica y solo sin historial (16 dic 2026).
+$routes->delete('api/v1/catalogs/clients/(:segment)', 'ClientWriteController::delete/$1');
 $routes->get('api/v1/catalogs/clients/(:segment)/logo', 'ClientWriteController::logo/$1');
+// Clientes › Registro › Portal del cliente: estado, «Generar y habilitar» la clave y «Deshabilitar portal» (16 dic 2026).
+$routes->get('api/v1/catalogs/clients/(:segment)/portal', 'ClientPortalAccessController::status/$1');
+$routes->post('api/v1/catalogs/clients/(:segment)/portal/key', 'ClientPortalAccessController::issue/$1');
+$routes->post('api/v1/catalogs/clients/(:segment)/portal/disable', 'ClientPortalAccessController::disable/$1');
 $routes->get('api/v1/catalogs/supplier-offerings', 'CatalogDirectoryController::supplierOfferings');
 $routes->get('api/v1/catalogs/supplier-offerings/(:segment)', 'CatalogDirectoryController::supplierOffering/$1');
 $routes->post('api/v1/catalogs/supplier-offerings', 'OfferingWriteController::create');
@@ -112,6 +120,14 @@ $routes->get('api/v1/portal/preview/clients', 'ClientPortalPreviewController::cl
 $routes->get('api/v1/portal/preview/clients/(:segment)', 'ClientPortalPreviewController::client/$1');
 $routes->get('api/v1/portal/preview/clients/(:segment)/requisitions/(:segment)', 'ClientPortalPreviewController::requisition/$1/$2');
 $routes->get('api/v1/portal/preview/clients/(:segment)/quotes/(:segment)', 'ClientPortalPreviewController::quote/$1/$2');
+// Portal del Cliente · acceso externo del cliente con su número y su clave (16 dic 2026): solo sus datos, en consulta.
+$routes->post('api/v1/portal/client/login', 'ClientPortalController::login');
+$routes->post('api/v1/portal/client/logout', 'ClientPortalController::logout');
+$routes->get('api/v1/portal/client/session', 'ClientPortalController::session');
+$routes->get('api/v1/portal/client/me', 'ClientPortalController::me');
+$routes->get('api/v1/portal/client/logo', 'ClientPortalController::logo');
+$routes->get('api/v1/portal/client/requisitions/(:segment)', 'ClientPortalController::requisition/$1');
+$routes->get('api/v1/portal/client/quotes/(:segment)', 'ClientPortalController::quote/$1');
 // Campana: notificaciones del usuario en sesión (solo lectura; marcar como leída no está habilitado).
 $routes->get('api/v1/notifications', 'NotificationController::index');
 // Configuración › pestañas 1 a 5: parámetros del original, política vigente, historial de correos y logotipo (solo lectura).

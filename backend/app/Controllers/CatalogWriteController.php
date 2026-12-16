@@ -129,7 +129,7 @@ abstract class CatalogWriteController extends BaseController
             return $this->fail(412, 'STALE_VERSION', $e->getMessage());
         }
         if ($e instanceof CatalogConflict) {
-            return $this->fail($e->errorCode === 'NOT_FOUND' ? 404 : ($e->errorCode === 'INVALID_POLICY' || $e->errorCode === 'INVALID_VALUE' ? 422 : 409), $e->errorCode, $e->getMessage());
+            return $this->fail($e->errorCode === 'NOT_FOUND' ? 404 : (in_array($e->errorCode, ['INVALID_POLICY', 'INVALID_VALUE', 'CODE_MISMATCH'], true) ? 422 : 409), $e->errorCode, $e->getMessage());
         }
         if ($e instanceof CatalogWriteUnavailable && $e->getMessage() === 'CATALOG_WRITE_NOT_PROVISIONED') {
             return $this->fail(503, 'CATALOG_WRITE_NOT_PROVISIONED', static::NOT_PROVISIONED_MESSAGE);

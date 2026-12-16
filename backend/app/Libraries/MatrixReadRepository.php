@@ -172,7 +172,7 @@ final class MatrixReadRepository
             FROM clients c
             JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'
             LEFT JOIN requisitions r ON r.organization_id=c.organization_id AND r.client_id=c.id
-            WHERE c.organization_id=?
+            WHERE c.organization_id=? AND ce.archived_at IS NULL
             GROUP BY ce.public_id,c.code,c.legal_name
             ORDER BY c.legal_name,c.id
             SQL;

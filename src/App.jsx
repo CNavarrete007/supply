@@ -180,8 +180,8 @@ export default function App() {
     return <Login onLoginSuccess={handleLoginSuccess} lang={language} />;
   }
 
-  // 2. El acceso externo de clientes no está habilitado (pendiente de autorización): la vista del cliente solo existe como
-  //    vista previa interna dentro de «Portal del Cliente» (CustomerPortal → ClientPortal, solo lectura).
+  // 2. El acceso de clientes vive en la dirección pública /portal (main.jsx → ClientPortalAccess; número de cliente + clave
+  //    generada en Clientes) y también dentro de la pestaña «Portal del Cliente» junto con la vista previa interna.
 
   // 3. VISTA PRINCIPAL CON MENÚ Y NAVEGACIÓN
   // relative + overflow-clip: nada (p. ej. un campo «sr-only» con position:absolute) puede salirse del contenedor y alargar la
