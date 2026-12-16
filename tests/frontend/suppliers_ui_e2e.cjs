@@ -60,7 +60,8 @@ const waitValue = (page, v) => page.waitForFunction(x => [...document.querySelec
       ['PRV-QA-02', 'ACS', 'ASN010101AB1', 'Materiales', 'Autorizado', '5 días hábiles', 'Crédito', '30 días', '4.6', 'Laura Ficticia', 'ventas@aceros.invalid'].every(t => rowText.includes(t)), rowText);
     check('columna suministros = conteo real de ofertas', (await row.locator('td').nth(6).textContent()).trim() === '3');
     check('paginación en servidor', await page.getByText(new RegExp(`Página 1 / ${Math.ceil(total / 25)}`)).isVisible());
-    check('nuevo proveedor habilitado; eliminar sigue bloqueado', await page.getByRole('button', { name: /Nuevo proveedor/ }).isEnabled() && await row.getByRole('button', { name: /Eliminar/ }).isDisabled());
+    check('nuevo proveedor y ELIMINAR habilitados; sin aviso superior de bloqueo', await page.getByRole('button', { name: /Nuevo proveedor/ }).isEnabled() && await row.getByTestId('supplier-delete').isEnabled()
+      && await page.getByText(/siguen bloqueados/).count() === 0);
     await shot(page, 'proveedores_1_matriz');
     const searchResp = page.waitForResponse(r => /\/api\/v1\/catalogs\/suppliers\?.*q=Europa/.test(r.url()));
     await page.getByLabel('Buscar en catálogo').fill('Europa');

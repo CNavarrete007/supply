@@ -75,4 +75,4 @@ autorización explícita, y no forma parte de esta corrección.
 | `tests/suppliers_write_http_check.py` (**solo base desechable**, `SF_SYNTHETIC_WRITES=1`) | 40/40 |
 | `tests/frontend/suppliers_write_ui_e2e.cjs` (**solo base desechable**) | 36/36 |
 | `tests/frontend/suppliers_ui_e2e.cjs` (consulta y botones EDITAR · ELIMINAR de la matriz; requiere los proveedores sintéticos PRV-QA-*) | 42 comprobaciones (38/38 antes del cambio de botones del 17 dic 2026; ELIMINAR habilitado: abre la confirmación y se cierra sin enviar) |
-| `tests/suppliers_delete_http_check.py` y `tests/frontend/suppliers_delete_ui_e2e.cjs` (eliminar; **solo base desechable**) | 34/34 · 26/26 (`docs/proveedores/ELIMINAR_PROVEEDORES.md`) |
+| `tests/suppliers_delete_http_check.py` y `tests/frontend/suppliers_delete_ui_e2e.cjs` (eliminar; **solo base desechable**) | 34/34 · 28/28 (`docs/proveedores/ELIMINAR_PROVEEDORES.md`) |

@@ -69,12 +69,16 @@ identificadores de prueba que el de Clientes; `DeleteClientDialog.jsx` es ahora 
 
 Al eliminar, la matriz y los selectores se recargan solos. Si la ficha abierta era la del proveedor eliminado, queda vacía.
 
+Se quitó el aviso amarillo superior de Proveedores, a petición del usuario y como en Clientes: alta, edición y ELIMINAR ya
+guardan. Lo único que sigue bloqueado, guardar la importación, se explica en la tarjeta «Importar Excel», debajo del botón
+deshabilitado «Guardar en MariaDB».
+
 ## Pruebas (base sintética)
 
 | Prueba | Resultado |
 |---|---|
 | `tests/suppliers_delete_http_check.py`: 401/403/CSRF/415/422/428/412, número distinto, idempotencia, filas intactas, número reservado, Dashboard, selector de Servicios, bitácora, motivo automático, historial por suministro; **solo base desechable** | 34/34 |
-| `tests/frontend/suppliers_delete_ui_e2e.cjs`: diálogo, confirmación por número, 200, matriz y selector sin el eliminado, número reservado, 409 con «Abrir ficha», Escape/Cancelar, 412 con recarga, móvil; **solo base desechable** | 26/26 |
+| `tests/frontend/suppliers_delete_ui_e2e.cjs`: diálogo, confirmación por número, 200, matriz y selector sin el eliminado, número reservado, 409 con «Abrir ficha», Escape/Cancelar, 412 con recarga, móvil, sin aviso superior y nota de la importación; **solo base desechable** | 28/28 |
 | `tests/clients_delete_import_http_check.py`: Clientes, tras compartir `deleteRequest` | 54/54 |
 | `tests/frontend/clients_portal_ui_e2e.cjs`: Clientes, tras compartir el diálogo | 80/80 |
 | `tests/suppliers_write_http_check.py` / `tests/frontend/suppliers_write_ui_e2e.cjs` | 37/37 · 36/36 |

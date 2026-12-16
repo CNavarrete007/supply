@@ -42,7 +42,9 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   const en = isEnglish || lang === 'en' || language === 'en';
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('El alta y la edición de proveedores se guardan en MariaDB automáticamente, con autorización, CSRF, idempotencia, control de versión y bitácora. «ELIMINAR» en la matriz es lógico y solo para proveedores sin historial (el número queda reservado). El guardado de importaciones sigue bloqueado.', 'Creating and editing suppliers is saved to MariaDB automatically, with authorization, CSRF, idempotency, version control and audit. «DELETE» in the matrix is logical and only for suppliers without history (the number stays reserved). Saving imports remains blocked.');
+  // Aviso superior retirado (17 dic 2026, como en Clientes): alta, edición y ELIMINAR ya guardan; solo guardar la importación sigue
+  // bloqueado y se explica en su propia tarjeta.
+  const IMPORT_LOCK = tx('Guardar la importación de proveedores aún no está habilitado: la vista previa se calcula en tu navegador y no guarda nada en MariaDB. Da de alta los proveedores desde «Registro y actualización».', 'Saving the supplier import is not enabled yet: the preview is computed in your browser and saves nothing to MariaDB. Create suppliers from «Registration and update».');
   const cards = [
     { id: 'register', emoji: '📝', title: tx('Registro y actualización', 'Registration and update'), desc: tx('Alta y edición de proveedores con guardado automático.', 'Create and edit suppliers with autosave.') },
     { id: 'matrix', emoji: '📋', title: tx('Matriz de proveedores', 'Suppliers Matrix'), desc: tx('Consulta, búsqueda, filtros y detalle.', 'Lookup, search, filters and details.') },
@@ -196,7 +198,6 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
       </button>; })}
     </div>
 
-    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{LOCK}</span></div>
 
     {/* Contenedor dinámico */}
     <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
@@ -404,7 +405,8 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
             <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2 pt-2">
               <button type="button" onClick={downloadTemplate} className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"><Download className="w-3.5 h-3.5" />{tx('Descargar plantilla', 'Download Template')}</button>
               <button type="button" onClick={resetImport} className="bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold py-2.5 px-3 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"><span>✏️</span>{tx('Limpiar', 'Clear')}</button>
-              <button type="button" disabled title={LOCK} className="2xl:col-span-2 bg-slate-200 text-slate-500 text-xs font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed"><Lock className="w-3.5 h-3.5" />{tx('Guardar en MariaDB', 'Save to MariaDB')}</button>
+              <button type="button" disabled title={IMPORT_LOCK} className="2xl:col-span-2 bg-slate-200 text-slate-500 text-xs font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed"><Lock className="w-3.5 h-3.5" />{tx('Guardar en MariaDB', 'Save to MariaDB')}</button>
+              <p data-testid="import-save-note" className="2xl:col-span-2 text-[10px] text-slate-500 flex items-start gap-1.5"><Lock className="w-3 h-3 shrink-0 mt-0.5" /><span>{IMPORT_LOCK}</span></p>
             </div>
           </div>
         </div>

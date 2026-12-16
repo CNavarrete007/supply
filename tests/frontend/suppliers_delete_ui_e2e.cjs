@@ -65,6 +65,8 @@ const offeringBody = (supplierId, name) => ({ supplier_id: supplierId, name, typ
 
     await page.locator('nav button').filter({ hasText: /Proveedores$/ }).click();
     await page.getByRole('button', { name: /Matriz de proveedores/ }).first().click();
+    await page.getByLabel('Buscar en catálogo').waitFor();
+    check('sin el aviso superior de bloqueo (como en Clientes)', await page.getByText(/siguen bloqueados|sigue bloqueado/).count() === 0 && await page.getByText(/se guardan en MariaDB automáticamente, con autorización/).count() === 0);
 
     // ===== 1) Proveedor sin historial: ELIMINAR con confirmación por número =====
     await searchMatrix(codes.a);
@@ -157,6 +159,12 @@ const offeringBody = (supplierId, name) => ({ supplier_id: supplierId, name, typ
       && sr2r.request().headers()['idempotency-key'] !== (await sr).request().headers()['idempotency-key']);
     await T('delete-dialog').waitFor({ state: 'detached' });
     check('MariaDB: el segundo proveedor también queda eliminado (404)', (await get(`/api/v1/catalogs/suppliers/${ids.s}`)).status === 404);
+    // El único bloqueo que queda (guardar la importación) se explica en su tarjeta.
+    await page.getByRole('button', { name: /Importar Excel/ }).first().click();
+    await T('import-save-note').waitFor();
+    check('Importar Excel: «Guardar en MariaDB» deshabilitado y explicado en su tarjeta', await page.getByRole('button', { name: /Guardar en MariaDB/ }).isDisabled()
+      && /aún no está habilitado/.test(await T('import-save-note').innerText()));
+    await shot('4_importar');
   } catch (e) {
     check('flujo E2E sin excepciones', false, String(e.stack || e).slice(0, 600));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/proveedores_eliminar_zz_error.png` }).catch(() => {});
