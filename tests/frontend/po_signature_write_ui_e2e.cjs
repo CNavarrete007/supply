@@ -95,8 +95,8 @@ async function login(context, email) {
     const save = () => fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
     check('sin aviso de guardado en la tarjeta 6 (cuenta powrite habilitada)', await page.getByTestId('po-sign-write-status').count() === 0);
     const main = flat(await page.locator('main').innerText());
-    check('aviso superior: se guardan Compró, Preparó y Autorizó (esta solo en OC autorizadas); autorizar y reemplazar siguen bloqueados',
-      main.includes('se guardan las firmas «Compró / Comprador», «Preparó» y «Autorizó» (esta solo en OC ya autorizadas)') && main.includes('reemplazar o borrar firmas'), main.slice(0, 300));
+    check('sin el aviso amarillo superior (retirado a petición del usuario, 17 dic 2026)',
+      !main.includes('se guardan las firmas «Compró / Comprador», «Preparó» y «Autorizó» (esta solo en OC ya autorizadas)'), main.slice(0, 300));
     check('estado inicial: «Sin firma» en las tres y sin casillas', (await page.getByTestId('po-sign-status-buyer').innerText()) === 'Sin firma' && (await page.getByTestId('po-sign-status-preparer').innerText()) === 'Sin firma'
       && (await page.getByTestId('po-sign-status-authorizer').innerText()) === 'Sin firma' && await page.getByTestId('po-sign-consent').count() === 0);
     const draw = async (role = 'buyer') => {

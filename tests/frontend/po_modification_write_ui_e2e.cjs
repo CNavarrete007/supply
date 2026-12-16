@@ -98,7 +98,7 @@ async function login(context, email) {
     await page.getByTestId('po-action-msg').waitFor();
     const okMsg = flat(await page.getByTestId('po-action-msg').innerText());
     check('diálogo cerrado y aviso de éxito con folio, OC, tipo, urgencia y quién decide', await rq.count() === 0 && okMsg.startsWith(`Solicitud ${folio} registrada para ${poA.folio} (Precio, urgencia Alta); la decide ${ap.name}.`) && okMsg.includes('no se duplicó'), okMsg);
-    check('aviso superior: la solicitud se guarda y lo demás sigue bloqueado', flat(await page.locator('main').innerText()).includes('SOLICITAR MODIFICACIÓN guarda la solicitud pendiente y no cambia la OC.'));
+    check('sin el aviso amarillo superior (retirado a petición del usuario, 17 dic 2026)', !flat(await page.locator('main').innerText()).includes('SOLICITAR MODIFICACIÓN guarda la solicitud pendiente y no cambia la OC.'));
     await shot(page, 'oc_2_solicitud_registrada');
 
     // 3) MariaDB: una sola solicitud pendiente, la OC sin cambios, matriz/detalle/tareas actualizados

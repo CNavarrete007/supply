@@ -310,7 +310,7 @@ export function PurchaseOrdersModule({ lang = 'es', language, isEnglish, onNotif
         <div><h3 className={`text-xs font-bold leading-snug ${on ? 'text-white' : 'text-slate-900'}`}>{title}</h3><p className={`text-[11px] mt-1 leading-normal ${on ? 'text-white/80' : 'text-slate-400'}`}>{desc}</p></div>
       </button>; })}
     </div>
-    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{LOCK}</span></div>
+    {/* Aviso amarillo superior retirado a petición del usuario (17 dic 2026); LOCK sigue como explicación de los botones bloqueados. */}
 
     {/* 1 · EMISIÓN (consulta) */}
     {tab === 1 && <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5" data-testid="po-issuance">
