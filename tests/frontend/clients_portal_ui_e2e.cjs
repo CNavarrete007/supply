@@ -68,7 +68,7 @@ const ALLOWED = [
     await page.locator('nav button').filter({ hasText: /Clientes$/ }).click();
     await page.getByLabel('Buscar en catálogo').fill('QA01');
     await page.getByRole('row').filter({ hasText: qa1.name }).first().waitFor();
-    await page.getByRole('row').filter({ hasText: qa1.name }).getByRole('button', { name: /Ficha/ }).click();
+    await page.getByRole('row').filter({ hasText: qa1.name }).getByRole('button', { name: /^Editar$/ }).click();
     await T(page, 'portal-state').waitFor({ timeout: 15000 });
     const before = await api(`/api/v1/catalogs/clients/${qa1.id}/portal`);
     check('panel del portal: estado real de MariaDB y servicio activo', before.service.available === true && (await T(page, 'portal-key-state').innerText()) === (before.item.key ? 'Vigente · sin vencimiento' : 'Sin clave'), JSON.stringify(before.service));

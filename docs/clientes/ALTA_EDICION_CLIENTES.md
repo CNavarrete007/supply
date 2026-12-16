@@ -54,7 +54,7 @@ logotipo. Ahora la ficha es un formulario completo (diseño de las imágenes de 
 
 ## Eliminar cliente (16 dic 2026, «Lógica, sin historial»)
 
-Botón **Eliminar** en cada fila de la Matriz (solo Master Admin, con la cuenta `catalogwrite` ya activa):
+Botón **Eliminar** (bote rojo de la columna Acciones, junto a «Editar» y «PORTAL») en cada fila de la Matriz (solo Master Admin, con la cuenta `catalogwrite` ya activa):
 
 - El diálogo carga la versión vigente del cliente y exige **escribir el número de cliente exacto**. El motivo es opcional.
 - **Sin historial** → eliminación **lógica**:
@@ -277,7 +277,7 @@ con autorización.
 | `tests/frontend/clients_model.test.mjs` (incluye las reglas del servidor para la importación) | 8/8 |
 | `tests/clients_write_http_check.py` (contrato de escritura; **solo base desechable**, `SF_SYNTHETIC_WRITES=1`) | 44/44 |
 | `tests/frontend/clients_write_ui_e2e.cjs` (alta y edición automáticas, matriz sincronizada, guardado manual, conflicto en pausa, Limpiar/Ver matriz guardan lo pendiente, duplicado; **solo base desechable**) | 40/40 |
-| `tests/frontend/clients_ui_e2e.cjs` (consulta, sin escrituras) | 29/29 |
+| `tests/frontend/clients_ui_e2e.cjs` (consulta y botones de la columna Acciones, sin escrituras) | 32/32 |
 | `tests/clients_delete_import_http_check.py` (eliminación lógica con y sin historial, número reservado, If-Match, importación con todos los resultados, idempotencia, candado; **solo base desechable**) | 54/54 |
 | `tests/frontend/clients_portal_ui_e2e.cjs` (panel del portal, `/portal`, eliminar, guardar importación, móvil; **solo base desechable**) | 80/80 |
 | `tests/client_portal_access_http_check.py` (clave del portal y sesión del cliente; **solo base desechable**) | 59/59 |

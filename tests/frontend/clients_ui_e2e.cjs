@@ -49,14 +49,18 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     check('búsqueda filtra', await page.getByText(qa1.name, { exact: true }).count() === 0 && await page.getByText(qa2.name, { exact: true }).first().isVisible());
     await page.getByLabel('Buscar en catálogo').fill('');
     await page.getByText(qa1.name, { exact: true }).first().waitFor();
+    // Acciones de la matriz (diseño pedido el 17 dic 2026): Editar · PORTAL · eliminar, en una sola fila y con la misma lógica.
+    const acts = page.getByRole('row').filter({ hasText: qa1.name }).getByTestId('client-actions');
+    const names = await acts.getByRole('button').evaluateAll(els => els.map(e => (e.getAttribute('aria-label') || e.innerText).trim()));
+    check('acciones: Editar · PORTAL · Eliminar cliente (sin «Ver» ni «Ficha»)', JSON.stringify(names) === JSON.stringify(['Editar', 'PORTAL', 'Eliminar cliente']), names.join(' | '));
+    const boxes = await acts.getByRole('button').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), h: Math.round(r.height) }; }));
+    check('acciones en una sola fila y de la misma altura', boxes.every(x => Math.abs(x.top - boxes[0].top) <= 1 && Math.abs(x.h - boxes[0].h) <= 1), JSON.stringify(boxes));
+    const looks = await acts.getByRole('button').evaluateAll(els => els.map(e => ({ bg: getComputedStyle(e).backgroundImage, disabled: e.disabled })));
+    check('PORTAL con degradado morado (deshabilitado si el cliente no tiene portal) y eliminar en rojo', /gradient/.test(looks[2].bg) && (looks[1].disabled || /gradient/.test(looks[1].bg)), JSON.stringify(looks));
+    // «Editar» abre la ficha (antes «Ficha»)
     const detResp = page.waitForResponse(r => /\/api\/v1\/catalogs\/clients\/[0-9a-f-]{36}$/.test(r.url()));
-    await page.getByRole('row').filter({ hasText: qa1.name }).getByRole('button', { name: /^Ver$/ }).click();
-    check('detalle "Ver" (200)', (await detResp).status() === 200);
-    await page.getByRole('dialog').getByText('Contacto Cliente QA').waitFor();
-    await page.getByRole('dialog').getByRole('button', { name: /^Cerrar$/ }).click();
-
-    // Ficha desde la matriz
-    await page.getByRole('row').filter({ hasText: qa1.name }).getByRole('button', { name: /Ficha/ }).click();
+    await acts.getByRole('button', { name: /^Editar$/ }).click();
+    check('«Editar» abre la ficha del cliente (200)', (await detResp).status() === 200);
     await page.getByLabel('Razón social', { exact: true }).and(page.locator('input')).waitFor();
     await page.waitForFunction(n => [...document.querySelectorAll('[data-testid=client-form] input')].some(i => i.value === n), qa1.name, { timeout: 10000 });
     const values = await page.getByTestId('client-form').locator('input').evaluateAll(els => els.map(e => e.value));

@@ -18,9 +18,10 @@ const check = (name, ok, detail = '') => results.push([name, !!ok, detail]);
 const api = p => new RegExp('/api/v1/' + p);
 
 // Contract per module: sidebar label, endpoints that MUST answer 200, and how to obtain a value from
-// MariaDB (via the same API) that MUST appear on screen. Optional `detail`: endpoint opened by "Ver" (or by `detailButton`).
+// MariaDB (via the same API) that MUST appear on screen. Optional `detail`: endpoint opened by "Ver" (or by `detailButton`;
+// `detailInPage` when it opens in the same screen instead of a dialog).
 const MODULES = [
-  { label: 'Clientes', endpoints: ['catalogs/clients\\?', 'matrix/clients'], detail: 'catalogs/clients/[0-9a-f-]{36}',
+  { label: 'Clientes', endpoints: ['catalogs/clients\\?', 'matrix/clients'], detail: 'catalogs/clients/[0-9a-f-]{36}', detailButton: /^(Editar|Edit)$/, detailInPage: true,
     expect: async r => (await r('/api/v1/catalogs/clients?page=1&page_size=25&q=&status=all')).items?.[0]?.name },
   { label: 'Proveedores', endpoints: ['catalogs/suppliers\\?'], detail: 'catalogs/suppliers/[0-9a-f-]{36}',
     expect: async r => (await r('/api/v1/catalogs/suppliers?page=1&page_size=25&q=&status=all')).items?.[0]?.name },
@@ -104,10 +105,13 @@ const MODULES = [
         check(`${m.label}: detalle "Ver" responde 200`, status === 200, String(status));
         await page.waitForTimeout(500);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/${m.label.replace(/\W+/g, '_')}_detalle.png` });
-        // Close ONLY inside the detail dialog (never the header's "Cerrar sesión").
-        const dialog = page.getByRole('dialog');
-        await dialog.getByRole('button', { name: /^(Cerrar|Cerrar detalle|Close|Close details)$/ }).first().click();
-        await dialog.waitFor({ state: 'detached', timeout: 10000 });
+        // Close ONLY inside the detail dialog (never the header's "Cerrar sesión"). `detailInPage`: the record opens in the same
+        // screen (Clientes: «Editar» abre la ficha, 17 dic 2026), there is no dialog to close.
+        if (!m.detailInPage) {
+          const dialog = page.getByRole('dialog');
+          await dialog.getByRole('button', { name: /^(Cerrar|Cerrar detalle|Close|Close details)$/ }).first().click();
+          await dialog.waitFor({ state: 'detached', timeout: 10000 });
+        }
       }
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${m.label.replace(/\W+/g, '_')}.png` });
     }
