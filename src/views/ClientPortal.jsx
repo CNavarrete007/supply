@@ -327,6 +327,31 @@ const getDocIcon = (stageId) => {
 // ESTILOS DEL PORTAL Y TARJETAS
 // ==========================================
 
+// Celular y tableta (17 dic 2026): el portal del cliente se abre como página propia (/portal), así que la vista debe caber en
+// pantallas angostas. Los estilos son en línea; estas reglas los ajustan por ancho de pantalla.
+const RESPONSIVE_CSS = `
+@media (max-width: 1100px) {
+  .cp-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .cp-steps { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 760px) {
+  .cp-root { padding: 12px !important; }
+  .cp-header { margin: -12px -12px 12px -12px !important; padding: 12px !important; flex-wrap: wrap !important; gap: 8px !important; position: static !important; }
+  .cp-header h1 { font-size: 18px !important; }
+  .cp-hero { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; padding: 16px !important; }
+  .cp-hero-info { gap: 12px !important; min-width: 0 !important; }
+  .cp-hero-info h2 { font-size: 18px !important; overflow-wrap: anywhere; }
+  .cp-hero-actions { flex-wrap: wrap !important; }
+  .cp-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  .cp-steps { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+  .cp-alert-bar { display: block !important; }
+  .cp-doc-item { display: block !important; line-height: 1.6 !important; }
+  .cp-doc-item button { margin: 6px 0 0 0 !important; display: block !important; }
+  .cp-doc-card { flex-direction: column !important; align-items: flex-start !important; gap: 10px !important; }
+  .cp-root { overflow-wrap: break-word; }
+}
+`;
+
 const styles = {
   container: {
     backgroundColor: '#d9e3f7',
@@ -1778,6 +1803,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
 
   const header = (
     <>
+      <style>{RESPONSIVE_CSS}</style>
       {modal?.kind === 'quote' && modal.status === 'ready' && (
         <style dangerouslySetInnerHTML={{ __html: `
           @media print {
@@ -1789,7 +1815,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
           }
         `}} />
       )}
-      <header style={styles.header}>
+      <header className="cp-header" style={styles.header}>
         <div>
           <h1 style={styles.headerTitle}>{t.portalTitle}</h1>
           <p style={styles.headerSubtitle}>{t.portalSubtitle}</p>
@@ -1799,7 +1825,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
           <div style={styles.langSelector} onClick={() => setLang(l => (l === 'es' ? 'en' : 'es'))}><strong>{t.langBtn}</strong></div>
         </div>
       </header>
-      <div data-testid="cp-alert" style={styles.alertBar}>
+      <div data-testid="cp-alert" className="cp-alert-bar" style={styles.alertBar}>
         <span style={{ color: '#E11D48', marginRight: '8px' }}>{isClient ? '🔒' : '👁️'}</span>
         <strong>{p.alertTitle}</strong> - {p.alertText}
       </div>
@@ -1809,7 +1835,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
   if (isClient ? !data : (clients.status !== 'ready' || (clientId && view.status !== 'ready' && !data))) {
     const err = clients.error || view.error;
     return (
-      <div style={styles.container}>
+      <div className="cp-root" style={styles.container}>
         {header}
         <div data-testid="cp-status" role={err ? 'alert' : 'status'} style={{ ...styles.sectionCard, color: err ? '#B91C1C' : '#4B5563', fontSize: '13px' }}>
           {err ? err.message : p.loading}
@@ -1822,17 +1848,17 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
     );
   }
   if (!isClient && !clients.items.length) {
-    return <div style={styles.container}>{header}<div data-testid="cp-status" style={styles.sectionCard}>{p.noClients}</div></div>;
+    return <div className="cp-root" style={styles.container}>{header}<div data-testid="cp-status" style={styles.sectionCard}>{p.noClients}</div></div>;
   }
 
   const brand = client?.brand_name || client?.name || '';
   return (
-    <div style={styles.container} data-testid="client-portal">
+    <div className="cp-root" style={styles.container} data-testid="client-portal">
       {header}
 
       {/* Hero */}
-      <div style={styles.heroBanner}>
-        <div style={styles.clientInfo}>
+      <div className="cp-hero" style={styles.heroBanner}>
+        <div className="cp-hero-info" style={styles.clientInfo}>
           <div style={styles.logoContainer}>
             {client?.has_logo && logoOk ? (
               <img src={isClient ? clientOwnLogoUrl() : clientLogoUrl(client.id)} alt="Logo" style={styles.logoImg} onError={() => setLogoOk(false)} />
@@ -1847,7 +1873,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
             <p style={styles.clientMeta}>{t.contract}: <span style={styles.metaValue}>{req?.contract || client?.contract || 'N/A'}</span></p>
           </div>
         </div>
-        <div style={styles.bannerActions}>
+        <div className="cp-hero-actions" style={styles.bannerActions}>
           <button style={styles.btnSecondary} onClick={() => setReload(n => n + 1)}><span style={{ fontSize: '14px' }}>↻</span> {t.refresh}</button>
           {onExit && <button data-testid="cp-exit" style={styles.btnDanger} onClick={onExit}>{p.exit}</button>}
         </div>
@@ -1869,7 +1895,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
       </div>
 
       {/* Métricas del cliente */}
-      <div style={styles.metricsGrid}>
+      <div className="cp-metrics" style={styles.metricsGrid}>
         {[[m?.total, t.metrics.totalReqs, '#3300aa'], [m?.in_progress, t.metrics.inProgress, '#a855f7'], [m?.closed, t.metrics.closed, '#10b981'],
           [m?.avg_progress === null || m?.avg_progress === undefined ? '—' : `${m.avg_progress}%`, t.metrics.avgProgress, '#f97316'],
           [m?.pending_delivery, t.metrics.pendingDelivery, '#f59e0b'], [m?.pending_invoice, t.metrics.pendingInvoice, '#3b82f6']].map(([v, label, color]) => (
@@ -1895,7 +1921,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
             </div>
             <div style={styles.progressBarContainer}><div style={{ ...styles.progressBarFill, width: `${currentStage ? progress : 0}%` }}></div></div>
             {!currentStage && <p data-testid="cp-no-stage" style={{ fontSize: '12px', color: '#92400E', background: '#FFFBEB', padding: '8px 12px', borderRadius: '8px' }}>{p.noStage}</p>}
-            <div style={styles.stepperContainer}>
+            <div className="cp-steps" style={styles.stepperContainer}>
               {stages.map((stg) => {
                 const st = stageStatus(stg.id, currentStage);
                 const statusText = st === 'completed' ? t.statusTags.completed : st === 'current' ? t.statusTags.current : t.statusTags.pending;
@@ -1942,16 +1968,16 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
             <div style={styles.sectionHeader}><h4 style={styles.sectionTitle}>{t.docsTitle}</h4></div>
             <p style={{ fontSize: '12px', color: '#6B7280', margin: '-10px 0 16px 0' }}>{t.docsSubtitle}</p>
             <div style={styles.docsList}>
-              <div data-testid="cp-doc-1" style={styles.docItem}>
+              <div data-testid="cp-doc-1" className="cp-doc-item" style={styles.docItem}>
                 {getDocIcon(1)} {t.stagePrefix} 1 · {stages[0].name}: <strong>{req.folio}</strong> · {req.line_count} {p.lines}{' '}
                 <button style={{ ...docCardStyles.btnSmallDark, marginLeft: '8px' }} onClick={openRequisition}>{p.openReq}</button>
               </div>
               {[2, 3].map(id => (
-                <div key={id} style={styles.docItem}>{getDocIcon(id)} {t.stagePrefix} {id} · {stages[id - 1].name}: <span style={{ color: '#6B7280' }}>{t.internalInfoMsg}</span></div>
+                <div key={id} className="cp-doc-item" style={styles.docItem}>{getDocIcon(id)} {t.stagePrefix} {id} · {stages[id - 1].name}: <span style={{ color: '#6B7280' }}>{t.internalInfoMsg}</span></div>
               ))}
 
               {req.quotes.length ? req.quotes.map(q => (
-                <div key={q.id} data-testid="cp-quote" style={docCardStyles.quoteCard}>
+                <div key={q.id} data-testid="cp-quote" className="cp-doc-card" style={docCardStyles.quoteCard}>
                   <div>
                     <div style={docCardStyles.quoteTitle}>💼 {t.quoteCard.title} {q.folio} · {t.quoteCard.revision} {q.revision}</div>
                     <div style={docCardStyles.quoteSub}>
@@ -1963,7 +1989,7 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
                   </div>
                 </div>
               )) : (
-                <div data-testid="cp-doc-4" style={styles.docItem}>{getDocIcon(4)} {t.stagePrefix} 4 · {stages[3].name}: <span style={{ color: '#6B7280' }}>{p.quotesNone} {p.quotePreparing}</span></div>
+                <div data-testid="cp-doc-4" className="cp-doc-item" style={styles.docItem}>{getDocIcon(4)} {t.stagePrefix} 4 · {stages[3].name}: <span style={{ color: '#6B7280' }}>{p.quotesNone} {p.quotePreparing}</span></div>
               )}
 
               <div data-testid="cp-doc-5" style={docCardStyles.poCard}>
@@ -1981,17 +2007,17 @@ export default function ClientPortal({ lang: initialLang = 'es', onExit, mode = 
                 )) : <div style={{ fontSize: '12px', color: '#6B7280' }}>{p.poNone}</div>}
               </div>
 
-              <div data-testid="cp-doc-6" style={styles.docItem}>
+              <div data-testid="cp-doc-6" className="cp-doc-item" style={styles.docItem}>
                 {getDocIcon(6)} {t.stagePrefix} 6 · {p.receipts}: {req.receipts.length ? req.receipts.map(r => `${r.folio} (${r.date || '—'}${r.received_percent !== null ? ` · ${r.received_percent}% ${p.received}` : ''})`).join(', ') : <span style={{ color: '#6B7280' }}>{t.notUploadedMsg}</span>}
               </div>
-              <div data-testid="cp-doc-7" style={styles.docItem}>
+              <div data-testid="cp-doc-7" className="cp-doc-item" style={styles.docItem}>
                 {getDocIcon(7)} {t.stagePrefix} 7 · {p.deliveries}: {req.deliveries.length ? req.deliveries.map(d => `${d.folio} (${d.date || '—'} · ${isAccepted(d.acceptance) ? p.accepted : p.pendingAcceptance})`).join(', ') : <span style={{ color: '#6B7280' }}>{t.notUploadedMsg}</span>}
               </div>
-              <div data-testid="cp-doc-8" style={styles.docItem}>
+              <div data-testid="cp-doc-8" className="cp-doc-item" style={styles.docItem}>
                 {getDocIcon(8)} {t.stagePrefix} 8 · {p.invoices}: {req.invoices.length ? req.invoices.map(i => `${i.folio}${i.invoice_number ? ` / ${i.invoice_number}` : ''} (${i.issue_date || '—'} · ${i.status})`).join(', ') : <span style={{ color: '#6B7280' }}>{t.notUploadedMsg}</span>}
               </div>
-              <div data-testid="cp-photos-receipt" style={styles.docItem}>📷 {t.receivingPhotos} <strong>{photos.receipt}</strong></div>
-              <div data-testid="cp-photos-delivery" style={styles.docItem}>📷 {t.deliveryPhotos} <strong>{photos.delivery}</strong></div>
+              <div data-testid="cp-photos-receipt" className="cp-doc-item" style={styles.docItem}>📷 {t.receivingPhotos} <strong>{photos.receipt}</strong></div>
+              <div data-testid="cp-photos-delivery" className="cp-doc-item" style={styles.docItem}>📷 {t.deliveryPhotos} <strong>{photos.delivery}</strong></div>
             </div>
           </div>
 

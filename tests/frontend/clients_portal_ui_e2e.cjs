@@ -178,11 +178,9 @@ const ALLOWED = [
     // ================= 5) Pestaña interna «Portal del Cliente» =================
     await page.locator('nav button').filter({ hasText: /Portal del Cliente$/ }).click();
     await T(page, 'portal-login').waitFor({ timeout: 15000 });
-    check('pestaña interna: acceso real, dirección pública y vista previa', (await T(page, 'portal-public-address').innerText()).includes(`${UI}/portal`) && await T(page, 'portal-preview-open').isVisible() && (await T(page, 'portal-access-badge').innerText()).includes('Acceso seguro'));
-    await T(page, 'portal-preview-open').click();
-    await T(page, 'client-portal').waitFor({ timeout: 20000 });
-    check('vista previa interna sigue disponible (selector de clientes, solo lectura)', await T(page, 'cp-client').isVisible() && (await T(page, 'cp-alert').innerText()).includes('/portal'));
-    await T(page, 'cp-exit').click();
+    await T(page, 'portal-submit').waitFor();
+    check('pestaña interna: solo el acceso real, sin los avisos de dirección pública ni vista previa', (await T(page, 'portal-access-badge').innerText()).includes('Acceso seguro')
+      && await T(page, 'portal-public-address').count() === 0 && await T(page, 'portal-preview-open').count() === 0);
 
     // ===== 5b) Pestaña interna: al ingresar la clave, el portal se abre en OTRA pestaña (no dentro del módulo) =====
     const k5 = await adminWrite('POST', `/api/v1/catalogs/clients/${qa1.id}/portal/key`, {});

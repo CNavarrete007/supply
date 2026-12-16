@@ -13,7 +13,7 @@
 | **Guardan en MariaDB** | Clientes, Proveedores y Suministros (alta y edición); Contratista (datos de la empresa, 24 nov 2026); Gestión del Contratista (validación interna y estrategia, 25 nov 2026); Catálogo de categorías (alta, edición, estatus y eliminación de las nunca usadas, 24 nov 2026); Requisición RF1 (alta y edición), Crear desde historial (25 nov 2026), R2 (regularización), R3A (solicitud de modificación) y R3B (revisión independiente y retiro); Factura (registro con XML/PDF privado, edición, cancelación y eliminación lógica de las facturas de SupplyFlow, 8 dic 2026) |
 | **Validan pero no guardan** | Todo lo demás: termina con «Datos validados, pero no se guardó…» |
 
-`App.jsx` ya no muestra el aviso genérico «Módulo pendiente de integración» en ningún módulo del menú: Configuración, Flujo del Proceso y la vista previa del Portal del Cliente tienen su propio aviso «solo lectura».
+`App.jsx` ya no muestra el aviso genérico «Módulo pendiente de integración» en ningún módulo del menú: Configuración, Flujo del Proceso y el Portal del Cliente tienen su propio aviso «solo lectura».
 
 ## 1.1 Auditoría del 23 nov 2026 (código + recorrido en vivo)
 
@@ -38,7 +38,7 @@
      - El estado `quotes` que `App.jsx` guarda en `localStorage` y que ningún módulo usa.
      - El estado de ejemplo que `ContractorManagement.jsx` conserva sin mostrarlo (partidas y 2 validaciones ficticias).
      - Los textos `saveAlert` de Configuración.
-  3. **Botón «PORTAL» de la Matriz de clientes.** Abre el Portal del Cliente sin preseleccionar a ese cliente en la vista previa.
+  3. **Botón «PORTAL» de la Matriz de clientes.** Abre el módulo Portal del Cliente (el acceso con número y clave).
   4. **Endpoints de detalle no usados por ninguna pantalla** (lecturas adicionales, sin riesgo): `reception/receipts/{id}`, `quotes/supplier-quotes/{id}`, `quotes/rfq-requisitions/{id}` y `requisition-changes/candidates`.
   5. **Permisos.** El servidor solo distingue `master_admin`; los permisos por sección (`role_permissions`, `user_permissions`) se leen pero no se aplican.
   6. **Historial de Git.** Conserva los datos reales que traía `ClientPortal.jsx` (retirados del código el 23 nov).
@@ -91,7 +91,7 @@ Leyenda: **Real** guarda en MariaDB · **Bloqueada** valida y no guarda · **Dem
 | Inicio y Dashboard | Servicios, Service-to-Cash (8 etapas), Service Fee, abastecimiento por lotes, proveedores con mayor actividad y evaluados, recompra (rutas y políticas), enmiendas de OC, compradores, segregación de funciones de OC, facturación por moneda | Sí (23 nov 2026): bloques ampliados de `analytics/overview` | N/A | `service_orders`, `customer_quote_versions.service_fee_*`, `sourcing_*`, `rfqs`, `supplier_quotes`, `awards`, `requisition_items.repeat_*`, `clients.repeat_*_policy`, `purchase_orders`, `purchase_order_modification_requests`, `requisition_reviews`, `invoices` | — |
 | Inicio y Dashboard | Estatus de pago / «Pagadas»; ahorro potencial y costo promedio | **No** | N/A | — | Pagos: definir su registro (DDL nuevo, requiere autorización). Ahorro y costo promedio: compartir la regla de comparación del sistema original |
 | Flujo del Proceso | Mapa, flujo de servicios, detalle por etapa, comercial, rutas especiales, matriz, indicadores | **Sí** (23 nov): procesos por etapa, KPI y cuellos de botella reales | N/A (solo consulta) | Documentos de cada etapa | Ver §4.B; tiempo en etapa pendiente |
-| Portal del Cliente | Acceso y seguimiento | **Vista previa interna** (23 nov) y **acceso del cliente en `/portal`** (16 dic) con solo sus datos | **Real** (16 dic 2026): clave generada por el sistema desde Clientes; sesión propia del cliente (solo consulta) | `clients`, requisiciones y documentos filtrados por cliente; `portal_access_tokens`, `auth_sessions` | Cuenta `portal` (16); ver §4.E y `docs/clientes/PORTAL_CLIENTE.md` |
+| Portal del Cliente | Acceso y seguimiento | **Acceso del cliente en `/portal`** (16 dic) con solo sus datos; desde el módulo se abre en otra pestaña (17 dic) | **Real** (16 dic 2026): clave generada por el sistema desde Clientes; sesión propia del cliente (solo consulta) | `clients`, requisiciones y documentos filtrados por cliente; `portal_access_tokens`, `auth_sessions` | Cuenta `portal` (16); ver §4.E y `docs/clientes/PORTAL_CLIENTE.md` |
 | Campana (encabezado) | Notificaciones | **Sí** (23 nov): las del usuario en sesión + avisos de la sesión aparte | Bloqueada: marcar como leída requiere `UPDATE` | `notifications` | Ver §4.D |
 | Clientes | Alta y edición; eliminar; importar; clave del portal | Sí | **Real** (eliminar lógico sin historial e importación, 16 dic 2026) | `clients`, contactos, `business_entities.archived_at`; `portal_access_tokens` | Eliminar e importar con `catalogwrite` (35); clave del portal con `portal` (16). Restaurar un eliminado sigue bloqueado |
 | Proveedores | Alta y edición | Sí | **Real** | `suppliers` y contactos | Eliminar e importar siguen bloqueados |
@@ -174,7 +174,7 @@ Endpoints de solo lectura (Master Admin, sin caché, 422 ante parámetros descon
 ### E. Portal del Cliente — vista previa interna (23 nov 2026) y acceso del cliente (16 dic 2026)
 **Decisiones del 23 nov 2026:** solo vista interna por ahora; en la etapa de OC el cliente ve solo folio, fechas y estatus (sin proveedor ni montos); los datos reales que traía `ClientPortal.jsx` escritos en el código se quitaron (sin reescribir el historial de Git).
 
-**Hecho (solo lectura, sin permisos nuevos):** `GET /api/v1/portal/preview/clients`, `…/clients/{id}`, `…/clients/{id}/requisitions/{id}` y `…/clients/{id}/quotes/{id}` (Master Admin; `ClientPortalReadRepository`, todas las consultas acotadas al cliente). Muestra las requisiciones del cliente con las 8 etapas de la política del servidor (iguales a la Matriz de requisiciones), métricas, la solicitud con sus partidas, las cotizaciones **ya enviadas** al cliente (borradores, revisión interna y autorizadas → 404) con precios de venta y sin costos ni márgenes, OC (folio, fechas, estatus), recepciones, entregas, facturas y número de fotografías. El formulario de acceso ya no imprime la clave en consola y avisa que el acceso no está habilitado. Pruebas: `tests/frontend/portal_model.test.mjs` (4), `tests/frontend/portal_ui_e2e.cjs` (27) y `tests/client_portal_http_check.py` (17; aislamiento entre clientes).
+**Hecho el 23 nov (vista previa interna; sin botón desde el 17 dic 2026, a pedido del usuario; los endpoints se conservan):** `GET /api/v1/portal/preview/clients`, `…/clients/{id}`, `…/clients/{id}/requisitions/{id}` y `…/clients/{id}/quotes/{id}` (Master Admin; `ClientPortalReadRepository`, todas las consultas acotadas al cliente). Muestra las requisiciones del cliente con las 8 etapas de la política del servidor (iguales a la Matriz de requisiciones), métricas, la solicitud con sus partidas, las cotizaciones **ya enviadas** al cliente (borradores, revisión interna y autorizadas → 404) con precios de venta y sin costos ni márgenes, OC (folio, fechas, estatus), recepciones, entregas, facturas y número de fotografías. El formulario de acceso ya no imprime la clave en consola y avisa que el acceso no está habilitado. Pruebas: `tests/frontend/portal_model.test.mjs` (4), `tests/frontend/portal_ui_e2e.cjs` (27) y `tests/client_portal_http_check.py` (17; aislamiento entre clientes).
 
 **Acceso del cliente habilitado (16 dic 2026, autorización del usuario: clave «Solo generada por el sistema», «Sin vencimiento»):**
 - Clave en `portal_access_tokens`: solo huella Argon2id, `expires_at` 9999-12-31, revocación al regenerar o deshabilitar. Habilitada con `clients.portal_enabled` / `portal_locked` desde el panel de la ficha de Clientes (Master Admin).
@@ -220,3 +220,8 @@ Eliminado el 23 nov 2026:
 - Los textos `saveAlert` de Configuración.
 
 Quedan en el historial de Git.
+
+Sin uso en la interfaz desde el 17 dic 2026 (se conservan): la **vista previa interna** del Portal del Cliente (modo `preview` de
+`ClientPortal.jsx`, `previewClients/previewClient/previewRequisition/previewQuote` de `src/views/portal/api.js` y los GET de solo lectura
+`/api/v1/portal/preview/...` de `ClientPortalPreviewController`). El usuario pidió quitar su botón del módulo; se pueden retirar o
+volver a mostrar si lo pide.

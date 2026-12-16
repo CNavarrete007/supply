@@ -79,7 +79,7 @@ const TEXT = {
   },
 };
 
-export default function ClientPortalAccess({ lang: initialLang = 'es', extra = null, embedded = false }) {
+export default function ClientPortalAccess({ lang: initialLang = 'es', embedded = false }) {
   const [lang, setLang] = useState(initialLang === 'en' ? 'en' : 'es');
   const t = TEXT[lang];
   const [state, setState] = useState({ status: 'checking', client: null }); // checking | signed-out | signed-in
@@ -226,7 +226,6 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', extra = n
         <Info className="w-5 h-5 text-blue-600 shrink-0" />
         <p className="text-xs text-slate-600 leading-relaxed"><strong className="text-slate-800 font-bold">{t.restrictedTitle}</strong> {t.restrictedDesc}</p>
       </div>
-      {extra}
     </div>
   );
 

@@ -181,7 +181,7 @@ export default function App() {
   }
 
   // 2. El acceso de clientes vive en la dirección pública /portal (main.jsx → ClientPortalAccess; número de cliente + clave
-  //    generada en Clientes) y también dentro de la pestaña «Portal del Cliente» junto con la vista previa interna.
+  //    generada en Clientes) y también dentro de la pestaña «Portal del Cliente», que abre /portal en otra pestaña del navegador.
 
   // 3. VISTA PRINCIPAL CON MENÚ Y NAVEGACIÓN
   // relative + overflow-clip: nada (p. ej. un campo «sr-only» con position:absolute) puede salirse del contenedor y alargar la
