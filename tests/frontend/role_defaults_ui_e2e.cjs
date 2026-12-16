@@ -13,6 +13,7 @@
 // sin acceso y los roles sintéticos se quitan.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 SF_ROOT_SQL_CMD='...' [SF_SHOTS=<dir>] node tests/frontend/role_defaults_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -66,6 +67,7 @@ const OPER_PW = 'ui' + crypto.randomBytes(4).toString('hex');
       if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(p)) return route.continue();
       blocked.push(`${r.method()} ${p}`); return route.abort('blockedbyclient');
     });
+    await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
     const card = code => page.locator(`[data-testid="role-card"][data-code="${code}"]`);
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');

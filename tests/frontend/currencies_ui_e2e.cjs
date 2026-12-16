@@ -3,6 +3,7 @@
 // SOLO LECTURA: el rechazo se SIMULA en el navegador (route.fulfill) y cualquier otra escritura se aborta.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_USER=<correo>] [SF_SHOTS=<dir>] node tests/frontend/currencies_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const USER = process.env.SF_USER || 'qa.admin.a@supplyflow.invalid';
@@ -29,6 +30,7 @@ const order = codes => [...codes].sort((a, b) => ((PREF.indexOf(a) + 1) || 9) - 
     }
     blocked.push(`${req.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const nav = label => page.locator('nav button').filter({ hasText: new RegExp(`${label}$`) }).first().click();
   const values = sel => sel.locator('option').evaluateAll(o => o.map(x => x.value).filter(Boolean));
   try {

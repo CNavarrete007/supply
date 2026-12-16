@@ -8,6 +8,7 @@
 // escritura del navegador se aborta. Al terminar no queda el rol (y el usuario sintético queda eliminado lógicamente).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/role_write_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const crypto = require('node:crypto');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -39,6 +40,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const json = async r => r.json().catch(() => ({}));
   const csrf = async () => (await json(await page.request.get(UI + '/api/v1/auth/csrf'))).csrf_token;
   const apiRoles = async () => Object.fromEntries((((await json(await page.request.get(UI + '/api/v1/roles'))).items) || []).map(r => [r.code, r]));

@@ -3,6 +3,7 @@
 // /api/v1/catalogs/clients (y login/logout); cualquier otra escritura se aborta y hace fallar la prueba.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/clients_write_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const zlib = require('zlib');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -35,6 +36,7 @@ function png(w, h, [r, g, b]) {
     if ((r.method() === 'POST' && path === '/api/v1/catalogs/clients') || (r.method() === 'PUT' && /^\/api\/v1\/catalogs\/clients\/[0-9a-f-]{36}$/.test(path))) { writes.push(`${r.method()} ${path}`); return route.continue(); }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   try {
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');

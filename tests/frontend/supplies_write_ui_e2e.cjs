@@ -4,6 +4,7 @@
 // /api/v1/catalogs/supplier-offerings (y login/logout); cualquier otra escritura se aborta y hace fallar la prueba.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/supplies_write_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -27,6 +28,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     if ((r.method() === 'POST' && path === '/api/v1/catalogs/supplier-offerings') || (r.method() === 'PUT' && /^\/api\/v1\/catalogs\/supplier-offerings\/[0-9a-f-]{36}$/.test(path))) { writes.push(`${r.method()} ${path}`); return route.continue(); }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const api = async p => (await page.request.get(UI + p)).json();
   const lbl = (l, exact = true) => page.getByLabel(l, { exact });
   const csrf = async () => (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;

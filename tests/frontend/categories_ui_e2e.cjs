@@ -6,6 +6,7 @@
 // categoría "Categoría Sintética UI <RUN>" (respuesta perdida + Reintentar con la misma clave, versión vencida, lista de partidas,
 // bitácora). Solo se dejan pasar escrituras sobre esa categoría; las de categorías reales se abortan igual que en modo lectura.
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const { randomUUID } = require('crypto');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -45,6 +46,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     }
     blocked.push(`${req.method()} ${new URL(req.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const apiCats = async () => (await (await page.request.get(UI + C)).json()).items;
   const apiWrite = async (method, code, version, data) => {
     const tok = (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;

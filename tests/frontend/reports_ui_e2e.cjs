@@ -5,6 +5,7 @@
 // se toman de la versión vigente que devuelve /api/v1/purchase-orders (fuente independiente del reporte).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/reports_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const fs = require('fs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -29,6 +30,7 @@ const fmt = (n, c) => `${n < 0 ? '-' : ''}$${new Intl.NumberFormat('es-MX', { mi
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   try {
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');

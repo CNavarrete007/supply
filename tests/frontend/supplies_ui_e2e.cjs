@@ -3,6 +3,7 @@
 // calculan desde la API (requiere suministros sintéticos de PRV-QA-02, PRV-QA-03 y PRV-QA-07).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/supplies_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -23,6 +24,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   try {
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');

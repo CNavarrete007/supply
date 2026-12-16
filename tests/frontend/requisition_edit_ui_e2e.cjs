@@ -7,6 +7,7 @@
 // 👁️ Ver archivo (GET /recovery/requisitions/{id}/document → PDF en pestaña nueva) y Cerrar sesión (POST /auth/logout → /auth/me 401).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/requisition_edit_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const { randomUUID } = require('crypto');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -44,6 +45,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     }
     blocked.push(`${req.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const csrf = async () => (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
   try {
     await page.goto(UI + '/');

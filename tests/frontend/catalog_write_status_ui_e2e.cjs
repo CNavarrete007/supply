@@ -5,6 +5,7 @@
 // servidor rechaza un guardado por configuración, el guardado automático se pausa (un solo intento) con un mensaje claro.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_USER=<correo>] [SF_EXPECT_REAL_OK=1] [SF_SHOTS=<dir>] node tests/frontend/catalog_write_status_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const USER = process.env.SF_USER || 'qa.admin.a@supplyflow.invalid';
@@ -29,6 +30,7 @@ const STATUS = code => ({ enabled: false, code, expected_grants: 33, missing_gra
     if (req.method() === 'POST' && path === '/api/v1/catalogs/clients' && mockPost) { posts.push(Date.now()); return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify(mockPost) }); }
     blocked.push(`${req.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const nav = label => page.locator('nav button').filter({ hasText: new RegExp(`${label}$`) }).first().click();
   const banner = () => page.getByTestId('catalog-write-status');
   const openClients = async () => { await nav('Clientes'); await page.getByRole('button', { name: /Nuevo cliente/ }).first().click(); await page.getByTestId('client-form').waitFor(); };

@@ -41,7 +41,7 @@ $ColumnGrants = 3
 $Files = @('docker-compose.yml', 'compose.supply-db.yml', 'compose.supply-dev.yml', 'compose.supply-auth.yml',
   'compose.supply-reqwrite.yml', 'compose.supply-recovery.yml', 'compose.supply-dbadmin.yml')
 # Same overlays as the running stack (each one only if its secret exists).
-foreach ($o in 'catalogwrite', 'useradmin', 'mgmtwrite', 'quotewrite', 'servicewrite', 'powrite', 'receptionwrite', 'invoicewrite', 'portal') {
+foreach ($o in 'catalogwrite', 'useradmin', 'mgmtwrite', 'quotewrite', 'servicewrite', 'powrite', 'receptionwrite', 'invoicewrite', 'portal', 'notifywrite') {
   if (Test-Path -LiteralPath (Join-Path $PrivateDir "secrets\$o-db-password.txt") -PathType Leaf) { $Files += "compose.supply-$o.yml" }
 }
 # Plain progress, no ANSI: Compose's TTY progress fails on Windows when PowerShell captures native stdout.

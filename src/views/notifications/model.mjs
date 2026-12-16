@@ -1,4 +1,5 @@
 // Campana · presentación de las notificaciones de MariaDB (sin reglas de negocio: el servidor filtra por destinatario).
+// Desde el 17 dic 2026 los avisos de las pantallas se guardan como notificaciones propias (tipo session.<info|success|warning|error>).
 
 /** Documento ligado → módulo de la barra lateral (id de pestaña de App.jsx) y etiqueta corta. */
 const KINDS = {
@@ -37,6 +38,26 @@ export function whenText(value, es = true, now = new Date()) {
   return d.toLocaleString(es ? 'es-MX' : 'en-US', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-/** Contador de la campana: no leídas en MariaDB + mensajes de esta sesión sin leer. */
+/** Contador de la campana: no leídas en MariaDB + avisos de esta sesión sin leer que aún no están en MariaDB. */
 export const badgeCount = (serverUnread, local = []) => (Number(serverUnread) || 0) + local.filter(n => !n.read).length;
+
+/** Tipo de aviso que acepta el servidor: los alias de las pantallas (danger, error, ok…) se normalizan; lo demás es «info». */
+const KIND_ALIASES = { success: 'success', ok: 'success', warning: 'warning', warn: 'warning', error: 'error', danger: 'error', info: 'info' };
+export const noticeKind = kind => KIND_ALIASES[String(kind || '').toLowerCase()] || 'info';
+
+/** Avisos de navegación (cambiar de pestaña): solo se muestran en la sesión, no se guardan. */
+export const isNavigationNotice = kind => kind === 'navigation';
+
+/** ¿Es un aviso propio guardado desde una pantalla? (tipo session.*) */
+export const isSessionNotice = n => typeof n?.type === 'string' && n.type.startsWith('session.');
+
+/** Color del punto de un aviso propio según su tipo. */
+const TONES = { success: 'bg-emerald-500', warning: 'bg-amber-500', error: 'bg-rose-500', info: 'bg-blue-500' };
+export const noticeTone = n => TONES[isSessionNotice(n) ? n.type.slice(8) : 'info'] || TONES.info;
+
+/** Marca como leídas, en la lista ya cargada, las notificaciones indicadas (o todas) sin volver a consultar. */
+export function applyRead(items, ids, at = new Date().toISOString()) {
+  const set = ids === 'all' ? null : new Set(ids || []);
+  return items.map(n => (!n.is_read && (set === null || set.has(n.id)) ? { ...n, is_read: true, read_at: at } : n));
+}
 export const badgeText = n => (n > 99 ? '99+' : String(n));

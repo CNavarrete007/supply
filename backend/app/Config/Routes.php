@@ -132,6 +132,10 @@ $routes->get('api/v1/portal/client/requisitions/(:segment)', 'ClientPortalContro
 $routes->get('api/v1/portal/client/quotes/(:segment)', 'ClientPortalController::quote/$1');
 // Campana: notificaciones del usuario en sesión (solo lectura; marcar como leída no está habilitado).
 $routes->get('api/v1/notifications', 'NotificationController::index');
+// Campana · guardar avisos propios y marcar como leídas (cuenta notifywrite, 17 dic 2026).
+$routes->get('api/v1/notifications/write-status', 'NotificationController::writeStatus');
+$routes->post('api/v1/notifications', 'NotificationController::create');
+$routes->post('api/v1/notifications/read', 'NotificationController::markRead');
 // Configuración › pestañas 1 a 5: parámetros del original, política vigente, historial de correos y logotipo (solo lectura).
 $routes->get('api/v1/settings', 'SettingsController::index');
 $routes->get('api/v1/settings/email-log', 'SettingsController::emailLog');

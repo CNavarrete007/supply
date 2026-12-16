@@ -6,6 +6,7 @@
 // Al terminar, los usuarios con historial quedan bloqueados.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/user_lifecycle_ui_e2e.cjs
 const { chromium, request } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const crypto = require('node:crypto');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -35,6 +36,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     if (r.method() === 'POST' && /^\/api\/v1\/users\/[0-9a-f-]{36}\/status$/.test(path)) { sent.push({ path, headers: r.headers(), body: r.postDataJSON() }); return route.continue(); }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const anon = [];
   const fresh = async () => { const c = await request.newContext({ baseURL: UI }); anon.push(c); return c; };
   const csrfOf = async rc => (await (await rc.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;

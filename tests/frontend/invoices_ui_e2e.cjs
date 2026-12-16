@@ -7,6 +7,7 @@
 // probar esa rama de la pantalla sin tocar la columna.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] [SF_SIMULATE_PRE_FU1=1] node tests/frontend/invoices_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -34,6 +35,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   try {
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');

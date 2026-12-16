@@ -3,6 +3,7 @@
 // con GET /api/v1/analytics/process-flow leído aquí (las reglas del endpoint se verifican en tests/process_flow_http_check.py).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_NONADMIN_USER=<correo>] [SF_SHOTS=<dir>] node tests/frontend/process_flow_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const path = require('path');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -35,6 +36,7 @@ async function login(page, email) {
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const T = id => page.getByTestId(id);
   const texts = async id => (await T(id).allInnerTexts()).map(flat);
   const firstNum = s => (s.match(/^(\S+)/) || [])[1];

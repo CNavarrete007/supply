@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Campana de notificaciones · GET /api/v1/notifications (SOLO LECTURA; apto para la base real).
-Verifica 401/422, que no existan rutas de escritura, que cada usuario vea SOLO sus notificaciones, filtro de no leídas,
+Verifica 401/422, que un POST vacío no escriba (el guardado se prueba en notifications_write_http_check.py), que cada usuario vea SOLO sus notificaciones, filtro de no leídas,
 paginación y orden, documentos ligados y ausencia de ids internos. Cruza las no leídas de OC con /purchase-orders/tasks
 (regla independiente de Órdenes de Compra). Con SF_SQLQ compara además con la tabla notifications por destinatario.
 Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo> SF_QA_PASSWORD=<clave> [SF_OTHER_USER=<otro correo>] [SF_SQLQ=<cmd mariadb>] python3 tests/notifications_http_check.py
@@ -44,9 +44,9 @@ try:
     check('422 con parámetros inválidos', all(status(me, N + q) == 422 for q in ['?x=1', '?status=read', '?page_size=51', '?page=0']))
     tok = json.loads(me.open(API + '/api/v1/auth/csrf').read())['csrf_token']
     w = [status(me, N + sfx, m, b'{}', {'Content-Type': 'application/json', 'X-SF-CSRF': tok}) for m in ('POST', 'PUT', 'PATCH', 'DELETE') for sfx in ('', '/read', '/read-all')]
-    check('sin rutas de escritura (marcar como leída no existe)', all(not 200 <= x < 300 for x in w), str(w))
+    check('sin escrituras con un cuerpo vacío (POST sin aviso → 422; PUT/PATCH/DELETE y /read-all no existen)', all(not 200 <= x < 300 for x in w), str(w))
     first = json.loads(me.open(API + N + '?page_size=5').read())
-    check('contrato: solo lectura y marcar como leída deshabilitado', first['read_only'] is True and first['mark_read_enabled'] is False and set(first['summary']) == {'total', 'unread'})
+    check('contrato: items, total, página y resumen total/no leídas', {'items', 'total', 'page', 'page_size', 'summary'} <= set(first) and set(first['summary']) == {'total', 'unread'})
     allrows, d = everything(me)
     check('paginación: filas = total = resumen', len(allrows) == d['total'] == d['summary']['total'] and len({x['id'] for x in allrows}) == len(allrows))
     check('orden: más recientes primero', all(x['created_at'] >= y['created_at'] for x, y in zip(allrows, allrows[1:])))

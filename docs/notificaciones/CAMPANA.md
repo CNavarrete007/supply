@@ -1,0 +1,221 @@
+# Campana · guardado en MariaDB (17 dic 2026)
+
+Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a quien lo hizo»**.
+
+Antes, la campana solo **leía** de MariaDB. Los avisos de las pantallas («Exportar CSV», «Recepción guardada…») vivían en el
+navegador y se perdían al recargar. «Marcar leídas» tampoco se guardaba. Ahora:
+
+| Acción | Qué se guarda | Dónde |
+|---|---|---|
+| Una pantalla muestra un aviso (`onNotify`) | Una notificación **tuya**: destinatario = remitente = usuario en sesión, tipo `session.<info\|success\|warning\|error>`, sin documento ligado | `notifications` |
+| «Marcar leída» en una notificación | `is_read = 1` y `read_at` de esa notificación, solo si es tuya | `notifications` |
+| «Marcar todas como leídas» | Lo mismo para todas tus no leídas (también las de flujo, p. ej. la solicitud de modificación de OC) | `notifications` |
+
+**Nunca se notifica a otra persona.** Cada quien ve solo sus notificaciones (como antes).
+
+**Tiempo real.** La campana se actualiza:
+
+- al instante en la pestaña donde se guardó el aviso;
+- en las demás pestañas abiertas del mismo navegador (`BroadcastChannel`);
+- al volver a la pestaña;
+- cada 15 segundos mientras la pestaña está visible.
+
+**Lo que se queda solo en la sesión** (sección «En esta sesión (no se guardan)»):
+
+- Avisos de **navegación**: cambiar de pestaña en Flujo del Proceso, Contratista y Gestión del Contratista, y «Continuar…» de la
+  matriz de Requisiciones. Las pantallas los envían con `kind = 'navigation'`. Guardarlos solo llenaría la base de «Navegando a…».
+- Avisos que **no se pudieron guardar**: sin la cuenta, sin conexión o por el límite. Se marcan «No se guardó en MariaDB» con el motivo.
+
+## Reglas (el servidor es la autoridad)
+
+- `POST /api/v1/notifications`: JSON `{"title", "message"?, "kind"?}`.
+  - Título de 1 a 160 caracteres, sin caracteres de control.
+  - Mensaje de hasta 2,000 caracteres; se permiten saltos de línea.
+  - `kind`: `info` (predeterminado), `success`, `warning` o `error`.
+  - Campos desconocidos → `422 INVALID_NOTIFICATION` con el campo. **No** existe un campo de destinatario: el servidor siempre usa
+    al usuario de la sesión.
+- Requiere sesión de cualquier usuario interno activo, `X-SF-CSRF` e `Idempotency-Key` (UUID).
+  - Un reintento con la misma clave devuelve la misma notificación (`200`, `replayed: true`).
+  - La misma clave con otro contenido responde `409 IDEMPOTENCY_CONFLICT`.
+- Límite de 30 avisos por minuto y 2,000 por día por persona: `429 TOO_MANY_NOTICES`. El aviso se queda en la sesión.
+- `POST /api/v1/notifications/read`: `{"ids": [...]}` (1 a 100 ids públicos) o `{"all": true}`.
+  - Solo cambia `is_read`/`read_at` de filas cuyo destinatario eres tú; los ids ajenos se ignoran (0 actualizadas).
+  - Repetirlo no cambia nada.
+- `GET /api/v1/notifications/write-status`: diagnóstico de solo lectura (`enabled`, `code`, `expected_grants: 7`,
+  `missing_grants`, `recipients: "self"`, `limits`).
+- Sin bitácora: la propia fila guarda quién (remitente), cuándo (`created_at`) y cuándo se leyó (`read_at`). No cambia documentos ni
+  datos comerciales.
+- `GET /api/v1/notifications` ya no devuelve `read_only` ni `mark_read_enabled`; el estado del guardado está en `write-status`.
+
+### Errores
+
+| Código | Significado |
+|---|---|
+| `401 NOT_AUTHENTICATED` | Sin sesión |
+| `403 CSRF_INVALID` | Falta o no coincide el token CSRF |
+| `415 JSON_REQUIRED` · `413 PAYLOAD_TOO_LARGE` | No es JSON o pesa más de 16 KB |
+| `422 IDEMPOTENCY_REQUIRED` · `422 INVALID_NOTIFICATION` · `422 INVALID_REQUEST` | Clave, cuerpo o parámetros inválidos |
+| `409 IDEMPOTENCY_CONFLICT` · `409 IDEMPOTENCY_PENDING` | Clave reutilizada con otro contenido / aviso aún guardándose |
+| `429 TOO_MANY_NOTICES` | Límite de frecuencia |
+| `503 NOTIFY_WRITE_NOT_PROVISIONED` · `NOTIFY_WRITE_ACCOUNT_REJECTED` · `NOTIFY_WRITE_GRANTS_INCOMPLETE` | Falta activar la cuenta en este equipo |
+
+### Sigue sin hacerse
+
+- Notificar a otras personas (se eligió «Solo a quien lo hizo»).
+- Borrar notificaciones o marcarlas como no leídas.
+- Avisos de documentos generados por el servidor, salvo la solicitud de modificación de OC que ya existía.
+
+## Cuenta SQL `supplyflow_notifywrite_local`
+
+**7 permisos**, sin DELETE y sin permisos globales ni de esquema:
+
+| Tipo | Permisos |
+|---|---|
+| Tabla (5) | SELECT/INSERT `notifications`; SELECT/INSERT/UPDATE `idempotency_keys` |
+| Columna (2) | UPDATE `notifications.is_read`, `notifications.read_at` |
+
+No puede cambiar el destinatario, el texto ni el documento de una notificación, ni ninguna otra tabla. No hay migraciones: la tabla
+`notifications` ya existía. El contrato está en `docker/supply-notifywrite/provision.py` y en
+`NotificationWriteRepository::GRANTS`; `tests/notifywrite_contract_check.py` comprueba que coincidan.
+
+Archivos: overlay `compose.supply-notifywrite.yml`, secreto `secrets\notifywrite-db-password.txt` en el directorio privado,
+herramienta `notifywrite-db-tools` (perfil `notifywrite-tools`, contenedor sin red).
+
+## Activación en la PC (requiere tu autorización)
+
+Requisitos: la aplicación en marcha, Docker Desktop abierto y la rama actualizada.
+
+```powershell
+cd C:\Dev\supply
+git pull origin claude/sharp-hawking-rmk7kl
+```
+
+Mientras no se active, la campana sigue funcionando como antes: lee de MariaDB y deja los avisos en la sesión. Lo explica al pie.
+
+### Opción A · Script (recomendada)
+
+`SupplyFlow-Activate-Notifications.ps1` hace todo y se detiene ante cualquier resultado inesperado. No muestra contraseñas y no repite
+lo que ya esté hecho.
+
+**1. Revisar (solo lectura).**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\SupplyFlow-Activate-Notifications.ps1
+```
+
+**2. Activar.**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\SupplyFlow-Activate-Notifications.ps1 -Phase Apply -Confirmar
+```
+
+La fase Apply:
+
+1. Respalda la base en `C:\Dev\supply-docker-private\backups\antes-notifywrite-<fecha>.sql` y comprueba que terminó completo.
+2. Si falta el secreto, lo crea: 64 hex aleatorios, con los mismos permisos de Windows que `api-db-password.txt`.
+3. Crea la cuenta con sus 7 permisos (`provision`) y la verifica.
+4. Recrea **solo** `api` con **todos** los overlays más `compose.supply-notifywrite.yml`. Los volúmenes se conservan.
+5. Espera a que la API quede `healthy` y comprueba `health` = 200 y que, sin sesión, `write-status` y `recovery/catalogs` respondan 401.
+
+Si termina con `[DONE]`, sigue con la comprobación final. Si dice `[BLOCKED]`, **no lo repitas**: comparte la salida (no contiene
+contraseñas).
+
+### Opción B · Pasos manuales (PowerShell, desde `C:\Dev\supply`)
+
+**Paso 1 · Variables, overlays y respaldo.** El respaldo debe pesar varios MB. Si pesa 0 o hay un error, **detente**.
+
+```powershell
+cd C:\Dev\supply
+$root = 'C:\Dev\supply'
+$env:SUPPLYFLOW_LOCAL_PRIVATE_DIR = 'C:\Dev\supply-docker-private'
+$priv = $env:SUPPLYFLOW_LOCAL_PRIVATE_DIR
+$secret = Join-Path $priv 'secrets\notifywrite-db-password.txt'
+$files = @('docker-compose.yml','compose.supply-db.yml','compose.supply-dev.yml','compose.supply-auth.yml',
+           'compose.supply-reqwrite.yml','compose.supply-recovery.yml','compose.supply-dbadmin.yml')
+foreach ($x in 'catalogwrite','useradmin','mgmtwrite','quotewrite','servicewrite','powrite','receptionwrite','invoicewrite','settingswrite','portal') { if (Test-Path -LiteralPath (Join-Path $priv "secrets\$x-db-password.txt")) { $files += "compose.supply-$x.yml" } }
+$compose = @('compose','-p','supply','--project-directory',$root)
+foreach ($f in $files) { $compose += @('-f', (Join-Path $root $f)) }
+$backup = Join-Path $priv ("backups\antes-notifywrite-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".sql")
+& docker.exe @compose exec -T db sh -c 'MYSQL_PWD=$(cat /run/secrets/root_password) mariadb-dump -uroot --single-transaction --routines --triggers --events --hex-blob --default-character-set=utf8mb4 --result-file=/tmp/antes-notifywrite.sql supplyflow_dev'
+& docker.exe cp supply-db-1:/tmp/antes-notifywrite.sql $backup
+& docker.exe @compose exec -T db rm -f /tmp/antes-notifywrite.sql
+Get-Item $backup | Select-Object Name, Length
+```
+
+**Paso 2 · Secreto de la cuenta.** Son 64 caracteres hexadecimales aleatorios y no se muestran. Se copian los permisos de Windows de
+otro secreto.
+
+```powershell
+if (-not (Test-Path -LiteralPath $secret)) {
+  $bytes = New-Object byte[] 32
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  -join ($bytes | ForEach-Object { $_.ToString('x2') }) | Set-Content -LiteralPath $secret -NoNewline -Encoding ascii
+}
+$ref = Get-Acl -LiteralPath (Join-Path $priv 'secrets\api-db-password.txt')
+$acl = Get-Acl -LiteralPath $secret
+$acl.SetSecurityDescriptorSddlForm($ref.GetSecurityDescriptorSddlForm('Access'), 'Access')
+Set-Acl -LiteralPath $secret -AclObject $acl
+```
+
+**Paso 3 · Agregar el overlay y comprobar sin cambiar nada.** Debe responder `"error_code": "SQL_ACCOUNT_MISSING"`. Si dice
+`SQL_CREDENTIAL_MISMATCH` o `WRONG_SCHEMA`, **detente**.
+
+```powershell
+$compose += @('-f', (Join-Path $root 'compose.supply-notifywrite.yml'))
+& docker.exe @compose --profile dev config --quiet; if ($LASTEXITCODE) { throw 'Compose inválido' }
+& docker.exe @compose --profile notifywrite-tools run --rm notifywrite-db-tools verify
+```
+
+**Paso 4 · Crear la cuenta y sus permisos.** Ambos comandos deben responder `"result": "PASS"`, `"grants": 5` y `"column_grants": 2`.
+
+```powershell
+& docker.exe @compose --profile notifywrite-tools run --rm notifywrite-db-tools provision
+& docker.exe @compose --profile notifywrite-tools run --rm notifywrite-db-tools verify
+```
+
+**Paso 5 · Recrear solo la API con la cuenta.** `$compose` ya incluye **todos** los overlays de los pasos 1 y 3. Debe quedar
+`healthy`. El volumen `supply_supplyflow_api_writable` **no** se borra.
+
+```powershell
+& docker.exe @compose --profile dev up -d --no-deps --force-recreate api
+& docker.exe @compose ps api
+```
+
+### Comprobación final
+
+1. Con tu sesión abre `http://localhost:8080/api/v1/notifications/write-status`. Debe decir `"enabled":true`, `"code":"OK"` y
+   `"expected_grants":7`.
+2. Recarga SupplyFlow con **Ctrl+F5**. Al pie de la campana dice «Tus avisos y lo que marcas como leído se guardan en MariaDB».
+3. Prueba sin datos de negocio: **Reportes → Generar reporte → Exportar CSV**. El contador de la campana sube 1 al instante y el
+   aviso aparece como «Aviso de tu sesión». Recarga la página: sigue ahí. Presiona «Marcar leída» y recarga: sigue leída.
+
+Desde ahora el arranque normal (`CLAUDE.md`, `SupplyFlow-Restore-INT03.ps1`) agrega `compose.supply-notifywrite.yml` si existe su
+secreto. Los scripts de activación de Configuración, Portal y U2 también lo incluyen al recrear la API.
+
+**Verificación en tu base (solo lectura):** phpMyAdmin → `supplyflow_dev` → SQL → pega `tests/sql/notifications_write_check.sql`.
+Las filas 01 a 06 deben dar 0.
+
+### Problemas
+
+- **`SQL_CREDENTIAL_MISMATCH`**: la cuenta ya existe con otra contraseña. Pasa si el secreto se borró o regeneró. No se rota
+  automáticamente: pide ayuda antes de cambiar credenciales.
+- **El secreto no tiene 64 hex**: no lo edites a mano. Si la cuenta aún no existe (`SQL_ACCOUNT_MISSING`), puedes borrar el archivo y
+  repetir.
+- **La campana sigue diciendo que el guardado no está habilitado**: la API se recreó sin el overlay. Repite el paso 5 (o el script)
+  con todos los overlays.
+
+## Pruebas (datos sintéticos)
+
+| Prueba | Resultado |
+|---|---|
+| `tests/notifications_write_http_check.py` (escribe; usuarios QA) | 34/34 |
+| `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Reportes → Exportar CSV, marcar leída/todas, otra pestaña, sin cuenta) | 26/26 |
+| `tests/notifywrite_contract_check.py` (estático) | 27/27 |
+| `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 11/11 |
+| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura) | 18/18 |
+| `tests/frontend/notifications_model.test.mjs` (unidades) | 6/6 |
+| `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
+
+Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran
+`tests/frontend/_bell_stub.cjs`: responden a los POST de la campana con un 503 `NOTIFY_WRITE_NOT_PROVISIONED` simulado, así no escriben
+nada, no cuentan como escritura inesperada y el aviso queda en «En esta sesión (no se guardan)».

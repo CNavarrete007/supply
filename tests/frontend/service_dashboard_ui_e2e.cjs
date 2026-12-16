@@ -3,6 +3,7 @@
 // de forma independiente, a partir de GET /api/v1/services/matrix (no se reutiliza el código de la pantalla).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/service_dashboard_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -26,6 +27,7 @@ const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', '
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const T = id => page.getByTestId(id);
   const txt = async id => flat(await T(id).innerText());
   try {

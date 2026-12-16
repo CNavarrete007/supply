@@ -19,6 +19,8 @@ import { ReceptionModule as ReceptionDelivery } from './views/reception/Receptio
 import { InvoiceModule as Invoice } from './views/invoices/InvoiceModule';
 import { OperationalServices } from './views/OperationalServices';
 import { NotificationBell } from './views/notifications/NotificationBell';
+import { saveNotice } from './views/notifications/api';
+import { isNavigationNotice } from './views/notifications/model.mjs';
 import { GeneralMatrix } from './views/GeneralMatrix';
 import { Reports } from './views/Reports';
 import { UsersRoles } from './views/UsersRoles';
@@ -140,15 +142,28 @@ export default function App() {
     setActiveTab(firstAllowedTab(navigationMenu, user.access) || 'dashboard');
   };
 
-  const pushNotification = (title, desc) => {
+  // Avisos de las pantallas (onNotify): desde el 17 dic 2026 se guardan en MariaDB como notificaciones propias del usuario en
+  // sesión («Habilitar campana», «Solo a quien lo hizo»). Mientras se guardan cuentan en la campana; si no se pueden guardar
+  // (cuenta notifywrite sin activar, sin conexión, límite) quedan en «En esta sesión». Los de navegación nunca se guardan.
+  const localSeq = React.useRef(0);
+  const pushNotification = (title, desc, kind) => {
+    localSeq.current += 1;
+    const id = `local-${Date.now()}-${localSeq.current}`;
+    const navigation = isNavigationNotice(kind);
     const newNotif = {
-      id: Date.now(),
+      id,
       title,
       desc,
       read: false,
+      state: navigation ? 'local' : 'saving',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
     setNotifications((prev) => [newNotif, ...prev]);
+    if (navigation) return;
+    saveNotice(title, desc, kind).then(
+      () => setNotifications((prev) => prev.filter(n => n.id !== id)),
+      (err) => setNotifications((prev) => prev.map(n => (n.id === id ? { ...n, state: 'unsaved', reason: err?.code === 'NOTIFY_WRITE_PAUSED' || /no está habilitado/.test(err?.message || '') ? 'el guardado de la campana no está habilitado en este equipo' : (err?.message || '') } : n))),
+    );
   };
 
   const markAllAsRead = () => {
@@ -162,6 +177,7 @@ export default function App() {
       await endSession();
       setIsAuthenticated(false);
       setUserSession(null);
+      setNotifications([]);
       localStorage.removeItem('grupo_gerez_session');
       localStorage.removeItem('selected_portal_client');
       setActiveTab('dashboard');

@@ -1,5 +1,6 @@
 // Campana de notificaciones · E2E de interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
-// Solo lectura: toda petición /api que no sea GET (salvo login/logout) se aborta y se reporta. Lo esperado sale de
+// Solo lectura: toda petición /api que no sea GET (salvo login/logout) se aborta y se reporta (los avisos de navegación no se
+// guardan; el guardado de avisos y «marcar como leída» se prueban en notifications_write_ui_e2e.cjs). Lo esperado sale de
 // GET /api/v1/notifications leído aquí con la misma sesión.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_OTHER_USER=<correo>] [SF_SHOTS=<dir>] node tests/frontend/notifications_ui_e2e.cjs
 const { chromium } = require('playwright');
@@ -55,8 +56,10 @@ async function login(page, email) {
     check('lista = primera página del usuario (título y mensaje reales)', items.length === all.items.length && all.items.every((x, k) => flat(items[k]).includes(x.title) && (!x.message || flat(items[k]).includes(flat(x.message)))));
     const readFlags = await T('nb-item').evaluateAll(els => els.map(e => e.dataset.read));
     check('no leídas resaltadas según is_read', JSON.stringify(readFlags) === JSON.stringify(all.items.map(x => (x.is_read ? '1' : '0'))));
-    check('remitente visible', all.items.filter(x => x.sender_name).every(x => items.some(t => t.includes(`De: ${x.sender_name}`))));
-    check('aviso honesto: solo lectura, marcar como leída requiere autorización', (await T('nb-note').innerText()).includes('pendiente de autorización'));
+    check('remitente visible (los avisos propios dicen «Aviso de tu sesión»)', all.items.every((x, k) => (String(x.type || '').startsWith('session.')
+      ? flat(items[k]).includes('Aviso de tu sesión') : !x.sender_name || flat(items[k]).includes(`De: ${x.sender_name}`))));
+    const ws = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
+    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'se guardan en MariaDB' : 'no está habilitado en este equipo'));
     check('"Ver más" solo si hay más de una página', (await T('nb-more').count() > 0) === (all.total > all.items.length));
 
     // Filtro "No leídas"
@@ -75,22 +78,21 @@ async function login(page, email) {
         `${linked.entity.kind} → ${flat(await page.locator('header').innerText()).slice(0, 80)}`);
     }
 
-    // Avisos de esta sesión (no se guardan): Flujo del Proceso genera uno al cambiar de pestaña
+    // Avisos de navegación (no se guardan, 17 dic 2026): Flujo del Proceso genera uno al cambiar de pestaña
     await page.locator('nav button').filter({ hasText: /Flujo del Proceso$/ }).click();
     await page.locator('button').filter({ hasText: 'Rutas especiales' }).first().click(); await page.waitForTimeout(300);
     await T('nb-badge').waitFor();
     check('aviso de la sesión suma 1 al contador', flat(await T('nb-badge').innerText()) === String(all.summary.unread + 1));
     await T('nb-button').click(); await T('nb-local').waitFor();
     check('sección "En esta sesión (no se guardan)"', (await T('nb-local').innerText()).toLowerCase().includes('en esta sesión (no se guardan)'));
-    await T('nb-local-read').click(); await page.waitForTimeout(200);
-    check('"Marcar leídas" solo limpia los avisos de la sesión (MariaDB sin cambios)',
-      (all.summary.unread === 0 ? await T('nb-badge').count() === 0 : flat(await T('nb-badge').innerText()) === String(all.summary.unread)) && (await api('?page=1&page_size=1')).summary.unread === all.summary.unread);
+    check('el aviso de navegación no se envía a MariaDB (queda solo en la sesión)', (await T('nb-local-item').first().getAttribute('data-state')) === 'local'
+      && (await api('?page=1&page_size=1')).summary.unread === all.summary.unread);
     await page.mouse.click(700, 700); await page.waitForTimeout(200);
     check('clic fuera cierra el panel', await T('nb-panel').count() === 0);
 
     // Inglés
     await page.locator('header button').filter({ hasText: 'English' }).click(); await T('nb-button').click(); await T('nb-panel').waitFor();
-    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && (await T('nb-note').innerText()).includes('pending authorization'));
+    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'saved in MariaDB' : 'not enabled'));
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     check('Escape cierra el panel', await T('nb-panel').count() === 0);
     await page.locator('header button').filter({ hasText: 'Español' }).click();

@@ -9,9 +9,9 @@ use Config\Database;
 use RuntimeException;
 
 /**
- * Campana de notificaciones (solo lectura, cuenta API con SELECT): notificaciones de flujo cuyo destinatario es el usuario en
- * sesión, con el remitente y el documento ligado (tipo, id público y folio) para abrir su módulo. Marcar como leída es una
- * escritura (UPDATE notifications.is_read/read_at) que requiere un permiso todavía no autorizado: aquí no se escribe nada.
+ * Campana de notificaciones (lectura, cuenta API con SELECT): notificaciones cuyo destinatario es el usuario en sesión (de flujo y,
+ * desde el 17 dic 2026, sus avisos propios session.*), con el remitente y el documento ligado (tipo, id público y folio) para abrir
+ * su módulo. Guardar avisos y marcar como leídas lo hace NotificationWriteRepository (cuenta notifywrite); aquí no se escribe nada.
  */
 final class NotificationReadRepository
 {
@@ -64,7 +64,6 @@ final class NotificationReadRepository
             'entity' => $x['entity_kind'] === null ? null : ['kind' => $x['entity_kind'], 'id' => $x['entity_id'], 'folio' => $x['entity_folio']],
         ], $items);
         return ['items' => $out, 'total' => $filtered, 'page' => $f['page'], 'page_size' => $size,
-            'summary' => ['total' => (int) ($counts['total'] ?? 0), 'unread' => (int) ($counts['unread'] ?? 0)],
-            'read_only' => true, 'mark_read_enabled' => false];
+            'summary' => ['total' => (int) ($counts['total'] ?? 0), 'unread' => (int) ($counts['unread'] ?? 0)]];
     }
 }

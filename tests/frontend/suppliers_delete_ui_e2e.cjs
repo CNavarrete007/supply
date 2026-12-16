@@ -4,6 +4,7 @@
 // cualquier otra escritura /api se aborta y hace fallar la prueba.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/suppliers_delete_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const crypto = require('crypto');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -34,6 +35,7 @@ const offeringBody = (supplierId, name) => ({ supplier_id: supplierId, name, typ
     if (r.method() === 'DELETE' && /^\/api\/v1\/catalogs\/suppliers\/[0-9a-f-]{36}$/.test(path)) { deletes.push(path); return route.continue(); }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const shot = async n => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/proveedores_eliminar_${n}.png`, fullPage: false }); };
   const T = id => page.getByTestId(id);
   // Preparación sintética por API (fuera del navegador; no pasa por la intercepción).

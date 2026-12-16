@@ -136,7 +136,8 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     if (onNotify) {
       onNotify(
         isEs ? 'Módulo Contratistas' : 'Contractors Module', 
-        `${isEs ? 'Navegando a' : 'Navigating to'}: ${tabTitle}`
+        `${isEs ? 'Navegando a' : 'Navigating to'}: ${tabTitle}`,
+        'navigation' // aviso de navegación: no se guarda en la campana
       );
     }
   };

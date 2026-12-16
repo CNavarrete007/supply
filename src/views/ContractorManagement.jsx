@@ -291,7 +291,7 @@ export const ContractorManagement = ({ quotes = [], onNavigate = () => {}, onNot
   const handleTabChange = (tabId, tabTitle) => {
     setActiveTab(tabId);
     if (onNotify) {
-      onNotify(t.notifs.navTitle, t.notifs.navMsg.replace('{title}', tabTitle));
+      onNotify(t.notifs.navTitle, t.notifs.navMsg.replace('{title}', tabTitle), 'navigation'); // aviso de navegación: no se guarda en la campana
     }
   };
 

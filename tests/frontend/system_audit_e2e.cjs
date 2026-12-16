@@ -4,6 +4,7 @@
 // Toda petición /api que no sea GET (salvo login/logout) se ABORTA: puede ejecutarse contra datos reales sin modificarlos.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_USER=<correo>] [SF_REPORT=<archivo.json>] node tests/frontend/system_audit_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const fs = require('fs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -34,6 +35,7 @@ const norm = u => { const p = new URL(u).pathname; return p.replace(/[0-9a-f]{8}
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${norm(r.url())}`); return route.abort('blockedbyclient');
   });
+  await stubBell(ctx); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   page.on('response', resp => {
     if (!cur || !resp.url().includes('/api/v1/')) return;
     const k = norm(resp.url());

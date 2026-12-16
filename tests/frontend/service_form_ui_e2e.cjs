@@ -6,6 +6,7 @@
 // respuesta → reintento con la misma clave) y luego se simula su 201. La escritura real se prueba en service_write_ui_e2e.cjs.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/service_form_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -32,6 +33,7 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); writeHeaders.push(r.headers()); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   let fakeReq = 0;
   await page.route('**/api/v1/services/requisitions', r => { const b = r.request().postDataJSON(); fakeReq += 1;
     return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: `00000000-0000-4000-8000-${String(fakeReq).padStart(12, '0')}`, folio: b.folio, internal_reference: b.internal_reference, service_type: b.service_type, route: 'service', line_count: 1, version: 1, replayed: false }) }); });

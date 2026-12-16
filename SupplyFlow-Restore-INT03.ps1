@@ -67,6 +67,9 @@ if ($SettingsWrite) { $Files += 'compose.supply-settingswrite.yml' }
 # Portal del Cliente (clave de acceso generada por el sistema en Clientes y acceso de clientes en /portal): cuenta portal (docs/clientes/PORTAL_CLIENTE.md).
 $Portal = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\portal-db-password.txt') -PathType Leaf
 if ($Portal) { $Files += 'compose.supply-portal.yml' }
+# Campana (guardar los avisos de cada usuario como notificaciones propias y marcarlas como leidas): cuenta notifywrite (docs/notificaciones/CAMPANA.md).
+$NotifyWrite = Test-Path -LiteralPath (Join-Path $PrivateDir 'secrets\notifywrite-db-password.txt') -PathType Leaf
+if ($NotifyWrite) { $Files += 'compose.supply-notifywrite.yml' }
 $script:Problems = New-Object System.Collections.Generic.List[string]
 
 function Say([string]$Status, [string]$Text) { Write-Host ('[{0,-7}] {1}' -f $Status, $Text) }
@@ -254,6 +257,8 @@ switch ($Phase) {
     else { Say 'INFO' 'Guardado de Configuracion NO habilitado: falta secrets\settingswrite-db-password.txt (ver docs/configuracion/GUARDADO_CONFIGURACION.md).' }
     if ($Portal) { Say 'OK' 'Portal del Cliente: overlay compose.supply-portal.yml incluido (la ficha del cliente avisa si falta aprovisionar la cuenta o sus 16 permisos).' }
     else { Say 'INFO' 'Clave del portal y acceso de clientes NO habilitados: falta secrets\portal-db-password.txt (ver docs/clientes/PORTAL_CLIENTE.md).' }
+    if ($NotifyWrite) { Say 'OK' 'Campana: overlay compose.supply-notifywrite.yml incluido (la campana avisa si falta aprovisionar la cuenta o sus 7 permisos).' }
+    else { Say 'INFO' 'Guardado de la campana NO habilitado: falta secrets\notifywrite-db-password.txt (ver docs/notificaciones/CAMPANA.md).' }
     if ($ok) { Say 'PASS' 'SupplyFlow en http://localhost:8080 (inicia sesion con tu usuario de la PC anterior).'; exit 0 }
     exit 1
   }

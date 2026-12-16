@@ -4,6 +4,7 @@
 // (se eliminan lógicamente al final) y la importación de un Excel sintético. Cualquier otra escritura /api se aborta y falla.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/clients_portal_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const XLSX = require('xlsx');
 const crypto = require('crypto');
 
@@ -43,6 +44,7 @@ const ALLOWED = [
       if (ALLOWED.some(([m, re]) => m === r.method() && re.test(path))) { writes.push(`${r.method()} ${path}`); return route.continue(); }
       blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
     });
+    await stubBell(ctx); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   }
   const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/clientes_portal_${n}.png`, fullPage: true }); };
   const T = (p, id) => p.getByTestId(id);

@@ -9,6 +9,7 @@
 // que al final se elimina lógicamente.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 node tests/frontend/user_company_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -36,6 +37,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     if (r.method() === 'POST' && /^\/api\/v1\/users(\/[0-9a-f-]{36})?$/.test(path)) { writes.push({ path, body: r.postDataBuffer() }); return route.continue(); }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const api = async p => (await page.request.get(UI + p)).json();
   const apiWrite = async (path, data, ifMatch) => {
     const csrf = (await api('/api/v1/auth/csrf')).csrf_token;

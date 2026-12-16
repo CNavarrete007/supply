@@ -1,7 +1,7 @@
 // Campana de notificaciones: presentación de GET /api/v1/notifications (node --test; datos sintéticos).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { entityModule, entityLabel, whenText, badgeCount, badgeText } from '../../src/views/notifications/model.mjs';
+import { entityModule, entityLabel, whenText, badgeCount, badgeText, noticeKind, isNavigationNotice, isSessionNotice, noticeTone, applyRead } from '../../src/views/notifications/model.mjs';
 
 test('documento ligado → módulo de la barra lateral', () => {
   assert.equal(entityModule({ kind: 'purchase_order' }), 'purchase_orders');
@@ -36,4 +36,28 @@ test('contador de la campana: no leídas de MariaDB + avisos de la sesión sin l
   assert.equal(badgeCount(undefined, []), 0);
   assert.equal(badgeText(7), '7');
   assert.equal(badgeText(120), '99+');
+});
+
+test('avisos propios (17 dic 2026): tipo que acepta el servidor y navegación que no se guarda', () => {
+  assert.equal(noticeKind('success'), 'success');
+  assert.equal(noticeKind('danger'), 'error');
+  assert.equal(noticeKind('WARNING'), 'warning');
+  assert.equal(noticeKind(undefined), 'info');
+  assert.equal(noticeKind('navigation'), 'info');
+  assert.equal(isNavigationNotice('navigation'), true);
+  assert.equal(isNavigationNotice('success'), false);
+  assert.equal(isSessionNotice({ type: 'session.warning' }), true);
+  assert.equal(isSessionNotice({ type: 'workflow' }), false);
+  assert.equal(noticeTone({ type: 'session.error' }), 'bg-rose-500');
+  assert.equal(noticeTone({ type: 'workflow' }), 'bg-blue-500');
+});
+
+test('marcar como leídas en la lista cargada: solo las indicadas o todas, sin tocar las ya leídas', () => {
+  const items = [{ id: 'a', is_read: false, read_at: null }, { id: 'b', is_read: false, read_at: null }, { id: 'c', is_read: true, read_at: 'x' }];
+  const one = applyRead(items, ['b'], 't');
+  assert.deepEqual(one.map(n => [n.id, n.is_read, n.read_at]), [['a', false, null], ['b', true, 't'], ['c', true, 'x']]);
+  const all = applyRead(items, 'all', 't');
+  assert.deepEqual(all.map(n => n.is_read), [true, true, true]);
+  assert.equal(all[2].read_at, 'x');
+  assert.equal(items[0].is_read, false, 'no muta la lista original');
 });

@@ -3,6 +3,7 @@
 // Garantía: toda petición /api que no sea GET se ABORTA (salvo login). Nada se escribe; apta para datos reales.
 // Usa el primer cliente activo con historial aprobado (o SF_HISTORY_CLIENT).
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const path = require('node:path');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -26,6 +27,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     if (req.method() === 'GET' || /\/api\/v1\/auth\/login$/.test(req.url())) return route.continue();
     blocked.push(`${req.method()} ${new URL(req.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   try {
     await page.goto(UI + '/');
     await page.locator('input[type=email]').fill(USER);

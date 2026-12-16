@@ -49,7 +49,8 @@ export function ProcessFlow({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     if (onNotify) {
       onNotify(
         isEs ? 'Flujo de Proceso' : 'Process Flow', 
-        isEs ? `Visualizando sección: ${tabTitle}` : `Viewing section: ${tabTitle}`
+        isEs ? `Visualizando sección: ${tabTitle}` : `Viewing section: ${tabTitle}`,
+        'navigation' // aviso de navegación: no se guarda en la campana
       );
     }
   };

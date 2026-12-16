@@ -3,6 +3,7 @@
 // Solo lectura: toda petición /api que no sea GET (salvo login/logout) se aborta. Valores esperados desde GET /analytics/overview.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_SHOTS=<dir>] node tests/frontend/main_dashboard_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -25,6 +26,7 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const T = id => page.getByTestId(id);
   const card = async label => flat(await page.locator('div').filter({ has: page.locator(`p:text-is("${label}")`) }).last().innerText());
   try {

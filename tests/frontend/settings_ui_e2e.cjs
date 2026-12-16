@@ -5,6 +5,7 @@
 // leídos aquí (no del código de la pantalla).
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_NONADMIN_USER=<correo>] [SF_SHOTS=<dir>] node tests/frontend/settings_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -44,6 +45,7 @@ async function login(page, email) {
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   let dialogAnswer = null; const dialogs = [];
   page.on('dialog', async d => { dialogs.push(`${d.type()}: ${d.message()}`); if (d.type() === 'prompt') await d.accept(dialogAnswer ?? ''); else if (dialogAnswer === false) await d.dismiss(); else await d.accept(); });
   const T = id => page.getByTestId(id);

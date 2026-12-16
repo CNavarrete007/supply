@@ -9,6 +9,7 @@
 // El flujo completo de la clave (regenerar, deshabilitar, pestaña bloqueada) está en clients_portal_ui_e2e.cjs.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/portal_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -44,6 +45,7 @@ const ALLOWED = [
     if (r.method() === 'GET' || ALLOWED.some(([m, re]) => m === r.method() && re.test(p))) return route.continue();
     blocked.push(`${r.method()} ${p}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const T = (pg, id) => pg.getByTestId(id);
   const shot = async (pg, n) => { if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, `portal_${n}.png`), fullPage: true }); };
   const api = async p => (await page.request.get(UI + p)).json();

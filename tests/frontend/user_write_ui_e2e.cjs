@@ -8,6 +8,7 @@
 // *.invalid y lo deja inactivo al terminar; modifica (y restaura) la fotografía de qa.admin.a.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 node tests/frontend/user_write_ui_e2e.cjs
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const PASSWORD = process.env.SF_QA_PASSWORD || '';
@@ -33,6 +34,7 @@ const NEW = { name: `QA UI Alta ${STAMP}`, email: `qa.ui.${STAMP}@supplyflow.inv
     if (r.method() === 'POST' && /^\/api\/v1\/users(\/[0-9a-f-]{36})?$/.test(path)) { writes.push({ path, headers: r.headers(), body: r.postDataBuffer() }); return route.continue(); }
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const api = async p => (await page.request.get(UI + p)).json();
   const userBy = async email => { // todas las páginas (50 por página)
     for (let n = 1; n <= 100; n++) { const p = await api(`/api/v1/users?page=${n}`); const u = (p.items || []).find(x => x.email === email); if (u || !(p.items || []).length || n * 50 >= (p.total || 0)) return u; }

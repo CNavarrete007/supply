@@ -6,6 +6,7 @@
 // Garantía de solo lectura: toda petición /api que no sea GET se ABORTA (salvo login/logout),
 // por lo que puede ejecutarse contra datos reales sin modificarlos.
 const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
 
 const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const USER = process.env.SF_USER || 'qa.admin.a@supplyflow.invalid';
@@ -67,6 +68,7 @@ const MODULES = [
     blocked.push(`${req.method()} ${new URL(req.url()).pathname}`);
     return route.abort('blockedbyclient');
   });
+  await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
   const getJson = async path => (await page.request.get(UI + path)).json();
   try {
     await page.goto(UI + '/');
