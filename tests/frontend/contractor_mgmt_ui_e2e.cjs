@@ -44,7 +44,8 @@ const flat = s => String(s).replace(/\s+/g, ' ');
     await fld('Requisición').locator('option').nth(setup.requisitions.length).waitFor({ state: 'attached' });
     const t0 = flat(await fm.innerText());
     check('título, explicación, Paso 2 y modo nueva captura del diseño', ['Gestión interna del contratista', 'Este es el paso intermedio antes de cotizar y emitir la orden de compra.', 'Paso 2 · Validación interna', 'Modo nueva captura activo. Completa la información y presiona Guardar.', 'Selecciona una requisición para revisar su contexto.', 'Personal del contratista activo registrado en Contratista → Personal / contactos. Quien está asignado a otra empresa (Usuarios y roles → Empresa / contratista) no aparece.'].every(x => t0.includes(x)), t0.slice(0, 300));
-    check('sin aviso genérico; aviso propio de la tarjeta conectada', await page.getByText('Módulo pendiente de integración').count() === 0 && (await page.getByTestId('contractor-mgmt-notice').innerText()).includes('Registro de validación conectado a MariaDB'));
+    check('sin aviso genérico ni el aviso amarillo superior (retirado a petición del usuario)', await page.getByText('Módulo pendiente de integración').count() === 0 && await page.getByTestId('contractor-mgmt-notice').count() === 0
+      && await page.getByText('Registro de validación conectado a MariaDB').count() === 0);
     check('valores iniciales: Automático, Pendiente ×3, Competencia abierta, 3 y criterios', await fld('Folio interno').inputValue() === 'Automático' && await fld('Validación técnica').inputValue() === 'Pendiente' && await fld('Validación contractual').inputValue() === 'Pendiente'
       && await fld('Disponibilidad presupuestal').inputValue() === 'Pendiente' && await fld('Estrategia de compra').inputValue() === 'Competencia abierta' && await fld('Número mínimo de cotizaciones').inputValue() === '3'
       && await fld('Criterios de evaluación').inputValue() === 'Precio, plazo, calidad, cumplimiento documental' && await fld('Referencia interna').getAttribute('placeholder') === 'Automática desde la requisición');
@@ -111,7 +112,7 @@ const flat = s => String(s).replace(/\s+/g, ' ');
     await fld('Validación técnica').selectOption('Conforme'); await fld('Validación contractual').selectOption('Conforme'); await fld('Disponibilidad presupuestal').selectOption('Disponible');
     await fm.getByRole('button', { name: /Siguiente paso/ }).click();
     await page.getByTestId('strategy-lots').waitFor();
-    check('Siguiente paso abre Estrategia y lotificación (conectada)', (await page.getByTestId('contractor-mgmt-notice').innerText()).includes('Estrategia y lotificación conectada a MariaDB'));
+    check('Siguiente paso abre Estrategia y lotificación (conectada)', await page.getByTestId('strategy-lots').isVisible() && await page.getByTestId('contractor-mgmt-notice').count() === 0);
     await page.getByRole('button', { name: /Registro de validación/ }).first().click();
     await page.getByTestId('validation-register').getByRole('button', { name: /Ver matriz/ }).click();
     await page.getByText('Matriz de validaciones internas').first().waitFor();
@@ -275,7 +276,7 @@ const flat = s => String(s).replace(/\s+/g, ' ');
     const r4 = flat(await sr4.innerText());
     check('reglas: título, explicación, Ver validaciones y nota del diseño', ['Reglas inteligentes', 'Validaciones previas antes de avanzar a la etapa de cotización.', 'Para avanzar, las validaciones técnica y contractual deben ser conformes o con observaciones aceptables, y el presupuesto debe estar disponible o parcialmente disponible.'].every(x => r4.includes(x)) && await sr4.getByRole('button', { name: /Ver validaciones/ }).isVisible(), r4.slice(0, 300));
     check('reglas: contadores reales en el orden del diseño', flat(await page.getByTestId('rule-without_validation').innerText()) === `${rua.counters.without_validation} requisiciones sin validación.` && flat(await page.getByTestId('rule-blocked').innerText()) === `${rua.counters.blocked} validaciones con bloqueo.` && flat(await page.getByTestId('rule-ready').innerText()) === `${rua.counters.ready} requisiciones listas para cotizar.`);
-    check('reglas: aviso propio de la tarjeta conectada', (await page.getByTestId('contractor-mgmt-notice').innerText()).includes('Reglas inteligentes conectadas a MariaDB'));
+    check('reglas: sin el aviso amarillo superior', await page.getByTestId('contractor-mgmt-notice').count() === 0);
     await page.getByTestId('rule-blocked').getByRole('button').first().click();
     check('reglas: bloqueadas se despliegan con el motivo', await page.getByTestId('rule-blocked').getByTestId('rule-item').count() === Math.min(100, rua.counters.blocked) && flat(await page.getByTestId('rule-blocked').innerText()).includes(rua.blocked[0].folio));
     await page.getByTestId('rule-without_validation').getByRole('button').first().click();

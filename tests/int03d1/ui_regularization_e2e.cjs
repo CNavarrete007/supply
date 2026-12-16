@@ -175,7 +175,7 @@ const rowOf = (page, folio) => page.getByTestId('reg-row').filter({ hasText: fol
     await page.getByLabel('Buscar solicitud provisional').fill(`UI-${tag}`);
     check('CONTINUAR indica el siguiente paso', (await rowOf(page, open.folio).getByRole('button', { name: 'CONTINUAR' }).getAttribute('title')) === 'Siguiente paso: Validación interna (Gestión del Contratista)');
     await rowOf(page, open.folio).getByRole('button', { name: 'CONTINUAR' }).click();
-    await page.getByTestId('contractor-mgmt-notice').waitFor({ timeout: 15000 });
+    await page.getByTestId('validation-register').waitFor({ timeout: 15000 });
     check('CONTINUAR abre Gestión del Contratista', true);
     page.off('request', watch);
     check('EDITAR / Nueva / CONTINUAR sin escrituras', blockedWrites.length === 0, blockedWrites.join(', '));

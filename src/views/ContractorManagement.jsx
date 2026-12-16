@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Lock } from 'lucide-react';
 import { ValidationRegister } from './contractorMgmt/ValidationRegister.jsx';
 import { StrategyLots } from './contractorMgmt/StrategyLots.jsx';
 import { ValidationMatrix } from './contractorMgmt/ValidationMatrix.jsx';
@@ -362,19 +361,8 @@ export const ContractorManagement = ({ quotes = [], onNavigate = () => {}, onNot
         })}
       </div>
 
-      {/* Aviso propio del módulo: solo la tarjeta 1 está conectada a MariaDB */}
-      <div data-testid="contractor-mgmt-notice" className={`rounded-xl border px-4 py-3 flex items-start gap-2 text-[11px] ${['register', 'strategy', 'matrix', 'compliance'].includes(activeTab) ? 'border-amber-200 bg-amber-50/70 text-amber-900' : 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'}`}>
-        <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-        <span>{activeTab === 'register'
-          ? (lang === 'en' ? 'Validation register connected to MariaDB: "Save validation" records the internal validation (automatic SCI folio) and "Save changes" edits one recorded in SupplyFlow; validations imported from the original system are kept as records.' : 'Registro de validación conectado a MariaDB: «Guardar validación» registra la validación interna (folio SCI automático) y «Guardar cambios» edita una registrada en SupplyFlow; las importadas del sistema original se conservan como expediente.')
-          : activeTab === 'compliance'
-          ? (lang === 'en' ? 'Smart rules connected to MariaDB (read-only): requisitions without validation, current validations with a block and requisitions ready to quote are computed from the real validations.' : 'Reglas inteligentes conectadas a MariaDB (solo lectura): requisiciones sin validación, validaciones vigentes con bloqueo y requisiciones listas para cotizar se calculan con las validaciones reales.')
-          : activeTab === 'matrix'
-          ? (lang === 'en' ? 'Validation matrix connected to MariaDB: every internal validation with its requisition, manager, results and the "can quote" verdict. EDIT opens it in the register and saves the changes; deleting and recording the cost source remain writes blocked until authorized.' : 'Matriz de validaciones conectada a MariaDB: cada validación interna con su requisición, responsable, resultados y "¿puede cotizar?". EDITAR la abre en el registro y guarda los cambios; eliminar y registrar la fuente de costo siguen siendo escrituras bloqueadas hasta su autorización.')
-          : activeTab === 'strategy'
-          ? (lang === 'en' ? 'Strategy and lotting connected to MariaDB: "Save strategy" stores the lots, lines and suppliers as a new plan version (previous versions and their RFQs are kept). Opening an RFQ from here remains blocked: RFQs are issued in Quotes.' : 'Estrategia y lotificación conectada a MariaDB: «Guardar estrategia» guarda lotes, partidas y proveedores como una versión nueva del plan (las versiones anteriores y sus RFQ se conservan). Abrir una RFQ desde aquí sigue bloqueado: las RFQ se emiten en Cotizaciones.')
-          : (lang === 'en' ? 'Card pending integration: it may show demo data and its forms do not save operations in MariaDB.' : 'Tarjeta pendiente de integración: puede mostrar datos de demostración y sus formularios no guardan operaciones en MariaDB.')}</span>
-      </div>
+      {/* Aviso amarillo superior retirado a petición del usuario (17 dic 2026): las cuatro tarjetas están conectadas a MariaDB y
+          lo que sigue bloqueado se explica en su propio botón. */}
 
       {/* Contenedor Principal de Vistas */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-2xs">
