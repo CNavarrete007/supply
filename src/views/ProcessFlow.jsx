@@ -548,22 +548,8 @@ export function ProcessFlow({ onNavigate = () => {}, onNotify, lang = 'es' }) {
           )}
         </div>
       )}
-      {ready && (
-        <div role="status" data-testid="pf-status" className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
-          <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">{isEs ? 'Datos de MariaDB (solo lectura)' : 'MariaDB data (read-only)'}</span>
-          <span className="font-medium leading-relaxed">
-            {isEs
-              ? `Cada proceso se ubica en la etapa más avanzada con evidencia documental (misma política de etapas que la Matriz de requisiciones). ${d.p2p.total} requisición(es) de compra/renta y ${d.services.total} servicio(s).`
-              : `Each process sits in the most advanced stage with documentary evidence (same stage policy as the Requisition Matrix). ${d.p2p.total} purchase/rent requisition(s) and ${d.services.total} service(s).`}
-            {d.p2p.unmapped > 0 && (isEs
-              ? ` ${d.p2p.unmapped} expediente(s) desde historial o con control de cambios no tienen etapa inferida y no se cuentan en las etapas.`
-              : ` ${d.p2p.unmapped} history-based or change-controlled file(s) have no inferred stage and are not counted in the stages.`)}
-            {d.services.requisitions_without_order > 0 && (isEs
-              ? ` ${d.services.requisitions_without_order} requisición(es) de servicio aún sin expediente de Servicio Operativo.`
-              : ` ${d.services.requisitions_without_order} service requisition(s) still without an Operational Service file.`)}
-          </span>
-        </div>
-      )}
+      {/* Aviso verde «Datos de MariaDB (solo lectura)» retirado a petición del usuario (17 dic 2026); los KPI y etapas siguen
+          mostrando los datos reales y aquí solo quedan los avisos de carga y de error. */}
 
       {/* Grid de Cuadros de Selección (Botones Superiores) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

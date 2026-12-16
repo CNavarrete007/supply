@@ -46,10 +46,10 @@ async function login(page, email) {
     const resp = page.waitForResponse(r => r.url().endsWith('/api/v1/analytics/process-flow'));
     await page.locator('nav button').filter({ hasText: /Flujo del Proceso$/ }).click();
     check('la pantalla consulta GET /api/v1/analytics/process-flow (200)', (await resp).status() === 200);
-    await T('pf-status').filter({ hasText: 'solo lectura' }).waitFor({ timeout: 20000 });
-    const st = flat(await T('pf-status').innerText());
-    check('aviso: datos de MariaDB (solo lectura) con totales reales', st.includes(`${d.p2p.total} requisición(es) de compra/renta y ${d.services.total} servicio(s)`)
-      && (d.p2p.unmapped === 0 || st.includes(`${d.p2p.unmapped} expediente(s) desde historial o con control de cambios`)));
+    await T('pf-map-kpi').first().filter({ hasText: /^\d/ }).waitFor({ timeout: 20000 });
+    await page.waitForTimeout(300);
+    check('sin el aviso verde «Datos de MariaDB (solo lectura)» (retirado a petición del usuario)', await T('pf-status').count() === 0
+      && !(await page.locator('main').innerText()).includes('Datos de MariaDB (solo lectura)'));
     check('sin el aviso genérico de módulo pendiente', !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
     await shot('1_mapa');
 
@@ -108,7 +108,7 @@ async function login(page, email) {
 
     // ---- Inglés ----
     await page.locator('header button').filter({ hasText: 'English' }).click(); await page.waitForTimeout(300);
-    check('idioma inglés: aviso y contadores traducidos', (await T('pf-status').innerText()).toLowerCase().includes('mariadb data (read-only)') && (await texts('pf-ind-kpi'))[0].includes('Services'));
+    check('idioma inglés: contadores traducidos y sin el aviso verde', await T('pf-status').count() === 0 && (await texts('pf-ind-kpi'))[0].includes('Services'));
     await page.locator('header button').filter({ hasText: 'Español' }).click();
 
     if (NONADMIN) {

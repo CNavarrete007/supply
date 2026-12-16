@@ -365,7 +365,7 @@ Pantalla `src/views/Configuration.jsx` con el mismo diseño de 7 tarjetas; los v
 
 ## Flujo del Proceso · 7 pestañas (conexión 23 nov 2026)
 
-Pantalla `src/views/ProcessFlow.jsx` con el mismo diseño; todas las cifras fijas se reemplazaron por `GET /api/v1/analytics/process-flow` (solo lectura). Aviso propio «Datos de MariaDB (solo lectura)» con los totales y los expedientes sin etapa inferida; errores con «Reintentar» (sin reintento en 401/403).
+Pantalla `src/views/ProcessFlow.jsx` con el mismo diseño; todas las cifras fijas se reemplazaron por `GET /api/v1/analytics/process-flow` (solo lectura). El aviso verde «Datos de MariaDB (solo lectura)» (totales y expedientes sin etapa inferida) se quitó a petición del usuario (17 dic 2026); quedan el aviso de carga y los errores con «Reintentar» (sin reintento en 401/403).
 - **Mapa interactivo**: KPI (requisiciones, abiertos, pendientes del cliente, cerrados, desviaciones de recepción) y «Situación actual» de las 15 etapas.
 - **Flujo de servicios**: KPI y procesos por etapa de las 8 etapas Service-to-Cash (iguales al Dashboard). Se corrigieron las tarjetas y la matriz de control, que leían campos inexistentes y se veían vacías.
 - **Detalle por etapa**: contador real por etapa en ambas rutas.
