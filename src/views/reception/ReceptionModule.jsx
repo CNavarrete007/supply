@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, X, CheckCircle2, Info, Eye } from 'lucide-react';
+import { Lock, Search, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, X, CheckCircle2, Eye } from 'lucide-react';
 import { receptionMatrix, receptionOrdersAll, receptionOrder, receiptDetail, deliveryDetail, receptionClosure, receptionFile, createReceipt, receptionWriteStatus, resetReceptionWriteStatus } from './api';
 import { label, tone, reasonLabel, pct, qty, money, shortHash, bytes, closureCards } from './model.mjs';
 import { clientsChip, matrixRow, deleteBlock, deleteError, deleteLockedText, deliveryPreset } from './receptionMatrix.mjs';
@@ -169,8 +169,9 @@ export function ReceptionModule({ lang = 'es', isEnglish, onNotify }) {
         <div><div className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg mb-3 ${on ? 'bg-white/20 text-white' : 'bg-blue-50/80 text-blue-600 border border-blue-100'}`}>{icon}</div><h3 className={`text-xs font-bold ${on ? 'text-white' : 'text-slate-900'}`}>{title}</h3><p className={`text-[10px] mt-1 leading-relaxed ${on ? 'text-purple-100' : 'text-slate-400'}`}>{desc}</p></div>
       </button>; })}
     </div>
-    {notice ? <div data-testid="reception-write-notice" role="status" className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><div className="space-y-0.5"><strong className="block">{notice.title}</strong><span className="block">{notice.text}</span>{notice.action && <span className="block font-semibold">{notice.action}</span>}</div></div>
-      : <div data-testid="reception-write-info" className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 flex items-start gap-2 text-[11px] text-slate-700"><Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" /><span>{tx('Las recepciones por partida y los formatos de entrega firmados se guardan en MariaDB con sus fotografías y firmas (Master Admin). La OC no cambia; editar, cancelar o eliminar registros guardados sigue bloqueado.', 'Per-line receipts and signed delivery formats are saved to MariaDB with their photos and signatures (Master Admin). The PO does not change; editing, cancelling or deleting saved records remains blocked.')}</span></div>}
+    {/* Aviso azul superior «Las recepciones por partida… se guardan en MariaDB…» retirado a petición del usuario (17 dic 2026);
+        el aviso amarillo de diagnóstico sigue apareciendo cuando el guardado no está habilitado. */}
+    {notice && <div data-testid="reception-write-notice" role="status" className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><div className="space-y-0.5"><strong className="block">{notice.title}</strong><span className="block">{notice.text}</span>{notice.action && <span className="block font-semibold">{notice.action}</span>}</div></div>}
 
     {tab === 1 && <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 sm:p-6 text-left space-y-5" data-testid="reception-form">
       <div className="flex flex-col sm:flex-row items-start justify-between gap-3 pb-4 border-b border-slate-100">

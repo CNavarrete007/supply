@@ -143,8 +143,9 @@ Debe quedar `healthy`. El volumen `supply_supplyflow_api_writable` (fotografías
 ```
 
 **Paso 6 · Comprobar.** Con tu sesión de Master Admin abre `http://localhost:8080/api/v1/reception/write-status`. Debe decir
-`"enabled":true`, `"code":"OK"` y `"expected_grants":30`. Recarga Recepción y Entrega con **Ctrl+F5**: en lugar del aviso amarillo
-aparece el aviso azul «Las recepciones por partida y los formatos de entrega firmados se guardan en MariaDB…».
+`"enabled":true`, `"code":"OK"` y `"expected_grants":30`. Recarga Recepción y Entrega con **Ctrl+F5**: el aviso amarillo
+desaparece y los botones «Guardar recepción» y «Guardar y firmar formato» quedan habilitados (desde el 17 dic 2026 ya no se muestra
+el aviso azul superior, a petición del usuario).
 
 Desde ahora, el arranque normal (`CLAUDE.md`, `SupplyFlow-Restore-INT03.ps1`) agrega `compose.supply-receptionwrite.yml`
 automáticamente si existe su secreto.

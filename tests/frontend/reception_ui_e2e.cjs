@@ -53,7 +53,7 @@ const ctxLine = o => `Requisición: ${o.requisitions || '—'} · Total: ${money
     check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
     for (const t of ['Registro de recepción', 'Entrega al cliente', 'Matriz de recepción y entrega', 'Semáforo de cierre'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
-    check('aviso: recepciones y entregas se guardan en MariaDB (sin bloqueo de modo consulta)', (await page.getByTestId('reception-write-info').innerText()).includes('se guardan en MariaDB') && await page.getByText(/Modo consulta MariaDB/).count() === 0);
+    check('sin el aviso azul superior (retirado a petición del usuario, 17 dic 2026) ni bloqueo de modo consulta', await page.getByTestId('reception-write-info').count() === 0 && await page.getByText('Las recepciones por partida y los formatos de entrega firmados se guardan en MariaDB').count() === 0 && await page.getByText(/Modo consulta MariaDB/).count() === 0);
     const low = s => flat(s).toLowerCase();
     const mx = page.getByTestId('reception-matrix');
     const mh = low(await mx.innerText());
@@ -189,7 +189,7 @@ const ctxLine = o => `Requisición: ${o.requisitions || '—'} · Total: ${money
     check('registro: opciones del diseño', JSON.stringify(await fld('Tipo de recepción').locator('option').allInnerTexts()) === '["Total","Parcial"]' && JSON.stringify(await fld('Inspección de calidad').locator('option').allInnerTexts()) === '["Conforme","Con observaciones","No conforme"]' && JSON.stringify(await fld('Documentación recibida').locator('option').allInnerTexts()) === '["Completa","Incompleta","No recibida"]');
     check('registro: orden del diseño (campos → fotografías → contexto de la OC)', await rfm.evaluate(el => { const ph = el.querySelector('[data-testid="reception-photos"]'); const tx = [...el.querySelectorAll('div')].find(d => d.textContent === 'Selecciona una orden para visualizar su contexto.'); const obs = el.querySelector('textarea'); return !!(ph && tx && obs && (obs.compareDocumentPosition(ph) & 4) && (ph.compareDocumentPosition(tx) & 4)); }));
     check('registro: sin OC muestra "Selecciona una orden para visualizar su contexto."', await rfm.getByText('Selecciona una orden para visualizar su contexto.').isVisible() && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías' && await rfm.getByText('No se han agregado fotografías.').isVisible());
-    check('registro: aviso de guardado habilitado (Master Admin) en lugar del bloqueo', await page.getByTestId('reception-write-info').isVisible() && await page.getByTestId('reception-write-notice').count() === 0 && await page.getByText(/Modo consulta MariaDB/).count() === 0);
+    check('registro: guardado habilitado, sin aviso de bloqueo ni aviso superior', await page.getByTestId('reception-write-info').count() === 0 && await page.getByTestId('reception-write-notice').count() === 0 && await page.getByText(/Modo consulta MariaDB/).count() === 0);
     await page.waitForFunction(n => document.querySelectorAll('select[aria-label="Orden de compra"] option').length - 1 >= n, orders.total);
     const opts = await fld('Orden de compra').locator('option').evaluateAll(os => os.map(o => [o.value, o.disabled, o.textContent]));
     const blocked = o => o.reception === 'complete' || o.authorized === false || Number(o.header_receipts) > 0;

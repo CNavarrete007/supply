@@ -67,7 +67,7 @@ const png = (w, h, seed) => {
     await page.locator('nav button').filter({ hasText: /Recepción y Entrega$/ }).click();
     await page.getByRole('button', { name: /Registro de recepción/ }).click();
     const rfm = page.getByTestId('reception-form'); await rfm.waitFor();
-    check('aviso: guardado habilitado (sin modo consulta)', await page.getByTestId('reception-write-info').isVisible() && await page.getByTestId('reception-write-notice').count() === 0);
+    check('guardado habilitado: sin aviso de bloqueo ni el aviso azul superior', await page.getByTestId('reception-write-info').count() === 0 && await page.getByTestId('reception-write-notice').count() === 0);
     const fld = l => rfm.getByLabel(l, { exact: true });
     const recIn = k => rfm.getByLabel(`Recibido ahora #${k}`, { exact: true }); const rejIn = k => rfm.getByLabel(`Rechazado ahora #${k}`, { exact: true });
     const save = () => rfm.getByRole('button', { name: /Guardar recepción|Guardando/ });
