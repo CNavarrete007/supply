@@ -89,8 +89,15 @@ const waitValue = (page, v) => page.waitForFunction(x => [...document.querySelec
     const boxes = await acts.getByRole('button').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), h: Math.round(r.height) }; }));
     check('acciones en una sola fila y de la misma altura', boxes.length === 2 && Math.abs(boxes[0].top - boxes[1].top) <= 1 && Math.abs(boxes[0].h - boxes[1].h) <= 1, JSON.stringify(boxes));
     const del = acts.getByTestId('supplier-delete');
-    check('ELIMINAR en rojo, deshabilitado y con la explicación (misma lógica: no se borran proveedores)', await del.isDisabled()
-      && /gradient/.test(await del.evaluate(e => getComputedStyle(e).backgroundImage)) && /cambia su estatus a Inactivo/.test(await del.getAttribute('title') || ''));
+    check('ELIMINAR en rojo, habilitado y con la explicación (lógico, solo sin historial)', await del.isEnabled()
+      && /gradient/.test(await del.evaluate(e => getComputedStyle(e).backgroundImage)) && /solo sin historial/.test(await del.getAttribute('title') || ''));
+    // Solo lectura: ELIMINAR abre la confirmación por número y Escape la cierra sin enviar nada (la eliminación real la cubre
+    // suppliers_delete_ui_e2e.cjs con proveedores sintéticos).
+    await del.click();
+    await page.getByTestId('delete-dialog').waitFor();
+    check('ELIMINAR abre la confirmación con el número del proveedor', (await page.getByTestId('delete-code').innerText()).length > 0 && await page.getByTestId('delete-submit').isDisabled());
+    await page.keyboard.press('Escape');
+    await page.getByTestId('delete-dialog').waitFor({ state: 'detached' });
     // «EDITAR» abre la ficha (antes «Ficha»)
     const detResp = page.waitForResponse(r => /\/api\/v1\/catalogs\/suppliers\/[0-9a-f-]{36}$/.test(r.url()));
     await acts.getByRole('button', { name: /^EDITAR$/ }).click();

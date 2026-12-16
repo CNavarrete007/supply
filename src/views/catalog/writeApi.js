@@ -1,5 +1,5 @@
 // Catálogos (clientes y proveedores) · alta (POST) y actualización (PUT + If-Match) con CSRF e Idempotency-Key;
-// logotipo privado (GET) y compresión del logotipo en el navegador.
+// eliminación lógica sin historial (DELETE + If-Match + número escrito); logotipo privado (GET) y compresión del logotipo en el navegador.
 import { LOGO_TYPES, LOGO_MAX_SOURCE_BYTES, LOGO_MAX_BYTES } from '../clients/form.mjs';
 
 const KINDS = ['clients', 'suppliers', 'supplier-offerings'];
@@ -19,6 +19,24 @@ export async function saveCatalogRecord(kind, { id, version, payload, key }) {
     method: id ? 'PUT' : 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': token, 'Idempotency-Key': key, ...(id ? { 'If-Match': `"${version}"` } : {}) },
     body: JSON.stringify(payload),
+  });
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data };
+}
+
+export const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`);
+
+/**
+ * Logical delete of a client or supplier without history (DELETE + If-Match + the typed number). Reuse the same `key` only to retry
+ * the very same request; the server replays it instead of deleting twice.
+ */
+export async function deleteCatalogRecord(kind, id, { version, code, reason, key }) {
+  if (!['clients', 'suppliers'].includes(kind)) throw new Error('KIND');
+  const token = await csrf();
+  const r = await fetch(`/api/v1/catalogs/${kind}/${encodeURIComponent(String(id || ''))}`, {
+    method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-SF-CSRF': token, 'Idempotency-Key': key, 'If-Match': `"${version}"` },
+    body: JSON.stringify({ code, ...(reason ? { reason } : {}) }),
   });
   const data = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data };

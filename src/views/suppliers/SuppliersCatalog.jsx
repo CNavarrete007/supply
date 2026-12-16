@@ -10,6 +10,7 @@ import { CatalogWriteStatus } from '../catalog/CatalogWriteStatus';
 import { WRITE_TABLES } from '../catalog/writeStatus.mjs';
 import { useCurrencyCodes } from '../catalog/useCurrencies';
 import { currencyChoices } from '../catalog/currencies.mjs';
+import { DeleteCatalogDialog } from '../catalog/DeleteCatalogDialog';
 
 // Proveedores · diseño Grupo Gerez (4 tarjetas) conectado a MariaDB.
 // Lectura real: /api/v1/catalogs/suppliers[/{id}]. Sin datos de demostración. Alta y edición reales con guardado
@@ -41,7 +42,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   const en = isEnglish || lang === 'en' || language === 'en';
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('El alta y la edición de proveedores se guardan en MariaDB automáticamente, con autorización, CSRF, idempotencia, control de versión y bitácora. La eliminación y el guardado de importaciones siguen bloqueados.', 'Creating and editing suppliers is saved to MariaDB automatically, with authorization, CSRF, idempotency, version control and audit. Deleting and saving imports remain blocked.');
+  const LOCK = tx('El alta y la edición de proveedores se guardan en MariaDB automáticamente, con autorización, CSRF, idempotencia, control de versión y bitácora. «ELIMINAR» en la matriz es lógico y solo para proveedores sin historial (el número queda reservado). El guardado de importaciones sigue bloqueado.', 'Creating and editing suppliers is saved to MariaDB automatically, with authorization, CSRF, idempotency, version control and audit. «DELETE» in the matrix is logical and only for suppliers without history (the number stays reserved). Saving imports remains blocked.');
   const cards = [
     { id: 'register', emoji: '📝', title: tx('Registro y actualización', 'Registration and update'), desc: tx('Alta y edición de proveedores con guardado automático.', 'Create and edit suppliers with autosave.') },
     { id: 'matrix', emoji: '📋', title: tx('Matriz de proveedores', 'Suppliers Matrix'), desc: tx('Consulta, búsqueda, filtros y detalle.', 'Lookup, search, filters and details.') },
@@ -101,6 +102,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
 
   // ---------- Ficha (registro en modo consulta) ----------
   const [selectedId, setSelectedId] = useState('');
+  const [deleteId, setDeleteId] = useState(null); // «ELIMINAR» de la matriz: diálogo de eliminación lógica sin historial
   const [ficha, setFicha] = useState({ loading: false, error: '', item: null });
   useEffect(() => {
     if (!selectedId) { setFicha({ loading: false, error: '', item: null }); return undefined; }
@@ -325,9 +327,9 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
               <td className="py-3 px-2 text-center font-bold text-purple-700 whitespace-nowrap">{show(ratingText(s))}</td>
               <td className="py-3 px-2 text-center text-slate-400">{DASH}</td>
               <td className="py-3 px-2 sticky right-0 bg-white shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)]"><div data-testid="supplier-actions" className="flex items-center gap-2 whitespace-nowrap">
-                {/* Acciones con el diseño pedido (17 dic 2026): EDITAR · ELIMINAR; misma lógica que antes (eliminar sigue sin habilitarse). */}
+                {/* Acciones con el diseño pedido (17 dic 2026): EDITAR · ELIMINAR (eliminación lógica, solo sin historial; ver DeleteCatalogDialog). */}
                 <button type="button" data-testid="supplier-edit" onClick={() => openFicha(s.id)} title={tx('Editar la ficha del proveedor', 'Edit supplier record')} className="h-7.5 px-3 bg-[#eef3fa] hover:bg-[#dfe8f5] text-[#0b1b3d] rounded-lg flex items-center transition-colors cursor-pointer"><span className="text-xs font-black tracking-wide leading-none">{tx('EDITAR', 'EDIT')}</span></button>
-                <button type="button" data-testid="supplier-delete" disabled title={tx('Eliminar proveedores aún no está habilitado. Para darlo de baja, ábrelo con Editar y cambia su estatus a Inactivo.', 'Deleting suppliers is not enabled yet. To deactivate one, open it with Edit and set its status to Inactive.')} className="h-7.5 px-3 bg-gradient-to-r from-rose-600 to-rose-700 text-white rounded-lg flex items-center shadow-sm disabled:cursor-not-allowed"><span className="text-xs font-black tracking-wide leading-none">{tx('ELIMINAR', 'DELETE')}</span></button>
+                <button type="button" data-testid="supplier-delete" onClick={() => setDeleteId(s.id)} title={tx('Eliminar proveedor (solo sin historial; el número queda reservado)', 'Delete supplier (only without history; the number stays reserved)')} className="h-7.5 px-3 bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white rounded-lg flex items-center shadow-sm transition-colors cursor-pointer"><span className="text-xs font-black tracking-wide leading-none">{tx('ELIMINAR', 'DELETE')}</span></button>
               </div></td>
             </tr>) : <tr><td colSpan={12} className="py-16 text-center"><div className="flex flex-col items-center justify-center space-y-2"><span className="text-3xl">📋</span><h4 className="text-xs font-bold text-slate-700">{tx('No se encontraron proveedores.', 'No suppliers found.')}</h4><p className="text-[11px] text-slate-400">{tx('Ajusta la búsqueda o el estatus.', 'Adjust the search or status.')}</p></div></td></tr>}
           </tbody></table></div>
@@ -435,5 +437,8 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
       </div>}
     </div>
 
+    {deleteId && <DeleteCatalogDialog kind="suppliers" recordId={deleteId} tx={tx} notify={notify} onClose={() => setDeleteId(null)}
+      onOpenRecord={id => { setDeleteId(null); openFicha(id); }}
+      onDeleted={d => { setDeleteId(null); if (form.id === d.id || selectedId === d.id) newRecord(); setListRev(n => n + 1); }} />}
   </div>;
 }

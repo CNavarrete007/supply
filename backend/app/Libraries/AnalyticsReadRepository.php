@@ -167,7 +167,7 @@ final class AnalyticsReadRepository
             'invoices' => $this->moneyByCurrency($org, $where, $binds, 'invoices'),
             'catalogs' => [
                 'clients' => (int) ($this->one('SELECT COUNT(*) AS total FROM clients c JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id WHERE c.organization_id=? AND ce.archived_at IS NULL', [$org])['total'] ?? 0),
-                'suppliers' => (int) ($this->one('SELECT COUNT(*) AS total FROM suppliers WHERE organization_id=?', [$org])['total'] ?? 0),
+                'suppliers' => (int) ($this->one('SELECT COUNT(*) AS total FROM suppliers s JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id WHERE s.organization_id=? AND se.archived_at IS NULL', [$org])['total'] ?? 0), // sin proveedores eliminados (17 dic 2026)
             ],
             'definitions' => [
                 'date_basis' => 'Fecha de solicitud (requisitions.request_date); sin fecha queda fuera si se filtra por periodo.',

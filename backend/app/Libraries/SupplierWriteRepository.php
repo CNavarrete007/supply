@@ -11,6 +11,8 @@ use Throwable;
  * activa con el mismo nombre; si no existe se conserva como texto), estatus/crédito/unidad del catálogo o el valor ya
  * guardado, calificación en la escala del registro (importados 1–5; nuevos 0–100), contactos, correos, teléfonos y logotipo.
  * Al cambiar el estatus se limpia el estatus textual histórico (la bitácora conserva el anterior).
+ * 17 dic 2026 (autorizado por el usuario: «Habilitar eliminar»): eliminación LÓGICA solo sin historial (business_entities.archived_at;
+ * nada se borra y el número queda reservado), igual que en Clientes.
  */
 final class SupplierWriteRepository extends CatalogWriteBase
 {
@@ -20,9 +22,10 @@ final class SupplierWriteRepository extends CatalogWriteBase
 
     private function assertCodeFree(int $org, string $code, ?int $except): void
     {
-        $row = $this->one('SELECT id FROM suppliers WHERE organization_id=? AND code=? FOR UPDATE', 'is', [$org, $code]);
+        $row = $this->one('SELECT s.id,e.archived_at FROM suppliers s JOIN business_entities e ON e.id=s.id AND e.organization_id=s.organization_id WHERE s.organization_id=? AND s.code=? FOR UPDATE', 'is', [$org, $code]);
         if ($row && (int) $row['id'] !== $except) {
-            throw new CatalogConflict('CODE_TAKEN', 'Ese número de proveedor ya está registrado.');
+            // 17 dic 2026: un proveedor eliminado (lógico) conserva su número; no se reutiliza.
+            throw new CatalogConflict('CODE_TAKEN', $row['archived_at'] !== null ? 'Ese número pertenece a un proveedor eliminado y queda reservado; usa otro número.' : 'Ese número de proveedor ya está registrado.');
         }
     }
 
@@ -154,5 +157,68 @@ final class SupplierWriteRepository extends CatalogWriteBase
             $this->db->rollback();
             throw $e;
         }
+    }
+
+    /**
+     * Eliminación LÓGICA (17 dic 2026, «Habilitar eliminar», igual que Clientes): solo si el proveedor no tiene historial (lo comprueba
+     * $history con la cuenta API mientras esta transacción tiene bloqueado al proveedor). Marca business_entities.archived_at y sube la
+     * versión; no borra ninguna fila (ficha, contactos, logotipo y bitácora se conservan) y el número de proveedor queda reservado.
+     * Desaparece del catálogo, la matriz y los selectores (RFQ, estrategia, suministros y servicios ya excluyen archived_at).
+     * @param callable(int,string):?array $history SupplierHistoryReadRepository::history
+     * @return array<string,mixed>
+     */
+    public function delete(int $org, int $actor, string $publicId, int $version, string $code, string $reason, string $key, callable $history): array
+    {
+        $endpoint = 'catalog.suppliers.delete:' . $publicId;
+        $this->db->begin_transaction();
+        try {
+            if ($replay = $this->idempotency($org, $actor, $endpoint, $key, self::fingerprint(['code' => $code, 'reason' => $reason, '_version' => $version]))) {
+                $this->db->commit();
+                return $replay;
+            }
+            $row = $this->one("SELECT e.id,e.row_version,e.legacy_id,e.imported_at,s.code,s.legal_name FROM business_entities e JOIN suppliers s ON s.id=e.id AND s.organization_id=e.organization_id WHERE e.organization_id=? AND e.public_id=? AND e.entity_kind='supplier' AND e.archived_at IS NULL FOR UPDATE", 'is', [$org, $publicId]);
+            if (! $row) {
+                throw new CatalogConflict('NOT_FOUND', 'Proveedor no encontrado.');
+            }
+            if ((int) $row['row_version'] !== $version) {
+                throw new CatalogStale('El proveedor cambió desde que se abrió. Recarga la matriz antes de eliminarlo.');
+            }
+            if ($code !== (string) $row['code']) {
+                throw new CatalogConflict('CODE_MISMATCH', 'Para confirmar, escribe exactamente el número de proveedor ' . $row['code'] . '.');
+            }
+            $id = (int) $row['id'];
+            $found = $history($org, $publicId);
+            if ($found === null || (int) $found['supplier_id'] !== $id) {
+                throw new CatalogConflict('NOT_FOUND', 'Proveedor no encontrado.');
+            }
+            if ($found['items'] !== []) {
+                throw new SupplierHasHistory($found['items']);
+            }
+            $before = $this->snapshot($org, $id);
+            if ($this->exec('UPDATE business_entities SET archived_at=UTC_TIMESTAMP(6),row_version=row_version+1,updated_by=?,updated_at=UTC_TIMESTAMP(6) WHERE organization_id=? AND id=? AND row_version=? AND archived_at IS NULL', 'iiii', [$actor, $org, $id, $version]) !== 1) {
+                throw new CatalogStale('El proveedor cambió desde que se abrió. Recarga la matriz antes de eliminarlo.');
+            }
+            $imported = $row['legacy_id'] !== null || $row['imported_at'] !== null;
+            $this->audit($org, $id, $actor, 'supplier.delete', ['deletion' => 'logical', 'code' => $row['code'], 'name' => $row['legal_name'], 'version' => $version + 1,
+                'reason' => $reason !== '' ? $reason : 'Proveedor sin historial eliminado desde la matriz de proveedores.', 'imported' => $imported,
+                'code_reserved' => true, 'history_checked' => 'no_documents', 'before' => $before]);
+            $response = ['id' => $publicId, 'code' => (string) $row['code'], 'deleted' => true, 'version' => $version + 1, 'imported' => $imported, 'replayed' => false];
+            $this->finish($org, $actor, $endpoint, $key, $response);
+            $this->db->commit();
+            return $response;
+        } catch (Throwable $e) {
+            $this->db->rollback();
+            throw $e;
+        }
+    }
+}
+
+/** 409 SUPPLIER_HAS_HISTORY: el proveedor tiene documentos o registros que lo mencionan (no se elimina). */
+final class SupplierHasHistory extends \RuntimeException
+{
+    /** @param list<array{source:string,label:string,count:int}> $items */
+    public function __construct(public readonly array $items)
+    {
+        parent::__construct('SUPPLIER_HAS_HISTORY');
     }
 }

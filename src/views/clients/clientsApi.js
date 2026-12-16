@@ -3,7 +3,7 @@
 //  - Importación de Excel: POST /api/v1/catalogs/clients/import (JSON; el servidor reclasifica cada fila).
 //  - Portal del cliente (Master Admin): GET …/{id}/portal, POST …/{id}/portal/key (clave generada por el sistema, se muestra UNA
 //    vez) y POST …/{id}/portal/disable. La clave nunca se guarda en el navegador ni se escribe en la consola.
-import { csrf } from '../catalog/writeApi';
+import { csrf, deleteCatalogRecord, newKey } from '../catalog/writeApi';
 
 const base = id => `/api/v1/catalogs/clients/${encodeURIComponent(String(id || ''))}`;
 async function send(url, { method = 'POST', key, version, body }) {
@@ -17,9 +17,9 @@ async function send(url, { method = 'POST', key, version, body }) {
   return { ok: r.ok, status: r.status, data };
 }
 
-export const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`);
+export { newKey };
 
-export const deleteClient = (id, { version, code, reason, key }) => send(base(id), { method: 'DELETE', key, version, body: { code, ...(reason ? { reason } : {}) } });
+export const deleteClient = (id, opts) => deleteCatalogRecord('clients', id, opts);
 export const importClients = (payload, key) => send('/api/v1/catalogs/clients/import', { key, body: payload });
 
 export async function portalStatus(id, signal) {

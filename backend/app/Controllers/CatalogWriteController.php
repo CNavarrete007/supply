@@ -117,6 +117,57 @@ abstract class CatalogWriteController extends BaseController
         }
     }
 
+    /** Cuerpo JSON pequeño (eliminar, importar) con CSRF; devuelve el arreglo o la respuesta de error. */
+    protected function smallJson(int $max): array|ResponseInterface
+    {
+        if (! $this->csrfValid()) {
+            return $this->fail(403, 'CSRF_INVALID', 'Solicitud no autorizada.');
+        }
+        if (! str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')), 'application/json')) {
+            return $this->fail(415, 'JSON_REQUIRED', 'Se requiere JSON.');
+        }
+        $raw = (string) $this->request->getBody();
+        if (strlen($raw) > $max) {
+            return $this->fail(413, 'PAYLOAD_TOO_LARGE', 'Solicitud demasiado grande.');
+        }
+        try {
+            $j = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            return $this->fail(422, static::INVALID_CODE, static::INVALID_MESSAGE, ['field' => 'body']);
+        }
+        // Un objeto vacío «{}» se decodifica como [] (lista vacía): se acepta como objeto; una lista «[]» no.
+        $object = is_array($j) && ($j === [] ? str_starts_with(ltrim($raw), '{') : ! array_is_list($j));
+        return $object ? $j : $this->fail(422, static::INVALID_CODE, static::INVALID_MESSAGE, ['field' => 'body']);
+    }
+
+    /**
+     * Confirmación de una eliminación lógica: {code, reason?}, Idempotency-Key e If-Match. Devuelve [código, motivo, clave, versión]
+     * o la respuesta de error. $codeLabel = «número de cliente» / «número de proveedor».
+     * @return array{0:string,1:string,2:string,3:int}|ResponseInterface
+     */
+    protected function deleteRequest(string $codeLabel): array|ResponseInterface
+    {
+        $j = $this->smallJson(4000);
+        if ($j instanceof ResponseInterface) {
+            return $j;
+        }
+        $code = $j['code'] ?? null;
+        $reason = $j['reason'] ?? '';
+        if (array_diff(array_keys($j), ['code', 'reason']) !== [] || ! is_string($code) || trim($code) === '' || mb_strlen($code) > 80) {
+            return $this->fail(422, static::INVALID_CODE, 'Escribe el ' . $codeLabel . ' para confirmar la eliminación.', ['field' => 'code']);
+        }
+        if (! is_string($reason) || mb_strlen(trim($reason)) > 500 || preg_match('/[\x00-\x09\x0B-\x1F\x7F]/u', $reason) === 1) {
+            return $this->fail(422, static::INVALID_CODE, 'Revisa el motivo (hasta 500 caracteres).', ['field' => 'reason']);
+        }
+        if (! $key = $this->key()) {
+            return $this->fail(422, 'IDEMPOTENCY_KEY_REQUIRED', 'Falta la clave de solicitud.');
+        }
+        if (! preg_match(static::VERSION_PATTERN, $this->request->getHeaderLine('If-Match'), $m)) {
+            return $this->fail(428, 'IF_MATCH_REQUIRED', static::IF_MATCH_MESSAGE);
+        }
+        return [trim($code), trim($reason), $key, (int) $m[1]];
+    }
+
     protected function key(): ?string
     {
         $key = $this->request->getHeaderLine('Idempotency-Key');

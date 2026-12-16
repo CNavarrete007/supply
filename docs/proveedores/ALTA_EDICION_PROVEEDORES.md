@@ -27,7 +27,8 @@ ni permisos SQL sobre `suppliers`. Ahora es un formulario completo, con la misma
 - **Guardado automático**: 1.5 s después del último cambio cuando No. de proveedor, razón social y categoría están
   completos y el formulario es válido. La **Matriz** se actualiza al instante, muestra el último guardado ("Mostrar en la
   matriz" / "Abrir ficha") y resalta la fila. Conflicto de versión → pausa y "Recargar ficha"; número repetido → 409.
-- "Nuevo proveedor" de la matriz quedó habilitado. Eliminar sigue bloqueado (la baja se hace con estatus Inactivo).
+- "Nuevo proveedor" de la matriz quedó habilitado. **ELIMINAR** de la matriz está habilitado desde el 17 dic 2026: es lógico y solo
+  para proveedores sin historial; con historial, la baja se hace con estatus Inactivo (`docs/proveedores/ELIMINAR_PROVEEDORES.md`).
 
 ## Servidor
 
@@ -73,4 +74,5 @@ autorización explícita, y no forma parte de esta corrección.
 | `tests/frontend/suppliers_form.test.mjs` | 4/4 |
 | `tests/suppliers_write_http_check.py` (**solo base desechable**, `SF_SYNTHETIC_WRITES=1`) | 40/40 |
 | `tests/frontend/suppliers_write_ui_e2e.cjs` (**solo base desechable**) | 36/36 |
-| `tests/frontend/suppliers_ui_e2e.cjs` (consulta y botones EDITAR · ELIMINAR de la matriz; requiere los proveedores sintéticos PRV-QA-*) | 41 comprobaciones (38/38 antes del cambio de botones del 17 dic 2026) |
+| `tests/frontend/suppliers_ui_e2e.cjs` (consulta y botones EDITAR · ELIMINAR de la matriz; requiere los proveedores sintéticos PRV-QA-*) | 42 comprobaciones (38/38 antes del cambio de botones del 17 dic 2026; ELIMINAR habilitado: abre la confirmación y se cierra sin enviar) |
+| `tests/suppliers_delete_http_check.py` y `tests/frontend/suppliers_delete_ui_e2e.cjs` (eliminar; **solo base desechable**) | 34/34 · 26/26 (`docs/proveedores/ELIMINAR_PROVEEDORES.md`) |

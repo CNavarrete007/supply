@@ -63,6 +63,8 @@ $routes->put('api/v1/catalogs/supplier-offerings/(:segment)', 'OfferingWriteCont
 $routes->get('api/v1/catalogs/suppliers', 'CatalogDirectoryController::suppliers');
 $routes->post('api/v1/catalogs/suppliers', 'SupplierWriteController::create');
 $routes->put('api/v1/catalogs/suppliers/(:segment)', 'SupplierWriteController::update/$1');
+// 17 dic 2026 (autorizado: «Habilitar eliminar»): eliminación lógica de proveedores sin historial.
+$routes->delete('api/v1/catalogs/suppliers/(:segment)', 'SupplierWriteController::delete/$1');
 $routes->get('api/v1/catalogs/suppliers/(:segment)/logo', 'SupplierWriteController::logo/$1');
 $routes->get('api/v1/catalogs/suppliers/(:segment)', 'CatalogDirectoryController::supplier/$1');
 // SupplyFlow v0.5: read-only requisition matrix scoped by Master Admin organization.
