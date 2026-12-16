@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Plus, Upload, Search, Download, Edit3, Trash2, Table as TableIcon, CheckCircle2, ChevronLeft, ChevronRight, Eye, RefreshCw, AlertCircle, Loader2, FileSpreadsheet, X } from 'lucide-react';
+import { Lock, Plus, Upload, Search, Download, Table as TableIcon, CheckCircle2, ChevronLeft, ChevronRight, RefreshCw, AlertCircle, Loader2, FileSpreadsheet, X } from 'lucide-react';
 import { listCatalog, getCatalogRecord } from '../../catalogApi';
-import { DetailPanel, translateStatus } from '../catalog/shared';
+import { translateStatus } from '../catalog/shared';
 import { initials } from '../clients/model.mjs';
 import { analyzeSupplierImport, SUPPLIER_TEMPLATE_HEADERS, supplierIndicators, leadTime, ratingText, CURRENCIES } from './model.mjs';
 import { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage, STATUSES as STATUS_OPTS, CURRENCIES as SUP_CURRENCIES, CREDIT_TYPES, LEAD_UNITS } from './form.mjs';
@@ -60,7 +60,6 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   const [list, setList] = useState({ items: [], total: 0, summary: { total: 0, statuses: [], incomplete: 0 } });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const [detailId, setDetailId] = useState(null);
   // Solo reinicia la página si la búsqueda cambió (antes, el primer disparo tras montar regresaba a la página 1).
   useEffect(() => { const task = setTimeout(() => { const next = input.trim(); if (next !== q) { setQ(next); setPage(1); } }, 300); return () => clearTimeout(task); }, [input]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -325,10 +324,10 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
               <td className="py-3 px-2 min-w-[72px]">{s.credit_type || (s.credit_days !== null && s.credit_days !== undefined) ? <><div>{show(s.credit_type)}</div>{s.credit_days !== null && s.credit_days !== undefined && <div className="text-[10px] text-slate-500 whitespace-nowrap">{Number(s.credit_days)} {tx('días', 'days')}</div>}</> : DASH}</td>
               <td className="py-3 px-2 text-center font-bold text-purple-700 whitespace-nowrap">{show(ratingText(s))}</td>
               <td className="py-3 px-2 text-center text-slate-400">{DASH}</td>
-              <td className="py-3 px-2 sticky right-0 bg-white shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)]"><div className="flex flex-col items-stretch gap-1 min-w-[76px]">
-                <button type="button" onClick={() => setDetailId(s.id)} className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-md flex items-center justify-center gap-1 border border-blue-100 cursor-pointer"><Eye className="w-3 h-3" />{tx('Ver', 'View')}</button>
-                <button type="button" onClick={() => openFicha(s.id)} className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold rounded-md flex items-center justify-center gap-1 cursor-pointer"><Edit3 className="w-3 h-3" />{tx('Ficha', 'Record')}</button>
-                <button type="button" disabled title={tx('No conviene eliminar proveedores relacionados con documentos del proceso; la baja (marcar Inactivo) se habilitará con el endpoint de escritura.', 'Suppliers linked to process documents should not be deleted; deactivation will be enabled with the write endpoint.')} className="px-2 py-1 bg-slate-100 text-slate-400 text-[10px] font-bold rounded-md flex items-center justify-center gap-1 cursor-not-allowed"><Trash2 className="w-3 h-3" />{tx('Eliminar', 'Delete')}</button>
+              <td className="py-3 px-2 sticky right-0 bg-white shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)]"><div data-testid="supplier-actions" className="flex items-center gap-2 whitespace-nowrap">
+                {/* Acciones con el diseño pedido (17 dic 2026): EDITAR · ELIMINAR; misma lógica que antes (eliminar sigue sin habilitarse). */}
+                <button type="button" data-testid="supplier-edit" onClick={() => openFicha(s.id)} title={tx('Editar la ficha del proveedor', 'Edit supplier record')} className="h-7.5 px-3 bg-[#eef3fa] hover:bg-[#dfe8f5] text-[#0b1b3d] rounded-lg flex items-center transition-colors cursor-pointer"><span className="text-xs font-black tracking-wide leading-none">{tx('EDITAR', 'EDIT')}</span></button>
+                <button type="button" data-testid="supplier-delete" disabled title={tx('Eliminar proveedores aún no está habilitado. Para darlo de baja, ábrelo con Editar y cambia su estatus a Inactivo.', 'Deleting suppliers is not enabled yet. To deactivate one, open it with Edit and set its status to Inactive.')} className="h-7.5 px-3 bg-gradient-to-r from-rose-600 to-rose-700 text-white rounded-lg flex items-center shadow-sm disabled:cursor-not-allowed"><span className="text-xs font-black tracking-wide leading-none">{tx('ELIMINAR', 'DELETE')}</span></button>
               </div></td>
             </tr>) : <tr><td colSpan={12} className="py-16 text-center"><div className="flex flex-col items-center justify-center space-y-2"><span className="text-3xl">📋</span><h4 className="text-xs font-bold text-slate-700">{tx('No se encontraron proveedores.', 'No suppliers found.')}</h4><p className="text-[11px] text-slate-400">{tx('Ajusta la búsqueda o el estatus.', 'Adjust the search or status.')}</p></div></td></tr>}
           </tbody></table></div>
@@ -436,6 +435,5 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
       </div>}
     </div>
 
-    {detailId && <DetailPanel kind="suppliers" recordId={detailId} en={en} onClose={() => setDetailId(null)} />}
   </div>;
 }

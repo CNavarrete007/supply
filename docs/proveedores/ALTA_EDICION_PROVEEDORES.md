@@ -73,4 +73,4 @@ autorización explícita, y no forma parte de esta corrección.
 | `tests/frontend/suppliers_form.test.mjs` | 4/4 |
 | `tests/suppliers_write_http_check.py` (**solo base desechable**, `SF_SYNTHETIC_WRITES=1`) | 40/40 |
 | `tests/frontend/suppliers_write_ui_e2e.cjs` (**solo base desechable**) | 36/36 |
-| `tests/frontend/suppliers_ui_e2e.cjs` (consulta) | 38/38 |
+| `tests/frontend/suppliers_ui_e2e.cjs` (consulta y botones EDITAR · ELIMINAR de la matriz; requiere los proveedores sintéticos PRV-QA-*) | 41 comprobaciones (38/38 antes del cambio de botones del 17 dic 2026) |

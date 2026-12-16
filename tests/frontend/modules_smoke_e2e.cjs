@@ -23,7 +23,7 @@ const api = p => new RegExp('/api/v1/' + p);
 const MODULES = [
   { label: 'Clientes', endpoints: ['catalogs/clients\\?', 'matrix/clients'], detail: 'catalogs/clients/[0-9a-f-]{36}', detailButton: /^(Editar|Edit)$/, detailInPage: true,
     expect: async r => (await r('/api/v1/catalogs/clients?page=1&page_size=25&q=&status=all')).items?.[0]?.name },
-  { label: 'Proveedores', endpoints: ['catalogs/suppliers\\?'], detail: 'catalogs/suppliers/[0-9a-f-]{36}',
+  { label: 'Proveedores', endpoints: ['catalogs/suppliers\\?'], detail: 'catalogs/suppliers/[0-9a-f-]{36}', detailButton: /^(EDITAR|EDIT)$/, detailInPage: true,
     expect: async r => (await r('/api/v1/catalogs/suppliers?page=1&page_size=25&q=&status=all')).items?.[0]?.name },
   // Matriz General: tarjetas por cliente; la matriz se abre con la tarjeta "Todos los clientes" (diseño clase_matriz_general).
   // En el rediseño del 17 nov 2026 el detalle se abre con el folio de la requisición ("Ver detalle de …").

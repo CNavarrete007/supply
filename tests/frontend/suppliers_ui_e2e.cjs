@@ -82,14 +82,19 @@ const waitValue = (page, v) => page.waitForFunction(x => [...document.querySelec
     await page.getByLabel('Buscar en catálogo').fill('');
     await page.getByRole('combobox', { name: 'Estatus' }).selectOption('all');
     await row.waitFor();
+    // Acciones de la matriz (diseño pedido el 17 dic 2026): EDITAR · ELIMINAR en una fila; eliminar sigue sin habilitarse.
+    const acts = row.getByTestId('supplier-actions');
+    const names = await acts.getByRole('button').evaluateAll(els => els.map(e => e.innerText.trim()));
+    check('acciones: EDITAR · ELIMINAR (sin «Ver» ni «Ficha»)', JSON.stringify(names) === JSON.stringify(['EDITAR', 'ELIMINAR']), names.join(' | '));
+    const boxes = await acts.getByRole('button').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), h: Math.round(r.height) }; }));
+    check('acciones en una sola fila y de la misma altura', boxes.length === 2 && Math.abs(boxes[0].top - boxes[1].top) <= 1 && Math.abs(boxes[0].h - boxes[1].h) <= 1, JSON.stringify(boxes));
+    const del = acts.getByTestId('supplier-delete');
+    check('ELIMINAR en rojo, deshabilitado y con la explicación (misma lógica: no se borran proveedores)', await del.isDisabled()
+      && /gradient/.test(await del.evaluate(e => getComputedStyle(e).backgroundImage)) && /cambia su estatus a Inactivo/.test(await del.getAttribute('title') || ''));
+    // «EDITAR» abre la ficha (antes «Ficha»)
     const detResp = page.waitForResponse(r => /\/api\/v1\/catalogs\/suppliers\/[0-9a-f-]{36}$/.test(r.url()));
-    await row.getByRole('button', { name: /^Ver$/ }).click();
-    check('detalle "Ver" (200)', (await detResp).status() === 200);
-    await page.getByRole('dialog').getByText('Mario Prueba').waitFor();
-    await page.getByRole('dialog').getByRole('button', { name: /^Cerrar$/ }).click();
-
-    // Ficha desde la matriz
-    await row.getByRole('button', { name: /Ficha/ }).click();
+    await acts.getByRole('button', { name: /^EDITAR$/ }).click();
+    check('«EDITAR» abre la ficha del proveedor (200)', (await detResp).status() === 200);
     await waitValue(page, 'Aceros Sintéticos del Norte');
     const v = await readonlyValues(page);
     const expected = ['PRV-QA-02', 'ACS', 'ASN010101AB1', 'Laura Ficticia', 'Mario Prueba', 'ventas@aceros.invalid', 'cxc@aceros.invalid', '+52 81 0000 0001', 'Materiales', 'Autorizado', 'MXN', 'Crédito', '30', '5', 'Días hábiles', '4.6', 'Opinión SAT vigente; ISO 9001 (sintético)'];
