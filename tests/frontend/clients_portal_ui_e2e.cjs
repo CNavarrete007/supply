@@ -196,17 +196,28 @@ const ALLOWED = [
     await tab.waitForLoadState('domcontentloaded');
     check('se abre una pestaña nueva en /portal', new URL(tab.url()).pathname === '/portal', tab.url());
     await T(tab, 'client-portal').waitFor({ timeout: 20000 });
+    check('la pestaña se marca como abierta desde el sistema y la dirección queda /portal (sin ?origen)', new URL(tab.url()).pathname === '/portal' && new URL(tab.url()).search === ''
+      && await tab.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === 'sistema', tab.url());
     check('la pestaña nueva entra con la sesión del cliente (vista del cliente QA01)', (await T(tab, 'cp-session-client').innerText()).includes('QA01') && await T(tab, 'cp-client').count() === 0);
     await T(page, 'portal-handoff').waitFor();
     check('el módulo NO muestra la vista del cliente: muestra «abierto en otra pestaña»', await T(page, 'client-portal').count() === 0
       && /abierto en otra pestaña/.test(await T(page, 'portal-handoff').innerText()) && (await T(page, 'portal-handoff-client').innerText()).includes('QA01'));
     check('la clave no queda en el módulo', await T(page, 'portal-key').count() === 0 && !(await page.content()).includes(k5.body.key));
-    check('«Abrir portal en otra pestaña» es un enlace a /portal en pestaña nueva', await T(page, 'portal-handoff-open').getAttribute('href') === '/portal' && await T(page, 'portal-handoff-open').getAttribute('target') === '_blank');
+    check('«Abrir portal en otra pestaña» es un enlace a /portal (abierto desde el sistema) en pestaña nueva', await T(page, 'portal-handoff-open').getAttribute('href') === '/portal?origen=sistema' && await T(page, 'portal-handoff-open').getAttribute('target') === '_blank');
     await shot(page, '5_pestana_interna_abierta');
-    // El cliente cierra la sesión en la otra pestaña: al volver al módulo se detecta.
+    // «Cerrar sesión» en la pestaña abierta desde el sistema: cierra la sesión del cliente y la pestaña regresa al inicio del sistema.
     const tabOut = tab.waitForResponse(r => /\/portal\/client\/logout$/.test(r.url()));
     await T(tab, 'cp-exit').click();
     check('cerrar sesión en la otra pestaña → logout 200', (await tabOut).status() === 200);
+    await tab.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
+    const homeBtn = tab.locator('aside nav button').filter({ hasText: /Inicio y Dashboard$/ }).first();
+    await homeBtn.waitFor({ timeout: 20000 });
+    check('la pestaña regresa al inicio del sistema (/, «Inicio y Dashboard» activo)', new URL(tab.url()).pathname === '/' && new URL(tab.url()).search === ''
+      && /bg-\[#1a3868\]/.test(await homeBtn.getAttribute('class') || '') && await T(tab, 'client-portal').count() === 0 && await T(tab, 'portal-login').count() === 0, tab.url());
+    check('sin sesión del cliente (401) y sin la marca de la pestaña', (await tab.request.get(UI + '/api/v1/portal/client/session')).status() === 401
+      && await tab.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === null);
+    check('«Atrás» no regresa al portal (la dirección se reemplazó)', await tab.evaluate(() => history.length) === 1);
+    await shot(tab, '5_pestana_regresa_al_inicio');
     await tab.close();
     await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await T(page, 'portal-access-message').filter({ hasText: 'ya no está activa' }).waitFor({ timeout: 10000 });

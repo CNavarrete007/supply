@@ -390,7 +390,7 @@ Pantalla `src/views/ProcessFlow.jsx` con el mismo diseño; todas las cifras fija
 
 ## Portal del Cliente (acceso del cliente)
 
-**Acceso del cliente (16 dic 2026):** la ruta pública `/portal` (y la pestaña interna) muestra `ClientPortalAccess`. El cliente escribe su número y la clave que genera el sistema en Clientes → Registro y actualización → «Portal del cliente»; con la sesión (cookie `sf_portal` HttpOnly, 8 h) ve `ClientPortal mode="client"` con **solo sus datos**, sin selector de cliente y con «Cerrar sesión». En la pestaña interna el acceso **abre `/portal` en otra pestaña del navegador** (17 dic 2026) y el módulo muestra «abierto en otra pestaña» con «Abrir portal en otra pestaña» y «Cerrar sesión del cliente». El módulo ya no muestra los avisos «Dirección para tus clientes» ni «Vista previa interna» (pedido del usuario, 17 dic 2026). La vista del cliente se adapta a celular (`RESPONSIVE_CSS` en `ClientPortal.jsx`). Clave incorrecta → mensaje genérico; 5 intentos fallidos en 15 min → bloqueo. Detalle: `docs/clientes/PORTAL_CLIENTE.md`.
+**Acceso del cliente (16 dic 2026):** la ruta pública `/portal` (y la pestaña interna) muestra `ClientPortalAccess`. El cliente escribe su número y la clave que genera el sistema en Clientes → Registro y actualización → «Portal del cliente»; con la sesión (cookie `sf_portal` HttpOnly, 8 h) ve `ClientPortal mode="client"` con **solo sus datos**, sin selector de cliente y con «Cerrar sesión». En la pestaña interna el acceso **abre `/portal` en otra pestaña del navegador** (17 dic 2026) y el módulo muestra «abierto en otra pestaña» con «Abrir portal en otra pestaña» y «Cerrar sesión del cliente». Esa pestaña (`/portal?origen=sistema`, la marca queda en su `sessionStorage` y la dirección se limpia) regresa al inicio del sistema (`/`) al «Cerrar sesión»; el cliente que entra directo a `/portal` se queda en su pantalla de acceso. El módulo ya no muestra los avisos «Dirección para tus clientes» ni «Vista previa interna» (pedido del usuario, 17 dic 2026). La vista del cliente se adapta a celular (`RESPONSIVE_CSS` en `ClientPortal.jsx`). Clave incorrecta → mensaje genérico; 5 intentos fallidos en 15 min → bloqueo. Detalle: `docs/clientes/PORTAL_CLIENTE.md`.
 
 **Vista del cliente** (diseño original, descrita aquí desde la vista previa interna del 23 nov 2026, que desde el 17 dic ya no tiene botón; su modo `preview` y los endpoints `portal/preview/...` quedan sin uso en la interfaz) muestra `ClientPortal` con el diseño original y datos de MariaDB, tal como los vería el cliente seleccionado.
 - **Encabezado**: insignia «Vista previa interna · solo lectura» y aviso.
@@ -406,7 +406,7 @@ Pantalla `src/views/ProcessFlow.jsx` con el mismo diseño; todas las cifras fija
 - **Datos retirados del código**: los datos reales de clientes y los objetos ficticios de cotización y OC (`CLIENTS_DATA`, `mockQuote`, `mockPO`), y el formato de OC para el cliente.
 - **Pruebas**:
   - `tests/frontend/portal_model.test.mjs` (4)
-  - `tests/frontend/portal_ui_e2e.cjs` (30): módulo sin avisos y vista del cliente en la pestaña nueva
+  - `tests/frontend/portal_ui_e2e.cjs` (31): módulo sin avisos, vista del cliente en la pestaña nueva y regreso al inicio del sistema al cerrar sesión
   - `tests/client_portal_http_check.py` (14)
-  - `tests/client_portal_access_http_check.py` (59) y `tests/frontend/clients_portal_ui_e2e.cjs` (76): clave, `/portal`, sesión y cierre
+  - `tests/client_portal_access_http_check.py` (59) y `tests/frontend/clients_portal_ui_e2e.cjs` (80): clave, `/portal`, sesión y cierre
 

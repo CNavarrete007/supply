@@ -3,6 +3,7 @@
 // - El módulo muestra solo el acceso (sin los avisos «Dirección para tus clientes» ni «Vista previa interna», retirados el 17 dic 2026).
 // - Una clave incorrecta se rechaza con un mensaje genérico; con la clave correcta el portal se abre en OTRA pestaña con los datos del
 //   cliente, y se comparan con lo que el servidor entrega a esa sesión (/api/v1/portal/client/me, /requisitions/{id}, /quotes/{id}).
+// - «Cerrar sesión» en esa pestaña (abierta desde el sistema) cierra la sesión del cliente y regresa al inicio del sistema (/).
 // Solo se permiten estas escrituras: inicio/cierre de sesión interno, acceso/cierre del cliente y generar/deshabilitar la clave del
 // cliente sintético elegido (al terminar se deja como estaba si estaba deshabilitado). Cualquier otra se aborta y se reporta.
 // El flujo completo de la clave (regenerar, deshabilitar, pestaña bloqueada) está en clients_portal_ui_e2e.cjs.
@@ -162,7 +163,11 @@ const ALLOWED = [
     check('móvil: la vista del cliente sin desbordamiento horizontal', await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     const out = tab.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
     await T(tab, 'cp-exit').click();
-    check('«Sign out» en la pestaña del cliente cierra la sesión (200) y vuelve al acceso', (await out).status() === 200 && await T(tab, 'portal-login').isVisible());
+    check('«Sign out» en la pestaña del cliente cierra la sesión (200)', (await out).status() === 200);
+    await tab.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
+    await tab.locator('aside nav button').first().waitFor({ timeout: 20000 });
+    check('la pestaña abierta desde el sistema regresa al inicio del sistema (/)', new URL(tab.url()).pathname === '/' && await T(tab, 'client-portal').count() === 0
+      && (await tab.request.get(UI + '/api/v1/portal/client/session')).status() === 401, tab.url());
     await page.setViewportSize({ width: 390, height: 900 });
     await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await T(page, 'portal-submit').waitFor({ timeout: 10000 });

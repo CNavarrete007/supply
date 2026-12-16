@@ -23,6 +23,34 @@ export const clientLogoUrl = client => `/api/v1/catalogs/clients/${seg(client)}/
 
 // ---- Acceso del cliente ----
 export const PORTAL_PATH = '/portal';
+// Pestaña del portal abierta DESDE EL SISTEMA (módulo «Portal del Cliente»): /portal?origen=sistema. Se recuerda en esa pestaña
+// (sessionStorage, solo una marca sin datos del cliente) y la dirección se limpia para que quede /portal. Al «Cerrar sesión» esa
+// pestaña regresa al inicio del sistema (SYSTEM_HOME; 17 dic 2026, pedido del usuario). Un cliente que entra directo a /portal
+// no tiene la marca y se queda en su pantalla de acceso (no se le manda al acceso interno).
+const ORIGIN_PARAM = 'origen';
+const ORIGIN_SYSTEM = 'sistema';
+const ORIGIN_KEY = 'sf_portal_origin';
+export const PORTAL_FROM_SYSTEM_PATH = `${PORTAL_PATH}?${ORIGIN_PARAM}=${ORIGIN_SYSTEM}`;
+export const SYSTEM_HOME = '/';
+export function takeSystemOrigin() {
+  let fromSystem = false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(ORIGIN_PARAM) === ORIGIN_SYSTEM) {
+      fromSystem = true;
+      try { window.sessionStorage.setItem(ORIGIN_KEY, ORIGIN_SYSTEM); } catch { /* sin almacenamiento: vale para esta carga */ }
+      params.delete(ORIGIN_PARAM);
+      const query = params.toString();
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    } else {
+      fromSystem = window.sessionStorage.getItem(ORIGIN_KEY) === ORIGIN_SYSTEM;
+    }
+  } catch { /* navegador sin acceso a la dirección o al almacenamiento */ }
+  return fromSystem;
+}
+export function forgetSystemOrigin() {
+  try { window.sessionStorage.removeItem(ORIGIN_KEY); } catch { /* */ }
+}
 async function csrf() {
   const response = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
   const body = await response.json().catch(() => ({}));

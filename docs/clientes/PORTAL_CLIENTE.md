@@ -42,9 +42,15 @@ Ahora funciona así, de extremo a extremo:
      (17 dic 2026, pedido del usuario). El módulo muestra «Portal del cliente abierto en otra pestaña» con el cliente, y dos
      botones: **Abrir portal en otra pestaña** y **Cerrar sesión del cliente**.
    - Si el navegador bloquea la pestaña nueva, el módulo lo avisa y el botón la abre.
+   - La pestaña que abre el módulo es `/portal?origen=sistema`; al cargar, la marca se guarda solo en esa pestaña
+     (`sessionStorage`, sin datos del cliente) y la dirección queda `/portal`.
+   - **«Cerrar sesión» en esa pestaña cierra la sesión del cliente en el servidor y la pestaña regresa al inicio del
+     sistema** (`/`, «Inicio y Dashboard»; 17 dic 2026, pedido del usuario). La dirección se reemplaza, así que «Atrás» no
+     vuelve al portal. Si el cierre falla (sin conexión), la pestaña no se va y muestra el error.
    - Al volver al módulo se comprueba si la sesión sigue activa. Si el cliente la cerró en la otra pestaña, regresa al
      formulario.
-   - En la dirección pública `/portal` la vista del cliente se abre en esa misma página, como antes.
+   - En la dirección pública `/portal` (el cliente entra directo) la vista del cliente se abre en esa misma página y
+     «Cerrar sesión» lo deja en su pantalla de acceso: nunca se le manda al acceso interno del sistema.
 
 Los clientes importados de Excel y los creados en la ficha quedan con el portal **deshabilitado**. La clave se genera solo
 desde el panel, nunca en la importación.
@@ -174,8 +180,8 @@ existe el secreto. También lo hacen `SupplyFlow-Activate-Settings.ps1` y `Suppl
 | `tests/portal_contract_check.py` (permisos PHP = `provision.py`, columnas usadas, sin DELETE, Argon2id sin vencimiento, overlay, rutas, script y arranque; estático) | 28/28 |
 | `tests/client_portal_access_http_check.py` (generar, regenerar, deshabilitar, idempotencia, Master Admin, login correcto e incorrecto, límite de intentos, alcance por cliente, cookies, cierre de sesiones; **solo base desechable**) | 59/59 |
 | `tests/client_portal_http_check.py` (endpoints de la vista previa interna, sin botón desde el 17 dic) | 14/14 |
-| `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil) | 76/76 |
-| `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés y celular; **solo base desechable**) | 30/30 |
+| `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil, «Cerrar sesión» que regresa al inicio del sistema) | 80/80 |
+| `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés, celular y regreso al inicio del sistema al cerrar sesión; **solo base desechable**) | 31/31 |
 
 ## Corrección incluida: límite de intentos del acceso interno
 
