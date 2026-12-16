@@ -182,6 +182,8 @@ Diseño de `SupplierSupply.jsx` (3 tarjetas) en modo consulta; pestaña inicial 
 - Códigos guardados se muestran tal cual; solo se traducen los conocidos (tipo y estatus).
 - Pruebas: `tests/frontend/supplies_model.test.mjs` (4), `tests/frontend/supplies_ui_e2e.cjs` (20) y `tests/supply_offerings_http_check.py` (15, solo GET).
 
+- **Sin el aviso amarillo superior (17 dic 2026, petición del usuario):** se quitó «El alta y la edición de suministros se guardan en MariaDB…»; alta y edición siguen guardando igual y el catálogo sigue sin precios.
+
 Análisis completo del frontend sin BD y plan por fases: `docs/frontend/ANALISIS_BRECHAS_ZIP_FRONTEND.md`.
 - **Registro de suministro** (12 nov 2026): **alta y edición reales sin precios, con guardado automático** (`POST/PUT /catalogs/supplier-offerings`, detalle `GET /catalogs/supplier-offerings/{id}`), matriz y resumen sincronizados y tres botones. Detalle: `docs/suministros/ALTA_EDICION_SUMINISTROS.md`. Pruebas de escritura: `tests/offerings_write_http_check.py` (30) y `tests/frontend/supplies_write_ui_e2e.cjs` (34), solo base sintética.
 
@@ -268,6 +270,7 @@ La empresa contratista de SupplyFlow es la **organización de la sesión** (`org
   edita; sin EDITAR, «Guardar» explica que registrar otras empresas sigue bloqueado. La matriz muestra el logotipo subido. Los
   formatos impresos siguen con la identidad fija. Detalle, activación (+2 permisos) y pruebas: `docs/contratista/DATOS_EMPRESA.md`
   (modelo 9, UI lectura 29, HTTP lectura 19, HTTP escritura 31, UI escritura 21).
+- **Sin el aviso amarillo superior (17 dic 2026, petición del usuario):** se quitó «Matriz de contratistas conectada a MariaDB…» (`contractors-lock`); lo que sigue bloqueado (cambiar el estatus, activar otra empresa, eliminar) se indica al pie de la matriz.
 
 ## Gestión del Contratista (conexión 19 nov 2026)
 

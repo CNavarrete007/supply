@@ -44,8 +44,8 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     check('título y explicación del diseño', head.includes('matriz de contratistas') && head.includes('cada empresa conserva sus datos generales y logotipo. selecciona una como activa para documentos y operaciones.'));
     check('"+ Nuevo contratista", buscador y filtro de estatus', await mx.getByRole('button', { name: /Nuevo contratista/ }).isVisible() && await mx.getByPlaceholder('Buscar por empresa, RFC, correo o dirección...').isVisible()
       && JSON.stringify(await mx.getByLabel('Estatus').locator('option').allInnerTexts()) === '["Todos los estatus","Activo","Inactivo"]');
-    check('sin aviso genérico de "pendiente de integración"; aviso propio de escrituras bloqueadas', await page.getByText('Módulo pendiente de integración').count() === 0 && (await page.getByTestId('contractors-lock').innerText()).includes('Con EDITAR actualizas la razón social') && (await page.getByTestId('contractors-lock').innerText()).includes('«Guardar contratista» sin EDITAR registra una empresa contratista nueva en MariaDB')
-      && !(await page.getByTestId('contractors-lock').innerText()).includes('Registrar otras empresas'));
+    check('sin aviso genérico de "pendiente de integración" ni el aviso amarillo superior (retirado a petición del usuario, 17 dic 2026)', await page.getByText('Módulo pendiente de integración').count() === 0 && await page.getByTestId('contractors-lock').count() === 0
+      && await page.getByText(/Matriz de contratistas conectada a MariaDB/).count() === 0);
     check('sin datos de demostración (CME / ISA)', !head.includes('cme estructuras') && !head.includes('isa piping'));
     const hdr = low(await mx.locator('thead').innerText());
     check('columnas del diseño', ['logo', 'empresa', 'rfc / tax id', 'contacto general', 'dirección', 'responsable', 'personal', 'estatus', 'uso', 'acciones'].every(x => hdr.includes(x)), hdr);

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Lock, RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, Plus, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, Loader2, AlertCircle, ChevronLeft, ChevronRight, Plus, CheckCircle2 } from 'lucide-react';
 import { listSupplierOfferings, getCatalogRecord, listCatalog, getSupplierOffering } from '../../catalogApi';
 import { typeLabel, statusKey, statusLabel, STATUS_TONE, leadTime, credit, supplierCommercial, supplierCards, avatarText } from './model.mjs';
 import { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage, TYPES, OTHER_TYPE, CATEGORIES as OFF_CATEGORIES, LEAD_UNITS, CREDIT_TYPES, CURRENCIES as OFF_CURRENCIES, STATUSES as OFF_STATUSES } from './form.mjs';
@@ -31,7 +31,7 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
   const en = Boolean(isEnglish || lang === 'en' || language === 'en');
   const tx = (es, e) => (en ? e : es);
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
-  const LOCK = tx('El alta y la edición de suministros se guardan en MariaDB automáticamente, con autorización, CSRF, idempotencia, control de versión y bitácora. Este catálogo no lleva precios: se registran solo con la cotización formal.', 'Creating and editing supplies is saved to MariaDB automatically, with authorization, CSRF, idempotency, version control and audit. This catalog has no prices: they are recorded only with the formal quotation.');
+  // Aviso amarillo superior retirado a petición del usuario (17 dic 2026): alta y edición ya guardan en MariaDB.
   const cards = [
     { id: 'register', emoji: '📝', title: tx('Registro de suministro', 'Supply registration'), desc: tx('Registra qué puede suministrar el proveedor y sus condiciones.', 'Record what the supplier can provide and its terms.') },
     { id: 'matrix', emoji: '📋', title: tx('Matriz de suministros', 'Supplies matrix'), desc: tx('Consulta productos, servicios, entrega y crédito.', 'View products, services, delivery and credit.') },
@@ -149,7 +149,6 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
         <div><h3 className={`text-sm font-bold tracking-tight ${active ? 'text-white' : 'text-slate-800'}`}>{c.title}</h3><p className={`text-xs mt-0.5 leading-relaxed line-clamp-2 ${active ? 'text-blue-100' : 'text-slate-400'}`}>{c.desc}</p></div>
       </button>; })}
     </div>
-    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{LOCK}</span></div>
 
     <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
       {/* TARJETA 1: Registro (alta/edición real con guardado automático; catálogo sin precios) */}

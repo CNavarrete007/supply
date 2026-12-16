@@ -36,7 +36,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const first = page.waitForResponse(r => /\/api\/v1\/catalogs\/supplier-offerings\?page=1&page_size=25/.test(r.url()));
     await page.locator('nav button').filter({ hasText: /Suministros de proveedores$/ }).click();
     check('matriz consulta suministros (200)', (await first).status() === 200);
-    check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
+    check('sin aviso de "pendiente de integración" ni el aviso amarillo superior (retirado a petición del usuario, 17 dic 2026)', await page.getByText('Módulo pendiente de integración').count() === 0
+      && await page.getByText(/El alta y la edición de suministros se guardan/).count() === 0);
     for (const t of ['Registro de suministro', 'Matriz de suministros', 'Resumen comercial']) check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
     // Diseño: primero las tarjetas por proveedor; la tabla se abre desde una tarjeta (o búsqueda/filtros).
     await page.getByTestId('supplier-cards').waitFor();
