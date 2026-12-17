@@ -43,6 +43,13 @@ final class ActionNoticeRules
      * Rutas de escritura que NUNCA notifican: iniciar/cerrar sesión (no es un formulario de datos), la propia campana (sería un ciclo)
      * y el portal del cliente (no es un usuario interno). La prueba comprueba que toda otra escritura de Routes.php tenga regla.
      */
+    /**
+     * Ediciones que se agrupan (17 dic 2026, «solo lo necesario»): si la persona guarda varias veces seguidas el mismo registro y la
+     * notificación anterior sigue sin leer (≤ 10 min), no se crea otra (guardado automático de las fichas mientras se escribe).
+     */
+    public const COALESCE = ['req.update', 'draft.update', 'cq.update', 'invoice.update', 'client.update', 'supplier.update', 'offering.update',
+        'category.update', 'contractor.update', 'mgmt.review_update', 'sq.update', 'user.update', 'role.update', 'settings.save'];
+
     public const EXCLUDED = [
         'POST api/v1/auth/login', 'POST api/v1/auth/logout', 'POST api/v1/notifications', 'POST api/v1/notifications/read',
         'POST api/v1/portal/client/login', 'POST api/v1/portal/client/logout',

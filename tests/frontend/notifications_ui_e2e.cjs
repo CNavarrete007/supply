@@ -64,7 +64,7 @@ async function login(page, email) {
       return !x.sender_name || text.includes(`De: ${x.sender_name}`);
     }));
     const ws = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
-    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'se guardan en MariaDB' : 'no está habilitado en este equipo'));
+    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Solo se notifica lo que guardas' : 'no está habilitado en este equipo'));
     check('"Ver más" solo si hay más de una página', (await T('nb-more').count() > 0) === (all.total > all.items.length));
 
     // Filtro "No leídas"
@@ -86,21 +86,21 @@ async function login(page, email) {
         `${linked.entity.kind} → ${flat(await page.locator('header').innerText()).slice(0, 80)}`);
     }
 
-    // Avisos de navegación (no se guardan, 17 dic 2026): Flujo del Proceso genera uno al cambiar de pestaña
+    // Cambiar de pestaña no notifica nada («solo lo necesario», 17 dic 2026): ni contador, ni aviso, ni sección de la sesión.
+    const unreadNow = (await api('?page=1&page_size=1')).summary.unread;
     await page.locator('nav button').filter({ hasText: /Flujo del Proceso$/ }).click();
-    await page.locator('button').filter({ hasText: 'Rutas especiales' }).first().click(); await page.waitForTimeout(300);
-    await T('nb-badge').waitFor();
-    check('aviso de la sesión suma 1 al contador', flat(await T('nb-badge').innerText()) === String(all.summary.unread + 1));
-    await T('nb-button').click(); await T('nb-local').waitFor();
-    check('sección "En esta sesión (no se guardan)"', (await T('nb-local').innerText()).toLowerCase().includes('en esta sesión (no se guardan)'));
-    check('el aviso de navegación no se envía a MariaDB (queda solo en la sesión)', (await T('nb-local-item').first().getAttribute('data-state')) === 'local'
-      && (await api('?page=1&page_size=1')).summary.unread === all.summary.unread);
+    await page.locator('button').filter({ hasText: 'Rutas especiales' }).first().click(); await page.waitForTimeout(500);
+    const shownBadge = (await T('nb-badge').count()) ? flat(await T('nb-badge').innerText()) : '0';
+    check('cambiar de pestaña (Flujo del Proceso) no suma al contador ni muestra aviso', shownBadge === (unreadNow > 99 ? '99+' : String(unreadNow)) && await T('screen-toast').count() === 0, `${shownBadge} vs ${unreadNow}`);
+    await T('nb-button').click(); await T('nb-panel').waitFor();
+    check('la campana no tiene sección «En esta sesión»', await T('nb-local').count() === 0);
+    check('MariaDB sin cambios por navegar', (await api('?page=1&page_size=1')).summary.unread === unreadNow);
     await page.mouse.click(700, 700); await page.waitForTimeout(200);
     check('clic fuera cierra el panel', await T('nb-panel').count() === 0);
 
     // Inglés
     await page.locator('header button').filter({ hasText: 'English' }).click(); await T('nb-button').click(); await T('nb-panel').waitFor();
-    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'saved in MariaDB' : 'not enabled'));
+    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Only what you save, create or delete in MariaDB' : 'not enabled'));
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     check('Escape cierra el panel', await T('nb-panel').count() === 0);
     await page.locator('header button').filter({ hasText: 'Español' }).click();

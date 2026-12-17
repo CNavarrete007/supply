@@ -131,15 +131,9 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     },
   ], [isEs]);
 
-  const handleTabChange = (tabId, tabTitle) => {
+  // Cambiar de pestaña no notifica nada (17 dic 2026, la campana solo avisa lo necesario).
+  const handleTabChange = (tabId) => {
     setActiveTab(tabId);
-    if (onNotify) {
-      onNotify(
-        isEs ? 'Módulo Contratistas' : 'Contractors Module', 
-        `${isEs ? 'Navegando a' : 'Navigating to'}: ${tabTitle}`,
-        'navigation' // aviso de navegación: no se guarda en la campana
-      );
-    }
   };
 
   const handleInputChange = (e) => {

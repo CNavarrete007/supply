@@ -120,7 +120,7 @@ async function waitBadge(page, expected, ms) {
     check('encabezados de día únicos y en orden descendente', days.length >= 1 && new Set(days).size === days.length && days.every((d, i) => i === 0 || d <= days[i - 1]), days.join(', '));
     const second = flat(await panel.getByTestId('nb-item').nth(1).innerText());
     check('debajo, la de la petición por API («Requisición … registrada»)', second.includes(`Requisición ${FOLIO} registrada`), second.slice(0, 160));
-    check('no aparece en «En esta sesión (no se guardan)»', !(await panel.getByTestId('nb-local-item').filter({ hasText: FOLIO }).count()));
+    check('sin aviso temporal duplicado: la campana ya lo tiene (ni «En esta sesión»)', await page.getByTestId('screen-toast').count() === 0 && await panel.getByTestId('nb-local').count() === 0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/campana_tiempo_real.png`, clip: await panel.boundingBox().then(b => ({ x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 })) });
     const tb2 = await waitBadge(B.page, b1 + 1, 6000);
     check('la otra sesión también la recibe (pulso)', tb2 >= 0, `${tb2} ms`);
@@ -155,7 +155,8 @@ async function waitBadge(page, expected, ms) {
     const cat2 = flat(await p2.getByTestId('nb-item').nth(1).innerText());
     check('«Categoría … eliminada» y debajo «… registrada», origen «Tu petición · Categorías»', cat1.includes(`Categoría ${res.code} eliminada`) && cat1.includes('Tu petición · Categorías')
       && cat2.includes(`Categoría ${res.code} registrada`), `${cat1.slice(0, 140)} || ${cat2.slice(0, 140)}`);
-    check('nota al pie: cada formulario de cualquier módulo', flat(await p2.innerText()).includes('Cada formulario que guardas o das de alta en cualquier módulo'));
+    check('nota al pie: solo lo que guardas y los avisos de flujo; ediciones seguidas cuentan como una', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
+      && flat(await p2.innerText()).includes('varias ediciones seguidas del mismo registro cuentan como una'));
 
     // 5) Formulario real: Clientes → «Nuevo cliente» → «Guardar cliente». La campana lo muestra al instante, sin ligarlo al cliente
     //    (así el cliente sigue sin historial y «Eliminar» funciona).

@@ -1,9 +1,9 @@
 // Campana · guardado (17 dic 2026, «Habilitar campana», «Solo a quien lo hizo») · E2E de interfaz (Chromium) contra Vite + API +
-// MariaDB SINTÉTICAS. ESCRIBE: guarda avisos propios del usuario QA y marca notificaciones como leídas. Solo datos sintéticos.
-// Comprueba: un aviso real de una pantalla (Reportes → Exportar CSV) se guarda con POST /api/v1/notifications y aparece al instante,
-// también en otra pestaña abierta; «Marcar leída» y «Marcar todas como leídas» se guardan en MariaDB; los avisos de navegación no se
-// envían; sin la cuenta notifywrite el aviso queda en «En esta sesión» con el motivo y no se ofrece marcar como leída.
-// Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/notifications_write_ui_e2e.cjs
+// MariaDB SINTÉTICAS. ESCRIBE: categorías sintéticas (su notificación propia) y marca notificaciones como leídas. Solo datos sintéticos.
+// «Solo lo necesario» (17 dic 2026): los mensajes de las pantallas (Reportes → Exportar CSV) son avisos temporales en la esquina que
+// NO se guardan ni cuentan en la campana; cambiar de pestaña o tarjeta (Flujo del Proceso, Contratista, Gestión del Contratista) no
+// notifica nada; un registro guardado (categoría) sí llega al instante, también a otra pestaña; «Marcar leída» y «Marcar todas como
+// leídas» se guardan en MariaDB; sin la cuenta notifywrite la nota lo explica y no se ofrece marcar como leída.
 const { chromium } = require('playwright');
 const path = require('path');
 
@@ -32,10 +32,17 @@ async function exportReport(page) {
   await page.locator('button[type=submit]').filter({ hasText: 'Generar reporte' }).click();
   const button = page.locator('button').filter({ hasText: 'Exportar CSV' }).first();
   await button.waitFor(); await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.includes('Exportar CSV') && !b.disabled), null, { timeout: 20000 });
-  const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/notifications') && r.request().method() === 'POST', { timeout: 20000 });
   await button.click();
-  return saved;
 }
+// Guarda (y luego elimina) una categoría sintética desde la página, como cualquier formulario (window.fetch).
+const category = (page, op, data) => page.evaluate(async ({ op, data }) => {
+  const tok = (await (await fetch('/api/v1/auth/csrf')).json()).csrf_token;
+  const h = { 'Content-Type': 'application/json', 'X-SF-CSRF': tok, 'Idempotency-Key': crypto.randomUUID() };
+  const r = op === 'create'
+    ? await fetch('/api/v1/catalogs/categories', { method: 'POST', headers: h, body: JSON.stringify({ name: data.name, description: 'Categoría sintética de la campana', status: 'active' }) })
+    : await fetch(`/api/v1/catalogs/categories/${encodeURIComponent(data.code)}`, { method: 'DELETE', headers: { ...h, 'If-Match': `"${data.version}"` } });
+  return { status: r.status, body: await r.json().catch(() => ({})), notice: r.headers.get('X-SF-Notification') };
+}, { op, data });
 
 (async () => {
   const browser = await chromium.launch();
@@ -49,7 +56,7 @@ async function exportReport(page) {
   try {
     await login(page);
     const status = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
-    check('write-status: guardado habilitado (7 permisos, destinatario = quien lo hizo)', status.enabled === true && status.expected_grants === 7 && status.recipients === 'self', JSON.stringify(status));
+    check('write-status: guardado habilitado (7 permisos, destinatario = quien lo hizo, solo eventos)', status.enabled === true && status.expected_grants === 7 && status.recipients === 'self' && status.shows === 'events', JSON.stringify(status));
     await page.waitForTimeout(800);
     const before = await api('?page=1&page_size=1');
     check('contador inicial = no leídas en MariaDB', await badge(page) === before.summary.unread, `${await badge(page)} vs ${before.summary.unread}`);
@@ -58,52 +65,66 @@ async function exportReport(page) {
     const page2 = await context.newPage(); page2.on('pageerror', e => jsErrors.push(String(e)));
     await page2.goto(UI + '/'); await page2.locator('nav button').first().waitFor({ timeout: 20000 }); await page2.waitForTimeout(800);
 
-    // 1. Aviso real de una pantalla: Reportes → Exportar CSV.
-    const res = await exportReport(page);
-    const body = await res.json();
-    check('Exportar CSV guarda su aviso: POST /api/v1/notifications → 201', res.status() === 201 && body.notification?.type === 'session.info' && body.notification.title === 'Exportar CSV', `${res.status()} ${JSON.stringify(body).slice(0, 200)}`);
-    const id = body.notification?.id;
-    await page.waitForTimeout(400);
+    // 1. Mensaje de una pantalla (Reportes → Exportar CSV): aviso temporal en la esquina; no se guarda ni cuenta en la campana.
+    const postsBefore = posts.length;
+    await exportReport(page);
+    const toast = T('screen-toast').first();
+    await toast.waitFor({ timeout: 5000 });
+    check('Exportar CSV: aviso temporal en la esquina con el resultado', flat(await toast.innerText()).includes('Exportar CSV') && flat(await toast.innerText()).includes('Se exportaron'), flat(await toast.innerText()));
+    await page.waitForTimeout(800);
+    check('…sin guardarlo en MariaDB (ningún POST /api/v1/notifications)', posts.length === postsBefore, posts.slice(postsBefore).join(', '));
+    const afterCsv = await api('?page=1&page_size=1');
+    check('…ni contarlo en la campana (contador y MariaDB sin cambios)', await badge(page) === before.summary.unread && afterCsv.summary.total === before.summary.total, `${await badge(page)} ${JSON.stringify(afterCsv.summary)}`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'campana_1_aviso_temporal.png') });
+    await page.waitForFunction(() => !document.querySelector('[data-testid="screen-toast"]'), null, { timeout: 7000 }).catch(() => {});
+    check('el aviso temporal desaparece solo (≤ 6 s)', await T('screen-toast').count() === 0);
+
+    // 2. Cambiar de pestaña o tarjeta no notifica nada.
+    await page.locator('nav button').filter({ hasText: /Flujo del Proceso$/ }).click();
+    await page.locator('button').filter({ hasText: 'Rutas especiales' }).first().click(); await page.waitForTimeout(300);
+    await page.locator('nav button').filter({ hasText: /^.*Contratista$/ }).first().click(); await page.waitForTimeout(300);
+    const ctTabs = page.locator('main button').filter({ hasText: /Matriz de contratistas/ });
+    if (await ctTabs.count()) { await ctTabs.first().click(); await page.waitForTimeout(300); }
+    await page.locator('nav button').filter({ hasText: /Gestión del Contratista$/ }).first().click(); await page.waitForTimeout(300);
+    const gmTab = page.locator('main button').filter({ hasText: /Matriz|Estrategia/ });
+    if (await gmTab.count()) { await gmTab.first().click(); await page.waitForTimeout(500); }
+    check('navegación (Flujo del Proceso, Contratista, Gestión del Contratista): sin aviso temporal', await T('screen-toast').count() === 0);
+    check('…sin cambio en el contador ni escrituras', await badge(page) === before.summary.unread && posts.length === postsBefore, `${await badge(page)} ${posts.slice(postsBefore).join(', ')}`);
+    await T('nb-button').click(); await T('nb-panel').waitFor();
+    check('la campana ya no tiene «En esta sesión»', await T('nb-local').count() === 0 && !flat(await T('nb-panel').innerText()).includes('En esta sesión'));
+    check('nota: solo lo que guardas y los avisos de flujo; cambiar de pestaña no notifica', flat(await T('nb-note').innerText()).includes('Solo se notifica lo que guardas')
+      && flat(await T('nb-note').innerText()).includes('Cambiar de pestaña no notifica'));
+    await page.keyboard.press('Escape');
+
+    // 3. Un registro guardado sí llega al instante (y a la otra pestaña).
+    const name = `Campana guardado ${Date.now().toString(36)}`;
+    const made = await category(page, 'create', { name });
+    check('categoría guardada: 201 con X-SF-Notification', made.status === 201 && !!made.notice, JSON.stringify(made).slice(0, 200));
+    await page.waitForTimeout(600);
     check('el contador sube 1 al instante', await badge(page) === before.summary.unread + 1, `${await badge(page)}`);
-    const after = await api('?page=1&page_size=5');
-    check('MariaDB: total +1 y no leídas +1 (sin duplicados)', after.summary.total === before.summary.total + 1 && after.summary.unread === before.summary.unread + 1, JSON.stringify(after.summary));
-    check('MariaDB: la notificación es del usuario en sesión, sin documento ligado', after.items[0]?.id === id && after.items[0].entity === null && after.items[0].sender_name && after.items[0].message.startsWith('Se exportaron'), JSON.stringify(after.items[0]).slice(0, 200));
     await page2.waitForTimeout(1500);
     check('otra pestaña abierta se actualiza sola (sin recargar)', await badge(page2) === before.summary.unread + 1, `${await badge(page2)}`);
-
     await T('nb-button').click(); await T('nb-panel').waitFor();
     const first = T('nb-item').first();
-    check('el aviso aparece primero en la campana como «Aviso de tu sesión», no leído', (await first.getAttribute('data-kind')) === 'session' && (await first.getAttribute('data-read')) === '0'
-      && flat(await first.innerText()).includes('Exportar CSV') && flat(await first.innerText()).includes('Aviso de tu sesión'));
-    check('no queda en «En esta sesión» (ya está en MariaDB)', await T('nb-local').count() === 0);
-    check('nota: se guarda en MariaDB y solo tú las ves', flat(await T('nb-note').innerText()).includes('se guardan en MariaDB'));
-    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'campana_1_aviso_guardado.png') });
+    await page.waitForFunction(code => document.querySelector('[data-testid="nb-item"]')?.innerText.includes(code), made.body.code, { timeout: 5000 }).catch(() => {});
+    check('aparece primero: «Categoría … registrada», «Tu petición · Categorías», no leída', (await first.getAttribute('data-kind')) === 'action' && (await first.getAttribute('data-read')) === '0'
+      && flat(await first.innerText()).includes(`Categoría ${made.body.code} registrada`) && flat(await first.innerText()).includes('Tu petición · Categorías'), flat(await first.innerText()).slice(0, 160));
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'campana_2_registro_guardado.png') });
 
-    // 2. Marcar leída (una).
+    // 4. Marcar leída (una).
     const readRes = page.waitForResponse(r => r.url().endsWith('/api/v1/notifications/read') && r.request().method() === 'POST');
     await first.getByTestId('nb-read').click();
     const rr = await readRes; const rb = await rr.json();
     check('«Marcar leída» → POST /notifications/read 200, 1 actualizada', rr.status() === 200 && rb.updated === 1, JSON.stringify(rb));
     await page.waitForTimeout(300);
     check('la notificación queda leída en la lista y sin el botón', (await first.getAttribute('data-read')) === '1' && await first.getByTestId('nb-read').count() === 0);
-    const afterRead = await api('?page=1&page_size=1');
-    check('MariaDB: no leídas vuelve al valor inicial', afterRead.summary.unread === before.summary.unread, JSON.stringify(afterRead.summary));
-    check('el contador baja 1', await badge(page) === before.summary.unread, `${await badge(page)}`);
+    check('el contador vuelve al valor inicial', await badge(page) === before.summary.unread && (await api('?page=1&page_size=1')).summary.unread === before.summary.unread, `${await badge(page)}`);
     await page.keyboard.press('Escape');
 
-    // 3. Aviso de navegación: no se envía a la API y se queda en la sesión.
-    const postsBefore = posts.length;
-    await page.locator('nav button').filter({ hasText: /Flujo del Proceso$/ }).click();
-    await page.locator('button').filter({ hasText: 'Rutas especiales' }).first().click(); await page.waitForTimeout(800);
-    check('aviso de navegación (Flujo del Proceso): no se guarda', posts.length === postsBefore, posts.slice(postsBefore).join(', '));
-    await T('nb-button').click(); await T('nb-local').waitFor();
-    check('…y aparece en «En esta sesión (no se guardan)»', flat(await T('nb-local').innerText()).toLowerCase().includes('en esta sesión (no se guardan)')
-      && (await T('nb-local-item').first().getAttribute('data-state')) === 'local');
-
-    // 4. Marcar todas como leídas.
-    await page.keyboard.press('Escape');
-    await exportReport(page); await page.waitForTimeout(400);
-    check('segundo aviso guardado', (await api('?page=1&page_size=1')).summary.unread >= 1);
+    // 5. Marcar todas como leídas.
+    const gone = await category(page, 'delete', { code: made.body.code, version: made.body.version });
+    check('categoría eliminada: 200 con su notificación', gone.status === 200 && !!gone.notice, JSON.stringify(gone).slice(0, 200));
+    await page.waitForTimeout(500);
     await T('nb-button').click(); await T('nb-panel').waitFor();
     const allRes = page.waitForResponse(r => r.url().endsWith('/api/v1/notifications/read') && r.request().method() === 'POST');
     await T('nb-read-all').click();
@@ -112,31 +133,23 @@ async function exportReport(page) {
     await page.waitForTimeout(400);
     check('sin contador y sin botón «Marcar todas»', await page.getByTestId('nb-badge').count() === 0 && await T('nb-read-all').count() === 0);
     check('MariaDB: 0 sin leer', (await api('?status=unread&page=1&page_size=1')).total === 0);
-    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'campana_2_todas_leidas.png') });
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'campana_3_todas_leidas.png') });
     await page.keyboard.press('Escape');
     await page2.close();
 
-    // 5. Sin la cuenta notifywrite: el aviso queda en la sesión con el motivo; no se ofrece marcar como leída.
+    // 6. Sin la cuenta notifywrite: la nota lo explica y no se ofrece marcar como leída; los mensajes de pantalla siguen siendo temporales.
     const ctx3 = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
     const p3 = await ctx3.newPage(); p3.on('pageerror', e => jsErrors.push(String(e)));
     await ctx3.route('**/api/v1/notifications/write-status', route => route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ enabled: false, code: 'NOTIFY_WRITE_NOT_PROVISIONED', expected_grants: 7, missing_grants: [] }) }));
-    await ctx3.route('**/api/v1/notifications', route => route.request().method() === 'POST'
-      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'NOTIFY_WRITE_NOT_PROVISIONED', message: 'El guardado de la campana no está habilitado en este equipo (falta la cuenta notifywrite: overlay compose.supply-notifywrite.yml y su secreto). No se guardó nada.' } }) })
-      : route.continue());
     await login(p3);
-    const unreadBefore = (await (await p3.request.get(UI + '/api/v1/notifications?page=1&page_size=1')).json()).summary.unread;
-    const r3 = await exportReport(p3);
-    check('sin cuenta: el servidor responde 503 NOTIFY_WRITE_NOT_PROVISIONED', r3.status() === 503);
-    await p3.waitForTimeout(500);
-    await p3.getByTestId('nb-button').click(); await p3.getByTestId('nb-local').waitFor();
-    const unsaved = p3.getByTestId('nb-local-item').first();
-    check('el aviso queda en «En esta sesión» marcado «No se guardó en MariaDB» con el motivo', (await unsaved.getAttribute('data-state')) === 'unsaved'
-      && flat(await unsaved.innerText()).includes('No se guardó en MariaDB') && flat(await unsaved.innerText()).includes('no está habilitado'));
-    check('cuenta en el contador (MariaDB + sesión)', await badge(p3) === unreadBefore + 1, `${await badge(p3)} vs ${unreadBefore + 1}`);
+    await exportReport(p3);
+    await p3.getByTestId('screen-toast').first().waitFor({ timeout: 5000 });
+    check('sin cuenta: Exportar CSV muestra su aviso temporal', flat(await p3.getByTestId('screen-toast').first().innerText()).includes('Exportar CSV'));
+    await p3.getByTestId('nb-button').click(); await p3.getByTestId('nb-panel').waitFor();
     check('nota: explica que el guardado no está habilitado (cuenta notifywrite)', flat(await p3.getByTestId('nb-note').innerText()).includes('no está habilitado en este equipo'));
-    check('sin botones «Marcar leída» de MariaDB', await p3.getByTestId('nb-read').count() === 0);
-    if (SHOTS) await p3.screenshot({ path: path.join(SHOTS, 'campana_3_sin_cuenta.png') });
+    check('sin «En esta sesión» ni botones «Marcar leída»', await p3.getByTestId('nb-local').count() === 0 && await p3.getByTestId('nb-read').count() === 0);
+    if (SHOTS) await p3.screenshot({ path: path.join(SHOTS, 'campana_4_sin_cuenta.png') });
     await ctx3.close();
   } catch (err) {
     check('ejecución sin excepciones', false, String(err).slice(0, 400));

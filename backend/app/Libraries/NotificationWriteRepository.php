@@ -38,6 +38,8 @@ final class NotificationWriteRepository
     public const MAX_IDS = 100;
     /** Tope de seguridad de notificaciones de peticiones (action.*) por persona y minuto; cada una corresponde a una escritura real. */
     public const ACTION_PER_MINUTE = 120;
+    /** Ediciones seguidas del mismo registro con su notificación aún sin leer: una sola notificación en esta ventana. */
+    public const COALESCE_MINUTES = 10;
     private const ENDPOINT = 'notifications.create';
     private const ACCOUNT_REJECTED_ERRNO = [1044, 1045, 1698];
     private mysqli $db;
@@ -167,7 +169,7 @@ final class NotificationWriteRepository
     /** @return array{total:int,unread:int} */
     private function summary(int $org, int $user): array
     {
-        $c = $this->one('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread FROM notifications WHERE organization_id=? AND recipient_user_id=?', [$org, $user]) ?? [];
+        $c = $this->one('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . NotificationReadRepository::VISIBLE, [$org, $user]) ?? [];
         return ['total' => (int) ($c['total'] ?? 0), 'unread' => (int) ($c['unread'] ?? 0)];
     }
 
@@ -236,9 +238,13 @@ final class NotificationWriteRepository
      * Campana en tiempo real (17 dic 2026): notificación PROPIA de una petición que terminó bien (tipo action.<área>, destinatario =
      * remitente = quien la hizo, documento ligado opcional). La crea el filtro ActionNotice después de la escritura; no usa
      * Idempotency-Key propia porque las repeticiones de la petición original (replayed) no llegan aquí. Tope de seguridad por persona.
-     * @return array{id:string,type:string,created_at:string}
+     *
+     * Ediciones seguidas (17 dic 2026, «solo lo necesario»): con $coalesce, si la notificación más reciente de la persona es la misma
+     * (tipo, título y documento), sigue sin leer y tiene menos de COALESCE_MINUTES, no se crea otra (p. ej. el guardado automático de
+     * una ficha mientras se escribe): se devuelve la existente con coalesced = true.
+     * @return array{id:string,type:string,created_at:string,coalesced:bool}
      */
-    public function createAction(int $org, int $actor, string $area, string $title, string $message, ?int $entityId): array
+    public function createAction(int $org, int $actor, string $area, string $title, string $message, ?int $entityId, bool $coalesce = false): array
     {
         if (! preg_match('/^[a-z_]{1,40}$/D', $area)) {
             throw new NotificationConflict('INVALID_AREA', 'Área de notificación no válida.', 422);
@@ -246,6 +252,14 @@ final class NotificationWriteRepository
         $type = 'action.' . $area;
         $title = mb_substr(trim($title), 0, 255);
         $message = mb_substr(trim($message), 0, 2000);
+        if ($coalesce) {
+            $last = $this->one('SELECT public_id,notification_type,title,entity_id,is_read,created_at,created_at>=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL ' . self::COALESCE_MINUTES . ' MINUTE) AS fresh
+                FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . NotificationReadRepository::VISIBLE . ' ORDER BY created_at DESC,id DESC LIMIT 1', [$org, $actor]);
+            if ($last && (int) $last['is_read'] === 0 && (int) $last['fresh'] === 1 && $last['notification_type'] === $type && (string) $last['title'] === $title
+                && ($last['entity_id'] === null ? null : (int) $last['entity_id']) === $entityId) {
+                return ['id' => (string) $last['public_id'], 'type' => $type, 'created_at' => (string) $last['created_at'], 'coalesced' => true];
+            }
+        }
         $recent = $this->one("SELECT COUNT(*) AS n FROM notifications WHERE organization_id=? AND recipient_user_id=? AND sender_user_id=? AND notification_type LIKE 'action.%'
             AND created_at>=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 MINUTE)", [$org, $actor, $actor]) ?? [];
         if ((int) ($recent['n'] ?? 0) >= self::ACTION_PER_MINUTE) {
@@ -255,7 +269,7 @@ final class NotificationWriteRepository
         $now = (string) ($this->one('SELECT UTC_TIMESTAMP(6) AS n')['n'] ?? gmdate('Y-m-d H:i:s.000000'));
         $this->exec('INSERT INTO notifications (organization_id,public_id,recipient_user_id,sender_user_id,entity_id,notification_type,title,message,created_at,is_read) VALUES (?,?,?,?,?,?,?,?,?,0)',
             [$org, $public, $actor, $actor, $entityId, $type, $title, $message === '' ? null : $message, $now]);
-        return ['id' => $public, 'type' => $type, 'created_at' => $now];
+        return ['id' => $public, 'type' => $type, 'created_at' => $now, 'coalesced' => false];
     }
 
     /**

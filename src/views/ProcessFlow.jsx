@@ -43,16 +43,9 @@ export function ProcessFlow({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     return val || '-';
   };
 
-  // Función para cambiar de sub-tab y notificar si se requiere
-  const handleTabChange = (tabId, tabTitle) => {
+  // Cambiar de sección no notifica nada (17 dic 2026, la campana solo avisa lo necesario).
+  const handleTabChange = (tabId) => {
     setActiveSubTab(tabId);
-    if (onNotify) {
-      onNotify(
-        isEs ? 'Flujo de Proceso' : 'Process Flow', 
-        isEs ? `Visualizando sección: ${tabTitle}` : `Viewing section: ${tabTitle}`,
-        'navigation' // aviso de navegación: no se guarda en la campana
-      );
-    }
   };
 
   const tabs = [

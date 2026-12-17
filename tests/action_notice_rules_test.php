@@ -146,5 +146,23 @@ $model = file_get_contents(__DIR__ . '/../src/views/notifications/model.mjs');
 $noLabel = array_values(array_filter(array_keys(ActionNoticeRules::AREAS), static fn ($k) => ! preg_match('/^\s*' . $k . ": \\['/m", $model)));
 $check('la campana (model.mjs) tiene etiqueta para cada área', $noLabel === [], implode(', ', $noLabel));
 
+// Solo lo necesario (17 dic 2026): las ediciones que se agrupan existen, son ediciones (no altas, eliminaciones ni decisiones) y sus
+// títulos no llevan la versión (si la llevaran, dos ediciones seguidas nunca serían «la misma»).
+$codes = array_map(static fn ($r) => $r['code'], ActionNoticeRules::all());
+$check('ediciones agrupadas: 14 códigos, todos con regla y sin repetir', count(ActionNoticeRules::COALESCE) === 14 && count(array_unique(ActionNoticeRules::COALESCE)) === 14
+    && array_diff(ActionNoticeRules::COALESCE, $codes) === [], implode(', ', array_diff(ActionNoticeRules::COALESCE, $codes)));
+$check('ediciones agrupadas: solo ediciones o guardado de configuración', array_filter(ActionNoticeRules::COALESCE, static fn ($c) => ! preg_match('/\.(update|review_update|save)$/', $c)) === []);
+$noVer = [];
+foreach (ActionNoticeRules::all() as $r) {
+    if (in_array($r['code'], ActionNoticeRules::COALESCE, true)) {
+        $t = ActionNoticeRules::text(['area' => $r['area'], 'code' => $r['code'], 'prefer' => 'none', 'ids' => [], 'role' => null, 'param' => 'x'], 'DOC-1',
+            ['name' => 'N', 'legal_name' => 'N', 'code' => 'C-1'], ['code' => 'C-1', 'name' => 'N', 'version' => 7, 'tab' => 'email', 'saved' => true]);
+        if (preg_match('/versi[oó]n|\bv7\b|\b7\b/u', $t['title'])) {
+            $noVer[] = $r['code'] . ': ' . $t['title'];
+        }
+    }
+}
+$check('ediciones agrupadas: el título no lleva la versión', $noVer === [], implode(' | ', $noVer));
+
 printf("\nReglas de la campana en tiempo real: %d/%d PASS\n", $pass, $pass + $fail);
 exit($fail === 0 ? 0 : 1);

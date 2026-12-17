@@ -143,8 +143,6 @@ const translations = {
       groupedMsg: "Partidas agrupadas por categoría correctamente.",
       lotCreatedTitle: "Lote Creado",
       lotCreatedMsg: "Se creó el {title} correctamente.",
-      navTitle: "Gestión del Contratista",
-      navMsg: "Navegando a: {title}",
       valSavedTitle: "Validación Guardada",
       valSavedMsg: "Evaluación registrada con éxito para el folio {folio}",
       stratSavedTitle: "Estrategia Guardada",
@@ -271,8 +269,6 @@ const translations = {
       groupedMsg: "Items successfully grouped by category.",
       lotCreatedTitle: "Lot Created",
       lotCreatedMsg: "{title} created successfully.",
-      navTitle: "Contractor Management",
-      navMsg: "Navigating to: {title}",
       valSavedTitle: "Validation Saved",
       valSavedMsg: "Evaluation successfully registered for folio {folio}",
       stratSavedTitle: "Strategy Saved",
@@ -288,11 +284,9 @@ export const ContractorManagement = ({ quotes = [], onNavigate = () => {}, onNot
   const [activeTab, setActiveTab] = useState('register');
   const [valEdit, setValEdit] = useState(null); // tarjeta 3 → "Editar" abre la tarjeta 1 en modo edición
   const [startReq, setStartReq] = useState(null); // tarjeta 4 → Validar / Estrategia preseleccionan la requisición
-  const handleTabChange = (tabId, tabTitle) => {
+  // Cambiar de pestaña no notifica nada (17 dic 2026, la campana solo avisa lo necesario).
+  const handleTabChange = (tabId) => {
     setActiveTab(tabId);
-    if (onNotify) {
-      onNotify(t.notifs.navTitle, t.notifs.navMsg.replace('{title}', tabTitle), 'navigation'); // aviso de navegación: no se guarda en la campana
-    }
   };
 
   const tabs = [

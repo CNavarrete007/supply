@@ -19,8 +19,9 @@ import { ReceptionModule as ReceptionDelivery } from './views/reception/Receptio
 import { InvoiceModule as Invoice } from './views/invoices/InvoiceModule';
 import { OperationalServices } from './views/OperationalServices';
 import { NotificationBell } from './views/notifications/NotificationBell';
-import { installActionWatcher, lastActionNotice, saveNotice } from './views/notifications/api';
-import { coveredByAction, isNavigationNotice } from './views/notifications/model.mjs';
+import { ScreenToasts } from './views/notifications/ScreenToasts';
+import { installActionWatcher, lastActionNotice } from './views/notifications/api';
+import { coveredByAction, isNavigationNotice, noticeKind } from './views/notifications/model.mjs';
 
 // Campana en tiempo real (17 dic 2026): detecta en cualquier respuesta la notificación que el servidor guardó para una petición.
 installActionWatcher();
@@ -56,7 +57,7 @@ export default function App() {
     return () => { active = false; window.removeEventListener('sf-session-user-changed', refresh); };
   }, []);
 
-  const [notifications, setNotifications] = useState([]);
+  const [toasts, setToasts] = useState([]);
   const [language, setLanguage] = useState('es');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
@@ -145,34 +146,20 @@ export default function App() {
     setActiveTab(firstAllowedTab(navigationMenu, user.access) || 'dashboard');
   };
 
-  // Avisos de las pantallas (onNotify): desde el 17 dic 2026 se guardan en MariaDB como notificaciones propias del usuario en
-  // sesión («Habilitar campana», «Solo a quien lo hizo»). Mientras se guardan cuentan en la campana; si no se pueden guardar
-  // (cuenta notifywrite sin activar, sin conexión, límite) quedan en «En esta sesión». Los de navegación nunca se guardan.
-  const localSeq = React.useRef(0);
+  // Avisos de las pantallas (onNotify) — «solo lo necesario» (17 dic 2026): la campana notifica únicamente lo que el servidor guardó
+  // (tus altas, cambios y eliminaciones, action.*) y los avisos de flujo dirigidos a ti. Los mensajes de una pantalla se muestran un
+  // momento en la esquina (ScreenToasts) y desaparecen; no se guardan en MariaDB ni cuentan en la campana. Los de navegación (cambiar de
+  // pestaña o tarjeta) no se muestran, y si la petición que acaba de terminar ya quedó en la campana, su aviso de éxito tampoco.
+  const toastSeq = React.useRef(0);
+  const closeToast = React.useCallback((id) => setToasts((prev) => prev.filter(t => t.id !== id)), []);
   const pushNotification = (title, desc, kind) => {
-    // La petición que acaba de terminar ya quedó en la campana como notificación del servidor (action.*): no se duplica.
-    if (!isNavigationNotice(kind) && coveredByAction(kind, lastActionNotice())) return;
-    localSeq.current += 1;
-    const id = `local-${Date.now()}-${localSeq.current}`;
-    const navigation = isNavigationNotice(kind);
-    const newNotif = {
-      id,
-      title,
-      desc,
-      read: false,
-      state: navigation ? 'local' : 'saving',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    setNotifications((prev) => [newNotif, ...prev]);
-    if (navigation) return;
-    saveNotice(title, desc, kind).then(
-      () => setNotifications((prev) => prev.filter(n => n.id !== id)),
-      (err) => setNotifications((prev) => prev.map(n => (n.id === id ? { ...n, state: 'unsaved', reason: err?.code === 'NOTIFY_WRITE_PAUSED' || /no está habilitado/.test(err?.message || '') ? 'el guardado de la campana no está habilitado en este equipo' : (err?.message || '') } : n))),
-    );
-  };
-
-  const markAllAsRead = () => {
-    setNotifications((prev) => prev.map(n => ({ ...n, read: true })));
+    if (isNavigationNotice(kind) || !title) return;
+    if (coveredByAction(kind, lastActionNotice())) return;
+    toastSeq.current += 1;
+    const id = `toast-${Date.now()}-${toastSeq.current}`;
+    const k = noticeKind(kind);
+    setToasts((prev) => [{ id, title, desc: desc || '', kind: k }, ...prev].slice(0, 3));
+    setTimeout(() => closeToast(id), k === 'error' || k === 'warning' ? 8000 : 5000);
   };
 
   const handleLogout = async () => {
@@ -182,7 +169,7 @@ export default function App() {
       await endSession();
       setIsAuthenticated(false);
       setUserSession(null);
-      setNotifications([]);
+      setToasts([]);
       localStorage.removeItem('grupo_gerez_session');
       localStorage.removeItem('selected_portal_client');
       setActiveTab('dashboard');
@@ -335,11 +322,9 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Campana: notificaciones del usuario en MariaDB (solo lectura) + avisos de esta sesión */}
+            {/* Campana: solo eventos guardados en MariaDB (tus peticiones y avisos de flujo dirigidos a ti) */}
             <NotificationBell
               language={language}
-              local={notifications}
-              onMarkLocalRead={markAllAsRead}
               onNavigate={(tab) => handleNavigate(tab)}
             />
 
@@ -568,6 +553,7 @@ export default function App() {
           )}
         </main>
       </div>
+      <ScreenToasts toasts={toasts} onClose={closeToast} language={language} />
     </div>
   );
 }

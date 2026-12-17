@@ -107,7 +107,10 @@ try:
     n = a.get('notification') or {}
     check('aviso propio → 201 con tipo session.warning, título recortado y no leído', st == 201 and n.get('type') == 'session.warning' and n.get('title') == f'QA campana {tag}'
           and n.get('message') == 'Línea 1\nLínea 2 · sintético' and n.get('is_read') is False and a.get('replayed') is False and re.fullmatch(r'[0-9a-f-]{36}', n.get('id', '')), json.dumps(a)[:300])
-    check('respuesta con el resumen del servidor (total y no leídas)', set(a.get('summary', {})) == {'total', 'unread'} and a['summary']['total'] == total0 + 1)
+    # Solo eventos (17 dic 2026): los avisos de pantalla (session.*) ya no se muestran ni cuentan en la campana; el resumen es el visible.
+    visible = sql(f"SELECT COUNT(*),COALESCE(SUM(is_read=0),0) FROM notifications WHERE recipient_user_id={me_id} AND notification_type NOT LIKE 'session.%'")[0]
+    check('respuesta con el resumen visible de la campana (sin avisos de pantalla)', set(a.get('summary', {})) == {'total', 'unread'}
+          and a['summary'] == {'total': int(visible[0]), 'unread': int(visible[1])}, json.dumps(a.get('summary')))
     st2, b = me.notice(body, key)
     check('reintento con la misma clave → 200, replayed y la misma notificación', st2 == 200 and b.get('replayed') is True and b.get('notification', {}).get('id') == n.get('id'), json.dumps(b)[:200])
     check('misma clave con otro contenido → 409 IDEMPOTENCY_CONFLICT', code(me.notice({'title': 'otro'}, key)) == 'IDEMPOTENCY_CONFLICT')
@@ -118,7 +121,9 @@ try:
     check('MariaDB: Idempotency-Key registrada como terminada (201)', idem == [['done', '201']], str(idem))
     st, mine = me.call(N + '?page=1&page_size=5')
     first = (mine.get('items') or [{}])[0]
-    check('GET: aparece primero, con remitente y sin documento ligado', first.get('id') == n.get('id') and first.get('type') == 'session.warning' and first.get('sender_name') and first.get('entity') is None)
+    st, every = me.call(N + '?page=1&page_size=50')
+    check('GET: el aviso de pantalla no aparece en la campana (solo eventos), aunque la fila sigue en MariaDB',
+          st == 200 and all(x['id'] != n.get('id') and not str(x.get('type', '')).startswith('session.') for x in every['items']) and first.get('id') != n.get('id'))
     st, theirs = other.call(N + '?page=1&page_size=50')
     check('aislamiento: el otro usuario no la ve', st == 200 and all(x['id'] != n.get('id') for x in theirs['items']))
 

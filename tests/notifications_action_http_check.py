@@ -79,8 +79,9 @@ check('pulso sin sesión: 401', st == 401 and body.get('error', {}).get('code') 
 
 a = Session(API, USER); b = Session(API, OTHER)
 st, ws, _ = a.get('/api/v1/notifications/write-status')
-check('write-status: guardado activo, 16 áreas, 63 peticiones y pulso de 3 s', st == 200 and ws.get('enabled') and len(ws.get('actions', {}).get('areas', [])) == 16
-      and ws.get('actions', {}).get('endpoints') == 63 and ws.get('pulse_seconds') == 3, json.dumps(ws.get('actions'), ensure_ascii=False))
+check('write-status: guardado activo, 16 áreas, 63 peticiones, solo eventos, ediciones agrupadas (14 · 10 min) y pulso de 3 s', st == 200 and ws.get('enabled')
+      and len(ws.get('actions', {}).get('areas', [])) == 16 and ws.get('actions', {}).get('endpoints') == 63 and ws.get('shows') == 'events'
+      and ws.get('actions', {}).get('coalesce') == {'codes': 14, 'minutes': 10} and ws.get('pulse_seconds') == 3, json.dumps(ws.get('actions'), ensure_ascii=False))
 st, body, _ = a.get('/api/v1/notifications/pulse?x=1')
 check('pulso con parámetros: 422', st == 422, st)
 st, p0, _ = a.get('/api/v1/notifications/pulse'); _, q0, _ = b.get('/api/v1/notifications/pulse')
@@ -174,6 +175,23 @@ if st == 201:
     leak = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title LIKE '%{secret}%' OR message LIKE '%{secret}%';") if secret else [['?']]
     check('clave del portal: notificación propia SIN la clave (ni en MariaDB)', st == 201 and len(secret) >= 12 and npk and npk['title'] == f'Portal del cliente {code}: clave generada'
           and secret not in json.dumps(npk) and leak[0][0] == '0', f"{st} {leak} {json.dumps(npk, ensure_ascii=False)}")
+    # Solo lo necesario (17 dic 2026): varias ediciones seguidas del mismo registro, con su notificación sin leer, cuentan como una.
+    def put_client(notes):
+        _, cur0, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
+        v0 = (cur0.get('item') or cur0).get('version')
+        return a.call('PUT', f"/api/v1/catalogs/clients/{cl['id']}", {**cbody, 'notes': notes}, ifm=v0)
+    st1, _, h1 = put_client('Edición 1 de la campana')
+    st2, _, h2 = put_client('Edición 2 de la campana')
+    st3, _, h3 = put_client('Edición 3 de la campana')
+    upd = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title='Cliente {code} actualizado';")[0][0]
+    check('ediciones seguidas: la 1.ª notifica y las siguientes se agrupan en la misma (coalesced, una sola fila)',
+          st1 == st2 == st3 == 200 and hdr(h1, 'X-SF-Notification-Status') == 'saved' and hdr(h2, 'X-SF-Notification-Status') == 'coalesced'
+          and hdr(h3, 'X-SF-Notification-Status') == 'coalesced' and hdr(h1, 'X-SF-Notification') == hdr(h2, 'X-SF-Notification') == hdr(h3, 'X-SF-Notification') and upd == '1',
+          f"{st1} {st2} {st3} {hdr(h1, 'X-SF-Notification-Status')} {hdr(h2, 'X-SF-Notification-Status')} {upd}")
+    a.call('POST', '/api/v1/notifications/read', {'ids': [hdr(h1, 'X-SF-Notification')]})
+    st4, _, h4 = put_client('Edición 4 de la campana')
+    check('ya leída, la siguiente edición vuelve a notificar (otra notificación)', st4 == 200 and hdr(h4, 'X-SF-Notification-Status') == 'saved'
+          and hdr(h4, 'X-SF-Notification') != hdr(h1, 'X-SF-Notification'), f"{st4} {hdr(h4, 'X-SF-Notification-Status')}")
     st, cur, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
     ver = (cur.get('item') or cur).get('version')
     st, dl, h = a.call('DELETE', f"/api/v1/catalogs/clients/{cl['id']}", {'code': code}, ifm=ver)

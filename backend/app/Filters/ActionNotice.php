@@ -25,6 +25,9 @@ use Throwable;
  *
  * Ampliación (17 dic 2026): todos los formularios (ActionNoticeRules). La persona se identifica al INICIO de la petición (before):
  * así también se notifica una petición que cierra su propia sesión, como el cambio de contraseña.
+ *
+ * Solo lo necesario (17 dic 2026): las ediciones seguidas del mismo registro (ActionNoticeRules::COALESCE) con su notificación aún
+ * sin leer no crean otra; la cabecera devuelve la existente con X-SF-Notification-Status: coalesced.
  */
 final class ActionNotice implements FilterInterface
 {
@@ -84,9 +87,10 @@ final class ActionNotice implements FilterInterface
                 $link = (new NotificationReadRepository())->linkFor($org, array_values(array_filter($candidates)));
             }
             $text = ActionNoticeRules::text($rule, $link['folio'] ?? null, $req, $res);
-            $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null);
+            $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null,
+                in_array($rule['code'], ActionNoticeRules::COALESCE, true));
             $response->setHeader('X-SF-Notification', $saved['id']);
-            $response->setHeader('X-SF-Notification-Status', 'saved');
+            $response->setHeader('X-SF-Notification-Status', $saved['coalesced'] ? 'coalesced' : 'saved');
         } catch (NotificationWriteUnavailable $e) {
             $response->setHeader('X-SF-Notification-Status', 'unavailable');
         } catch (Throwable $e) {

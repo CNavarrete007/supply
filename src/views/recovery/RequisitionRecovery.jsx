@@ -27,7 +27,7 @@ export class RequisitionRecovery extends React.Component {
  // (the server assigns the SOL-PROV folio). The user picks the real entry type, requirement and deadline before saving.
  newProvisional=()=>{if(this.inFlight||this.state.pending)return;this.clear('new');this.setState({panel:'registro'},()=>{this.source('type',SOURCES[1]);this.setState({notice:'Nueva solicitud provisional: elige el tipo de entrada real (correo, llamada, portal, PO…), la regularización requerida y su fecha límite. Se asigna un folio interno provisional.'});window.scrollTo?.({top:0,behavior:'smooth'});});};
  // CONTINUAR: opens the module of the next activity. Modules do not receive a preselected record, so the folio is announced.
- continueRow=(row,step)=>{if(!step||typeof this.props.onNavigate!=='function')return;if(typeof this.props.onNotify==='function')this.props.onNotify(`Continuar ${row.folio}: ${step.activity} en ${step.label}.`,null,'navigation');this.props.onNavigate(step.module);};
+ continueRow=(row,step)=>{if(!step||typeof this.props.onNavigate!=='function')return;this.props.onNavigate(step.module);};
  field=(name,value)=>this.setState(s=>({form:{...s.form,[name]:value},error:''}));
  source=(name,value)=>{this.setState(s=>({form:{...s.form,source:{...s.form.source,[name]:value}},error:''}),()=>{if(name==='type'&&value!==FORMAL&&!/^SOL-PROV-/i.test(this.state.form.folio))this.generate(true);});};
  pick(client){this.setState(s=>({form:fillClient(s.form,client,s.mode==='edit'),clientSearch:'',pickerOpen:false}),()=>{if(this.state.form.source.type!==FORMAL&&!this.state.form.folio)this.generate(true);});}

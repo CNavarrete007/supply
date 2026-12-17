@@ -5,12 +5,17 @@ Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a q
 > **Estado en la PC del usuario (17 dic 2026):** activada con `SupplyFlow-Activate-Notifications.ps1 -Phase Apply -Confirmar`
 > (terminó en `DONE`). No hace falta repetirlo; `Inspect` solo confirma el estado.
 
-Antes, la campana solo **leía** de MariaDB. Los avisos de las pantallas («Exportar CSV», «Recepción guardada…») vivían en el
-navegador y se perdían al recargar. «Marcar leídas» tampoco se guardaba. Ahora:
+> **Solo lo necesario (17 dic 2026, vigente):** la campana notifica **únicamente** lo que el servidor guardó por ti (altas, cambios y
+> eliminaciones, `action.*`) y los avisos de flujo dirigidos a ti (p. ej. la solicitud de modificación de OC). Los mensajes de las
+> pantallas ya **no** se guardan ni cuentan: aparecen unos segundos en la esquina y desaparecen. Cambiar de pestaña o tarjeta no
+> notifica nada. Ver la sección «Solo lo necesario» más abajo; lo que sigue describe cómo nació la campana.
+
+Antes, la campana solo **leía** de MariaDB. Al habilitarla (17 dic 2026) se guardaban también los avisos de las pantallas; eso se
+quitó el mismo día con «Solo lo necesario».
 
 | Acción | Qué se guarda | Dónde |
 |---|---|---|
-| Una pantalla muestra un aviso (`onNotify`) | Una notificación **tuya**: destinatario = remitente = usuario en sesión, tipo `session.<info\|success\|warning\|error>`, sin documento ligado | `notifications` |
+| Una petición que guarda algo termina bien (filtro `ActionNotice`) | Una notificación **tuya** `action.<área>` con título y mensaje del servidor | `notifications` |
 | «Marcar leída» en una notificación | `is_read = 1` y `read_at` de esa notificación, solo si es tuya | `notifications` |
 | «Marcar todas como leídas» | Lo mismo para todas tus no leídas (también las de flujo, p. ej. la solicitud de modificación de OC) | `notifications` |
 
@@ -26,11 +31,8 @@ navegador y se perdían al recargar. «Marcar leídas» tampoco se guardaba. Aho
 
 Ver «Campana en tiempo real: tus peticiones» más abajo.
 
-**Lo que se queda solo en la sesión** (sección «En esta sesión (no se guardan)»):
-
-- Avisos de **navegación**: cambiar de pestaña en Flujo del Proceso, Contratista y Gestión del Contratista, y «Continuar…» de la
-  matriz de Requisiciones. Las pantallas los envían con `kind = 'navigation'`. Guardarlos solo llenaría la base de «Navegando a…».
-- Avisos que **no se pudieron guardar**: sin la cuenta, sin conexión o por el límite. Se marcan «No se guardó en MariaDB» con el motivo.
+**Lo que no notifica** (desde «Solo lo necesario»): los mensajes de las pantallas (aviso temporal en la esquina) y cambiar de
+pestaña o tarjeta (nada). La sección «En esta sesión (no se guardan)» ya no existe.
 
 ## Campana en tiempo real: tus peticiones (17 dic 2026)
 
@@ -135,6 +137,39 @@ el inicio y cierre de sesión del portal del cliente (el cliente no tiene campan
 **Arreglo del pulso.** El primer pulso solo memorizaba el estado del servidor. Si algo cambiaba entre la carga de la campana y ese
 pulso (p. ej. «Marcar todas como leídas» desde otra sesión), el contador quedaba desfasado hasta el siguiente cambio. Ahora cada pulso
 compara también con el resumen que se muestra y recarga si no coincide.
+
+## Solo lo necesario (17 dic 2026)
+
+Reporte del usuario: «notifica por cualquier clickeo en las tarjetas en ciertas clases, no hace su función de manera cuando necesite
+notificar algo, notifica por cualquier asunto innecesario que no debería mandar una notificación».
+
+**Causa.** Cada pantalla manda sus mensajes a la campana (`onNotify`):
+
+- En Flujo del Proceso, Contratista y Gestión del Contratista, cada clic en una pestaña o tarjeta mandaba «Visualizando sección…» /
+  «Navegando a…». Quedaba en «En esta sesión» y **subía el contador**. Lo mismo hacía «Continuar…» de la matriz de Requisiciones.
+- Los demás mensajes se guardaban en MariaDB como `session.*`: «Exportar CSV», «Identidad Visual» (elegir logotipo), «Archivo
+  leído», «El navegador bloqueó la ventana», «Factura incompleta», etc. No son eventos, son la respuesta inmediata de la pantalla.
+
+**Ahora la campana notifica solo eventos:**
+
+| Llega a la campana | No llega a la campana |
+|---|---|
+| Lo que guardaste, diste de alta o eliminaste en MariaDB (63 peticiones, `action.*`) | Cambiar de pestaña o tarjeta (no se muestra nada) |
+| Avisos de flujo dirigidos a ti (p. ej. solicitud de modificación de OC) | Mensajes de las pantallas: aparecen unos segundos en la esquina (5 s; 8 s los de advertencia o error) y desaparecen solos, sin guardarse ni contar |
+
+- **Ediciones seguidas cuentan como una.** Si guardas varias veces el mismo registro (p. ej. el guardado automático de una ficha
+  mientras escribes) y su notificación sigue **sin leer** y tiene menos de **10 minutos**, no se crea otra: la petición responde la
+  misma con `X-SF-Notification-Status: coalesced`. Si ya la leíste, la siguiente edición vuelve a notificar. Aplica a 14 ediciones
+  (`ActionNoticeRules::COALESCE`: requisición, borrador, cotización al cliente, factura, cliente, proveedor, suministro, categoría,
+  contratista, validación, cotización del proveedor, usuario, rol y Configuración); las altas, eliminaciones y decisiones siempre
+  notifican. Solo lee la notificación anterior (la cuenta `notifywrite` ya tenía SELECT).
+- **Lo ya guardado.** Los avisos de pantalla que se guardaron antes (`session.*`) dejan de mostrarse y de contarse en la campana
+  (lista, pulso y resúmenes usan `NotificationReadRepository::VISIBLE`). **No se borra nada:** las filas siguen en MariaDB.
+- `POST /api/v1/notifications` (aviso propio) sigue existiendo por compatibilidad, pero la interfaz ya no lo usa y lo que guarde no se
+  muestra en la campana.
+- Si la petición que acaba de terminar ya llegó a la campana, su mensaje de éxito no se repite en la esquina (8 s).
+- `GET /api/v1/notifications/write-status` agrega `shows: "events"` y `actions.coalesce: {codes: 14, minutes: 10}`.
+- Sin migraciones ni permisos nuevos (mismos 7 de `notifywrite`) y sin activación: `git pull` y Ctrl+F5.
 
 ## Reglas (el servidor es la autoridad)
 
@@ -318,17 +353,17 @@ Las filas 01 a 06 deben dar 0.
 
 | Prueba | Resultado |
 |---|---|
-| `tests/notifications_write_http_check.py` (escribe; usuarios QA) | 34/34 |
-| `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Reportes → Exportar CSV, marcar leída/todas, otra pestaña, sin cuenta) | 26/26 |
+| `tests/notifications_write_http_check.py` (escribe; usuarios QA; el aviso de pantalla ya no aparece en la campana) | 34/34 |
+| `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Exportar CSV = aviso temporal sin guardar ni contar, navegar no notifica, categoría al instante y en otra pestaña, marcar leída/todas, sin cuenta) | 25/25 |
 | `tests/notifywrite_contract_check.py` (estático) | 27/27 |
 | `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 11/11 |
-| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla) | 19/19 |
+| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla; cambiar de pestaña no notifica) | 19/19 |
 | `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados y agrupación por fecha) | 9/9 |
-| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas) | 35/35 |
-| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña; sin cuenta con `SF_API_NO_NOTIFY`) | 26/26 |
+| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas, ediciones agrupadas) | 38/38 |
+| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña, ediciones seguidas agrupadas; sin cuenta con `SF_API_NO_NOTIFY`) | 28/28 |
 | `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar, «Hoy», sin duplicados, categoría, Clientes → Nuevo cliente → Guardar cliente y eliminarlo) | 28/28 |
 | `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
 
 Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran
 `tests/frontend/_bell_stub.cjs`: responden a los POST de la campana con un 503 `NOTIFY_WRITE_NOT_PROVISIONED` simulado, así no escriben
-nada, no cuentan como escritura inesperada y el aviso queda en «En esta sesión (no se guardan)».
+nada y no cuentan como escritura inesperada (desde «Solo lo necesario» la interfaz solo escribe al marcar como leídas).

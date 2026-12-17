@@ -9,12 +9,18 @@ use Config\Database;
 use RuntimeException;
 
 /**
- * Campana de notificaciones (lectura, cuenta API con SELECT): notificaciones cuyo destinatario es el usuario en sesión (de flujo y,
- * desde el 17 dic 2026, sus avisos propios session.*), con el remitente y el documento ligado (tipo, id público y folio) para abrir
- * su módulo. Guardar avisos y marcar como leídas lo hace NotificationWriteRepository (cuenta notifywrite); aquí no se escribe nada.
+ * Campana de notificaciones (lectura, cuenta API con SELECT): notificaciones cuyo destinatario es el usuario en sesión (de flujo y
+ * las de sus peticiones, action.*), con el remitente y el documento ligado (tipo, id público y folio) para abrir su módulo. Guardar
+ * y marcar como leídas lo hace NotificationWriteRepository (cuenta notifywrite); aquí no se escribe nada.
+ *
+ * Solo eventos (17 dic 2026): los avisos de pantalla guardados antes (session.*) ya no se muestran ni se cuentan; las filas siguen
+ * en MariaDB (no se borra nada). Ver VISIBLE.
  */
 final class NotificationReadRepository
 {
+    /** Condición SQL de las notificaciones que muestra y cuenta la campana (lista, pulso y resúmenes deben usar la misma). */
+    public const VISIBLE = "notification_type NOT LIKE 'session.%'";
+
     /** Documento ligado a una notificación de petición (action.*) → tabla con su folio (campana en tiempo real, 17 dic 2026). */
     private const FOLIO_TABLES = [
         'requisition' => 'requisitions', 'requisition_change_request' => 'requisition_change_requests', 'customer_quote_version' => 'customer_quote_versions',
@@ -47,7 +53,7 @@ final class NotificationReadRepository
      */
     public function pulse(int $org, int $user): array
     {
-        $c = $this->rows('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread,MAX(created_at) AS latest FROM notifications WHERE organization_id=? AND recipient_user_id=?', [$org, $user])[0] ?? [];
+        $c = $this->rows('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread,MAX(created_at) AS latest FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . self::VISIBLE, [$org, $user])[0] ?? [];
         return ['summary' => ['total' => (int) ($c['total'] ?? 0), 'unread' => (int) ($c['unread'] ?? 0)], 'latest' => $c['latest'] ?? null];
     }
 
@@ -93,7 +99,7 @@ final class NotificationReadRepository
     /** @param array{status:string,page:int,page_size:int} $f */
     public function mine(int $org, int $user, array $f): array
     {
-        $where = 'n.organization_id=? AND n.recipient_user_id=?';
+        $where = 'n.organization_id=? AND n.recipient_user_id=? AND n.' . self::VISIBLE;
         $binds = [$org, $user];
         $counts = $this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(n.is_read=0),0) AS unread FROM notifications n WHERE {$where}", $binds)[0] ?? [];
         if ($f['status'] === 'unread') {

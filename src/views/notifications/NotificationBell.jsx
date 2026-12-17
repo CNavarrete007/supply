@@ -12,11 +12,13 @@ const PULSE_MS = 3000;
 
 /**
  * Campana de notificaciones: lee de MariaDB las notificaciones del usuario en sesión (GET /api/v1/notifications). Desde el 17 dic
- * 2026 («Habilitar campana», «Solo a quien lo hizo») los avisos de las pantallas se guardan como notificaciones propias y
- * «Marcar leída» / «Marcar todas como leídas» se guardan en MariaDB (cuenta notifywrite). Solo quedan en la sesión los avisos de
- * navegación y los que no se pudieron guardar.
+ * 2026 «Marcar leída» / «Marcar todas como leídas» se guardan en MariaDB (cuenta notifywrite).
+ *
+ * Solo lo necesario (17 dic 2026): muestra únicamente eventos guardados por el servidor — lo que guardaste, diste de alta o eliminaste
+ * (action.*) y los avisos de flujo dirigidos a ti. Los mensajes de las pantallas son avisos temporales en la esquina (ScreenToasts) y
+ * cambiar de pestaña o tarjeta no notifica nada.
  */
-export function NotificationBell({ language = 'es', local = [], onMarkLocalRead, onNavigate }) {
+export function NotificationBell({ language = 'es', onNavigate }) {
   const es = language === 'es';
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('all');
@@ -134,7 +136,6 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
   };
 
   const markAll = () => {
-    if (local.some(n => !n.read) && onMarkLocalRead) onMarkLocalRead();
     if (write.enabled && state.summary.unread > 0) read('all');
   };
 
@@ -145,9 +146,8 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
     if (!n.is_read) read([n.id]);
     onNavigate(tab); setOpen(false);
   };
-  const count = badgeCount(state.summary.unread, local);
-  const localUnread = local.filter(n => !n.read).length;
-  const anyUnread = (write.enabled && state.summary.unread > 0) || localUnread > 0;
+  const count = badgeCount(state.summary.unread);
+  const anyUnread = write.enabled && state.summary.unread > 0;
 
   return (
     <div className="relative" ref={wrap}>
@@ -270,34 +270,17 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
               </button>
             )}
 
-            {local.length > 0 && (
-              <div data-testid="nb-local" className="pt-2 mt-1 border-t border-slate-100 space-y-2">
-                <span className="block text-[10px] font-black uppercase tracking-wide text-slate-400">{es ? 'En esta sesión (no se guardan)' : 'This session (not saved)'}</span>
-                {local.map(n => (
-                  <div key={n.id} data-testid="nb-local-item" data-state={n.state || 'local'} className={`p-2 rounded-xl border ${n.read ? 'bg-slate-50 border-slate-100 opacity-75' : 'bg-amber-50/50 border-amber-100'}`}>
-                    <div className="flex justify-between items-center gap-2">
-                      <p className="text-xs font-bold text-slate-800">{n.title}</p>
-                      <span className="text-[9px] text-slate-400 whitespace-nowrap">{n.time}</span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5">{n.desc}</p>
-                    {n.state === 'unsaved' && (
-                      <p className="text-[10px] text-amber-700 mt-0.5">{es ? 'No se guardó en MariaDB' : 'Not saved in MariaDB'}{n.reason ? `: ${n.reason}` : '.'}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
 
           <p data-testid="nb-note" className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-400 leading-snug">
             {write.enabled
               ? (es
-                ? 'Cada formulario que guardas o das de alta en cualquier módulo, tus avisos y lo que marcas como leído se guardan en MariaDB por fecha. Solo tú ves tus notificaciones; llegan al instante (se revisan cada 3 segundos).'
-                : 'Every form you save or create in any module, your notices and what you mark as read are saved in MariaDB by date. Only you see your notifications; they arrive instantly (checked every 3 seconds).')
+                ? 'Solo se notifica lo que guardas, das de alta o eliminas en MariaDB y los avisos de flujo dirigidos a ti; varias ediciones seguidas del mismo registro cuentan como una. Cambiar de pestaña no notifica. Solo tú ves tus notificaciones; llegan al instante.'
+                : 'Only what you save, create or delete in MariaDB and workflow notices addressed to you are notified; several consecutive edits of the same record count as one. Switching tabs does not notify. Only you see your notifications; they arrive instantly.')
               : write.checked
                 ? (es
-                  ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): los avisos quedan solo en esta sesión y no se pueden marcar como leídas.'
-                  : 'Notifications come from MariaDB, but saving is not enabled on this computer (notifywrite account): notices stay in this session and cannot be marked as read.')
+                  ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): tus peticiones no generan notificación y no se pueden marcar como leídas.'
+                  : 'Notifications come from MariaDB, but saving is not enabled on this computer (notifywrite account): your requests do not create notifications and they cannot be marked as read.')
                 : ''}
           </p>
         </div>
