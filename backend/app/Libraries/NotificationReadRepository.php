@@ -19,7 +19,8 @@ final class NotificationReadRepository
     private const FOLIO_TABLES = [
         'requisition' => 'requisitions', 'requisition_change_request' => 'requisition_change_requests', 'customer_quote_version' => 'customer_quote_versions',
         'purchase_order' => 'purchase_orders', 'purchase_order_modification_request' => 'purchase_order_modification_requests', 'goods_receipt' => 'goods_receipts',
-        'delivery' => 'deliveries', 'invoice' => 'invoices',
+        'delivery' => 'deliveries', 'invoice' => 'invoices', 'rfq' => 'rfqs', 'supplier_quote' => 'supplier_quotes', 'service_order' => 'service_orders',
+        'review' => 'requisition_reviews',
     ];
 
     private BaseConnection $db;

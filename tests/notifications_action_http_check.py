@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Campana en tiempo real (17 dic 2026, «Solo a quien la hizo») · prueba HTTP + SQL del filtro ActionNotice y del pulso.
-Al terminar bien una petición de las áreas autorizadas (aquí: requisición nueva y su edición, Registro RF1), el servidor guarda una
-notificación PROPIA (action.requisition) ligada al documento y responde X-SF-Notification; la repetición (replayed) y las peticiones
-rechazadas no notifican; otra persona no la ve; GET /api/v1/notifications/pulse cambia al instante.
+Al terminar bien una petición (aquí: requisición nueva y su edición, Registro RF1), el servidor guarda una notificación PROPIA
+(action.requisition) ligada al documento y responde X-SF-Notification; la repetición (replayed) y las peticiones rechazadas no notifican;
+otra persona no la ve; GET /api/v1/notifications/pulse cambia al instante. Formularios (17 dic 2026): categoría (alta y eliminación),
+cliente (alta, clave del portal sin exponerla y eliminación sin historial) y cambio de contraseña (la persona se identifica al inicio).
 SOLO sobre la base SINTÉTICA: exige SF_SYNTHETIC_WRITES=1, SF_ROOT_SQL_CMD y usuarios QA (@supplyflow.invalid). Crea una requisición
 sintética propia. Opcional: SF_API_NO_NOTIFY = otra API local SIN la cuenta notifywrite (la petición debe responder igual, sin
 notificación y con X-SF-Notification-Status: unavailable).
@@ -78,8 +79,8 @@ check('pulso sin sesión: 401', st == 401 and body.get('error', {}).get('code') 
 
 a = Session(API, USER); b = Session(API, OTHER)
 st, ws, _ = a.get('/api/v1/notifications/write-status')
-check('write-status: guardado activo, 5 áreas y pulso de 3 s', st == 200 and ws.get('enabled') and len(ws.get('actions', {}).get('areas', [])) == 5 and ws.get('pulse_seconds') == 3,
-      json.dumps(ws.get('actions')))
+check('write-status: guardado activo, 16 áreas, 63 peticiones y pulso de 3 s', st == 200 and ws.get('enabled') and len(ws.get('actions', {}).get('areas', [])) == 16
+      and ws.get('actions', {}).get('endpoints') == 63 and ws.get('pulse_seconds') == 3, json.dumps(ws.get('actions'), ensure_ascii=False))
 st, body, _ = a.get('/api/v1/notifications/pulse?x=1')
 check('pulso con parámetros: 422', st == 422, st)
 st, p0, _ = a.get('/api/v1/notifications/pulse'); _, q0, _ = b.get('/api/v1/notifications/pulse')
@@ -143,6 +144,64 @@ if NO_NOTIFY:
     _, after, _ = c.get('/api/v1/notifications/pulse')
     check('sin cuenta notifywrite: la petición se guarda (201) sin notificación', st == 201 and not hdr(h, 'X-SF-Notification') and hdr(h, 'X-SF-Notification-Status') == 'unavailable'
           and after['summary']['total'] == before['summary']['total'], f"{st} {hdr(h, 'X-SF-Notification-Status')}")
+
+# 7) Formularios de los demás módulos («al guardar o dar de alta en cada formulario», 17 dic 2026).
+def latest_for(sess, nid):
+    _, l, _ = sess.get('/api/v1/notifications?page=1&page_size=10')
+    return next((x for x in l['items'] if x['id'] == nid), None)
+
+st, cat, h = a.call('POST', '/api/v1/catalogs/categories', {'name': f'Campana sintética {RUN}', 'description': 'Categoría sintética de la campana', 'status': 'active'})
+nc = latest_for(a, hdr(h, 'X-SF-Notification'))
+check('categoría nueva: notificación «Categoría … registrada» (sin documento ligado)', st == 201 and nc and nc['type'] == 'action.category'
+      and nc['title'] == f"Categoría {cat['code']} registrada" and nc['entity'] is None, json.dumps(nc, ensure_ascii=False))
+if st == 201:
+    st, _, h = a.call('DELETE', f"/api/v1/catalogs/categories/{cat['code']}", None, ifm=cat['version'])
+    nd = latest_for(a, hdr(h, 'X-SF-Notification'))
+    check('categoría eliminada: notificación propia', st == 200 and nd and nd['title'] == f"Categoría {cat['code']} eliminada", json.dumps(nd, ensure_ascii=False))
+
+code = f'QA-CAMP-{RUN}'.upper()
+cbody = {'code': code, 'name': f'Cliente Campana Sintético {RUN}', 'brand_name': 'Campana QA', 'tax_id': 'XAXX010101000', 'project': 'PRY-CAMPANA', 'contract_reference': 'CTO-CAMPANA',
+         'phone': '', 'contacts': ['Contacto Campana QA'], 'emails': ['campana@qa.invalid'], 'status': 'active', 'address': '', 'terms': '', 'notes': 'Cliente sintético de la campana', 'repeat_policy': {}}
+st, cl, h = a.call('POST', '/api/v1/catalogs/clients', cbody)
+ncl = latest_for(a, hdr(h, 'X-SF-Notification'))
+check('cliente nuevo: «Cliente … registrado» con número y razón social, sin ligarse al registro', st == 201 and ncl and ncl['type'] == 'action.client'
+      and ncl['title'] == f'Cliente {code} registrado' and ncl['message'] == f"Registraste el cliente {code} · {cbody['name']}." and ncl['entity'] is None,
+      json.dumps(ncl, ensure_ascii=False))
+if st == 201:
+    st, pk, h = a.call('POST', f"/api/v1/catalogs/clients/{cl['id']}/portal/key", {})
+    secret = pk.get('key') or ''
+    npk = latest_for(a, hdr(h, 'X-SF-Notification'))
+    leak = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title LIKE '%{secret}%' OR message LIKE '%{secret}%';") if secret else [['?']]
+    check('clave del portal: notificación propia SIN la clave (ni en MariaDB)', st == 201 and len(secret) >= 12 and npk and npk['title'] == f'Portal del cliente {code}: clave generada'
+          and secret not in json.dumps(npk) and leak[0][0] == '0', f"{st} {leak} {json.dumps(npk, ensure_ascii=False)}")
+    st, cur, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
+    ver = (cur.get('item') or cur).get('version')
+    st, dl, h = a.call('DELETE', f"/api/v1/catalogs/clients/{cl['id']}", {'code': code}, ifm=ver)
+    ndl = latest_for(a, hdr(h, 'X-SF-Notification'))
+    check('cliente sin historial se sigue pudiendo eliminar (sus notificaciones no cuentan) y lo notifica', st == 200 and dl.get('deleted') is True and ndl
+          and ndl['title'] == f'Cliente {code} eliminado', f"{st} {dl.get('error')} {json.dumps(ndl, ensure_ascii=False)}")
+
+# Cambio de contraseña: cierra la sesión, pero la persona ya se identificó al inicio de la petición. Se restaura la contraseña.
+TMP = f'Campana-{uuid.uuid4().hex[:10]}'
+o = Session(API, OTHER)
+st, _, h = o.call('POST', '/api/v1/auth/password/change', {'email': OTHER, 'current_password': PASSWORD, 'new_password': TMP}, key=None)
+pid = hdr(h, 'X-SF-Notification')
+try:
+    check('cambio de contraseña: 200 y notificación aunque la sesión se cierre', st == 200 and pid and hdr(h, 'X-SF-Notification-Status') == 'saved', f"{st} {hdr(h, 'X-SF-Notification-Status')}")
+finally:
+    if st == 200:
+        Session.__init__(o, API)
+        o.tok = o.get('/api/v1/auth/csrf')[1]['csrf_token']
+        o.call('POST', '/api/v1/auth/login', {'email': OTHER, 'password': TMP}, key=None)
+        o.tok = o.get('/api/v1/auth/csrf')[1]['csrf_token']
+        back = o.call('POST', '/api/v1/auth/password/change', {'email': OTHER, 'current_password': TMP, 'new_password': PASSWORD}, key=None)[0]
+        check('contraseña de prueba restaurada', back == 200, back)
+o2 = Session(API, OTHER)
+npw = latest_for(o2, pid)
+check('«Cambiaste tu contraseña» le llega a quien la cambió (y no contiene la contraseña)', npw and npw['type'] == 'action.account' and npw['title'] == 'Cambiaste tu contraseña'
+      and TMP not in json.dumps(npw) and PASSWORD not in json.dumps(npw), json.dumps(npw, ensure_ascii=False))
+_, la, _ = a.get('/api/v1/notifications?page=1&page_size=50')
+check('el administrador no recibe la notificación de otra persona', all(x['id'] != pid for x in la['items']))
 
 print()
 for name, ok, detail in results:

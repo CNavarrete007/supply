@@ -51,7 +51,8 @@ en `notifications` una notificación **para quien la hizo** y nadie más.
 **Cuándo no se guarda.**
 
 - Peticiones rechazadas (4xx/5xx) y repeticiones de una petición ya hecha (`replayed: true`, misma `Idempotency-Key`).
-- Consultas (GET) y cualquier otro módulo.
+- Consultas (GET). Desde la ampliación «Todos los formularios» (abajo) ya no hay módulos fuera: solo se excluyen las peticiones de
+  sesión y de la propia campana.
 - Si la cuenta `notifywrite` no está activa o algo falla, **la petición responde igual** y la cabecera
   `X-SF-Notification-Status` dice `unavailable` o `error`. Entonces la pantalla guarda su propio aviso, como antes.
 
@@ -85,10 +86,55 @@ estas áreas tenga su regla y que no sobre ninguna.
 **Diagnóstico.**
 
 - `GET /api/v1/notifications/pulse` → `{"summary": {"total", "unread"}, "latest"}`: una consulta, solo de tus notificaciones.
-- `GET /api/v1/notifications/write-status` agrega `actions: {areas: [...], endpoints: 29}` y `pulse_seconds: 3`.
+- `GET /api/v1/notifications/write-status` agrega `actions: {areas: [...], endpoints: 63}` (16 áreas desde la ampliación «Todos los
+  formularios») y `pulse_seconds: 3`.
 
 **En la PC.** No requiere activación: la cuenta `notifywrite` ya está activa. Basta `git pull` y Ctrl+F5. La API toma el código PHP
 nuevo de la carpeta montada `backend/app`, sin recrearla.
+
+## Todos los formularios (17 dic 2026)
+
+Reporte del usuario: «Ya funciona la campana en tiempo real, solo que al guardar o dar de alta en cada formulario no lo notifica en
+la campanita». Se amplió el mismo filtro `ActionNotice` a **todas** las peticiones de escritura de `Routes.php`, con las mismas reglas:
+solo a quien la hizo, al terminar bien (2xx, no `replayed`), mismos 7 permisos, sin migraciones ni activación (`git pull` y Ctrl+F5).
+
+**Peticiones que notifican: 63 en 16 áreas** (29 de antes + 34 nuevas). `tests/action_notice_rules_test.php` comprueba que **cada**
+ruta de escritura de `Routes.php` tenga su regla, salvo las excluidas, y que no sobre ninguna.
+
+| Área nueva | Peticiones | Ejemplo del título |
+|---|---|---|
+| Clientes (6) | Alta (también la automática del formulario), edición, eliminar (lógico), guardar importación, generar clave del portal, deshabilitar portal | «Cliente C-0042 registrado» |
+| Proveedores (3) | Alta, edición, eliminar (lógico) | «Proveedor P-0107 eliminado» |
+| Suministros de proveedores (2) | Alta y edición | «Suministro «Cemento gris» registrado» |
+| Categorías (3) | Alta, edición y eliminación | «Categoría cat_… registrada» |
+| Contratista (2) | Alta y edición de la empresa | «Empresa contratista … actualizada» |
+| Gestión del Contratista (3) | Registrar y editar la validación interna; guardar la estrategia / lotificación | «Estrategia de REQ-… guardada (versión 2)» |
+| Servicios Operativos (2) | Requisición maestra de servicio y expediente | «Requisición de servicio … registrada» |
+| Cotizaciones · RFQ y proveedor (4) | Registrar RFQ, marcarla como enviada, registrar y editar la cotización del proveedor | «RFQ RFQ-… enviada» |
+| Usuarios y roles (7) | Alta y edición de usuario, bloquear/activar/eliminar, acceso Master Admin, alta/edición/eliminación de rol | «Usuario … dado de alta» |
+| Configuración (1) | Guardar cualquiera de las pestañas 1 a 5 | «Configuración guardada · Correos automáticos» |
+| Tu cuenta (1) | Cambiar tu contraseña | «Cambiaste tu contraseña» |
+
+**Excluidas (6).** Iniciar y cerrar sesión, las dos peticiones de la propia campana (`POST /notifications` y `/notifications/read`) y
+el inicio y cierre de sesión del portal del cliente (el cliente no tiene campana).
+
+**Cuidados.**
+
+- **Clientes, proveedores, suministros, categorías, contratistas, usuarios, roles y configuración no se ligan** a su registro
+  (`entity_id` vacío). Clientes y Proveedores cuentan las notificaciones como historial; ligarlas impediría «Eliminar» (solo sin
+  historial). El nombre o número va en el título y el mensaje, tomado de la respuesta o del formulario.
+- **Nunca** se guarda en la campana la clave del portal ni una contraseña: el texto se arma solo con número, nombre y conteos, y las
+  pruebas comprueban que la clave generada no está en MariaDB.
+- **Cambiar tu contraseña** cierra tus sesiones antes de que el filtro termine; por eso `ActionNotice` también corre **antes** de cada
+  petición con regla (identifica a la persona al inicio). La notificación queda guardada y la ves al entrar de nuevo.
+- Los formularios con **guardado automático** (Clientes, Proveedores, etc.) guardan una vez por ráfaga de cambios; cada guardado es una
+  petición y deja su notificación («… actualizado (versión N)»).
+- Las cotizaciones RFQ/proveedor y Servicios Operativos notifican con el mismo filtro; en el entorno de pruebas no hay sus cuentas de
+  escritura (`quotewrite`, `servicewrite`), así que sus textos se probaron con unidades y no de extremo a extremo.
+
+**Arreglo del pulso.** El primer pulso solo memorizaba el estado del servidor. Si algo cambiaba entre la carga de la campana y ese
+pulso (p. ej. «Marcar todas como leídas» desde otra sesión), el contador quedaba desfasado hasta el siguiente cambio. Ahora cada pulso
+compara también con el resumen que se muestra y recarga si no coincide.
 
 ## Reglas (el servidor es la autoridad)
 
@@ -128,8 +174,6 @@ nuevo de la carpeta montada `backend/app`, sin recrearla.
 - Notificar a otras personas (se eligió «Solo a quien lo hizo» / «Solo a quien la hizo»). Por ejemplo, avisar al autorizador o al
   comprador; la única notificación a otra persona sigue siendo la de la solicitud de modificación de OC, que ya existía.
 - Borrar notificaciones o marcarlas como no leídas.
-- Notificaciones de peticiones de otras áreas (catálogos, usuarios, configuración, RFQ, cotización del proveedor, Gestión del
-  Contratista, Servicios Operativos).
 
 ## Cuenta SQL `supplyflow_notifywrite_local`
 
@@ -278,11 +322,11 @@ Las filas 01 a 06 deben dar 0.
 | `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Reportes → Exportar CSV, marcar leída/todas, otra pestaña, sin cuenta) | 26/26 |
 | `tests/notifywrite_contract_check.py` (estático) | 27/27 |
 | `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 11/11 |
-| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura) | 19/19 |
+| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla) | 19/19 |
 | `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados y agrupación por fecha) | 9/9 |
-| `tests/action_notice_rules_test.php` (reglas contra `Routes.php`, textos y áreas) | 20/20 |
-| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, sin cuenta con `SF_API_NO_NOTIFY`) | 18/18 |
-| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, EDITAR → Guardar, «Hoy», sin duplicados) | 17/17 |
+| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas) | 35/35 |
+| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña; sin cuenta con `SF_API_NO_NOTIFY`) | 26/26 |
+| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar, «Hoy», sin duplicados, categoría, Clientes → Nuevo cliente → Guardar cliente y eliminarlo) | 28/28 |
 | `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
 
 Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran

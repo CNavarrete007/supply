@@ -9,8 +9,13 @@ namespace App\Libraries;
  * una petición, este notifique en tiempo real y se vaya guardando por fecha», destinatario «Solo a quien la hizo», áreas
  * «Requisiciones y cambios», «Cotización al cliente», «Órdenes de compra» y «Recepción, entrega, factura»).
  *
+ * Ampliación (17 dic 2026; «al guardar o dar de alta en cada formulario no lo notifica en la campanita»): TODOS los formularios que
+ * guardan en MariaDB (catálogos, usuarios y roles, configuración, contratista, gestión, servicios, RFQ y cotización del proveedor,
+ * cambio de contraseña). Solo quedan fuera las rutas de EXCLUDED (iniciar/cerrar sesión, la propia campana y el portal del cliente).
+ *
  * Tabla de peticiones que generan una notificación PROPIA al terminar bien (2xx, no repetida). Clase pura (sin base de datos):
- * la usa el filtro ActionNotice y la prueba tests/php/action_notice_rules_check.php. Nunca se notifica a otra persona.
+ * la usa el filtro ActionNotice y la prueba tests/action_notice_rules_test.php. Nunca se notifica a otra persona. Los textos nunca
+ * incluyen claves del portal ni contraseñas, aunque la respuesta las traiga.
  */
 final class ActionNoticeRules
 {
@@ -21,13 +26,42 @@ final class ActionNoticeRules
         'purchase_order' => 'Órdenes de compra',
         'reception' => 'Recepción y entrega',
         'invoice' => 'Factura',
+        'client' => 'Clientes',
+        'supplier' => 'Proveedores',
+        'offering' => 'Suministros de proveedores',
+        'category' => 'Categorías',
+        'contractor' => 'Contratista',
+        'contractor_mgmt' => 'Gestión del Contratista',
+        'service' => 'Servicios Operativos',
+        'rfq' => 'Cotizaciones · RFQ y proveedor',
+        'users' => 'Usuarios y roles',
+        'settings' => 'Configuración',
+        'account' => 'Tu cuenta',
     ];
 
-    private const U = '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})';
+    /**
+     * Rutas de escritura que NUNCA notifican: iniciar/cerrar sesión (no es un formulario de datos), la propia campana (sería un ciclo)
+     * y el portal del cliente (no es un usuario interno). La prueba comprueba que toda otra escritura de Routes.php tenga regla.
+     */
+    public const EXCLUDED = [
+        'POST api/v1/auth/login', 'POST api/v1/auth/logout', 'POST api/v1/notifications', 'POST api/v1/notifications/read',
+        'POST api/v1/portal/client/login', 'POST api/v1/portal/client/logout',
+    ];
+
+    /** Marcadores de la ruta: {u} id público (UUID), {role} firma de la OC, {tab} pestaña de Configuración, {code} código de rol o categoría. */
+    private const PLACEHOLDERS = [
+        'u' => '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}',
+        'role' => 'buyer|preparer|authorizer',
+        'tab' => 'identity|parameters|approvals|conditions|email',
+        'code' => '[A-Za-z0-9][A-Za-z0-9_.\\-]{0,63}',
+    ];
+
+    private const TABS = ['identity' => 'Identidad y formatos', 'parameters' => 'Matriz de parámetros', 'approvals' => 'Aprobaciones de cotización',
+        'conditions' => 'Condiciones de cotización', 'email' => 'Correos automáticos'];
 
     /**
      * [método, ruta (sin barra inicial), área, código, origen preferido del documento ligado: body = id de la respuesta, url = primer
-     * id de la ruta].
+     * id de la ruta, none = sin documento ligado (catálogos sin expediente, usuarios, roles, configuración)].
      * @var list<array{0:string,1:string,2:string,3:string,4:string}>
      */
     private const RULES = [
@@ -64,6 +98,48 @@ final class ActionNoticeRules
         ['PUT', 'api/v1/invoices/{u}', 'invoice', 'invoice.update', 'url'],
         ['PATCH', 'api/v1/invoices/{u}/cancel', 'invoice', 'invoice.cancel', 'url'],
         ['DELETE', 'api/v1/invoices/{u}', 'invoice', 'invoice.delete', 'url'],
+        // Clientes (ficha, importación, eliminación y portal; la clave del portal NUNCA se incluye). Clientes y proveedores NO se ligan a su
+        // registro: «Eliminar» solo procede sin historial y una notificación ligada contaría como historial (notifications.entity_id).
+        ['POST', 'api/v1/catalogs/clients', 'client', 'client.create', 'none'],
+        ['PUT', 'api/v1/catalogs/clients/{u}', 'client', 'client.update', 'none'],
+        ['DELETE', 'api/v1/catalogs/clients/{u}', 'client', 'client.delete', 'none'],
+        ['POST', 'api/v1/catalogs/clients/import', 'client', 'client.import', 'none'],
+        ['POST', 'api/v1/catalogs/clients/{u}/portal/key', 'client', 'client.portal_key', 'none'],
+        ['POST', 'api/v1/catalogs/clients/{u}/portal/disable', 'client', 'client.portal_disable', 'none'],
+        // Proveedores, suministros y categorías
+        ['POST', 'api/v1/catalogs/suppliers', 'supplier', 'supplier.create', 'none'],
+        ['PUT', 'api/v1/catalogs/suppliers/{u}', 'supplier', 'supplier.update', 'none'],
+        ['DELETE', 'api/v1/catalogs/suppliers/{u}', 'supplier', 'supplier.delete', 'none'],
+        ['POST', 'api/v1/catalogs/supplier-offerings', 'offering', 'offering.create', 'none'],
+        ['PUT', 'api/v1/catalogs/supplier-offerings/{u}', 'offering', 'offering.update', 'none'],
+        ['POST', 'api/v1/catalogs/categories', 'category', 'category.create', 'none'],
+        ['PUT', 'api/v1/catalogs/categories/{code}', 'category', 'category.update', 'none'],
+        ['DELETE', 'api/v1/catalogs/categories/{code}', 'category', 'category.delete', 'none'],
+        // Contratista y Gestión del Contratista
+        ['POST', 'api/v1/contractors', 'contractor', 'contractor.create', 'none'],
+        ['PUT', 'api/v1/contractors/{u}', 'contractor', 'contractor.update', 'none'],
+        ['POST', 'api/v1/contractor-management/validations', 'contractor_mgmt', 'mgmt.review_create', 'body'],
+        ['PUT', 'api/v1/contractor-management/validations/{u}', 'contractor_mgmt', 'mgmt.review_update', 'url'],
+        ['PUT', 'api/v1/contractor-management/strategy/{u}', 'contractor_mgmt', 'mgmt.strategy', 'url'],
+        // Servicios Operativos
+        ['POST', 'api/v1/services/requisitions', 'service', 'service.requisition', 'body'],
+        ['POST', 'api/v1/services', 'service', 'service.create', 'body'],
+        // Cotizaciones: RFQ y cotización del proveedor
+        ['POST', 'api/v1/quotes/rfqs', 'rfq', 'rfq.create', 'body'],
+        ['POST', 'api/v1/quotes/rfqs/{u}/mark-sent', 'rfq', 'rfq.sent', 'url'],
+        ['POST', 'api/v1/quotes/supplier-quotes', 'rfq', 'sq.create', 'body'],
+        ['PUT', 'api/v1/quotes/supplier-quotes/{u}', 'rfq', 'sq.update', 'url'],
+        // Usuarios y roles
+        ['POST', 'api/v1/users', 'users', 'user.create', 'none'],
+        ['POST', 'api/v1/users/{u}', 'users', 'user.update', 'none'],
+        ['POST', 'api/v1/users/{u}/status', 'users', 'user.status', 'none'],
+        ['POST', 'api/v1/users/{u}/access', 'users', 'user.access', 'none'],
+        ['POST', 'api/v1/roles', 'users', 'role.create', 'none'],
+        ['POST', 'api/v1/roles/{code}', 'users', 'role.update', 'none'],
+        ['DELETE', 'api/v1/roles/{code}', 'users', 'role.delete', 'none'],
+        // Configuración (pestañas 1 a 5) y tu cuenta
+        ['POST', 'api/v1/settings/{tab}', 'settings', 'settings.save', 'none'],
+        ['POST', 'api/v1/auth/password/change', 'account', 'account.password', 'none'],
     ];
 
     private const SIGNATURES = ['buyer' => '«Compró»', 'preparer' => '«Preparó»', 'authorizer' => '«Autorizó»'];
@@ -75,8 +151,9 @@ final class ActionNoticeRules
     }
 
     /**
-     * @return array{area:string,code:string,prefer:string,ids:list<string>,role:?string}|null Regla de la petición (null = no genera
-     * notificación). ids = ids públicos de la ruta, en orden.
+     * @return array{area:string,code:string,prefer:string,ids:list<string>,role:?string,param:?string}|null Regla de la petición (null =
+     * no genera notificación). ids = ids públicos de la ruta, en orden y en minúsculas; role = firma de la OC; param = pestaña de
+     * Configuración o código de rol/categoría.
      */
     public static function match(string $method, string $path): ?array
     {
@@ -86,20 +163,27 @@ final class ActionNoticeRules
             if ($m !== $method) {
                 continue;
             }
-            $regex = str_replace(['\{u\}', '\{role\}'], [self::U, '(buyer|preparer|authorizer)'], '#^' . preg_quote($pattern, '#') . '$#D');
-            if (preg_match($regex, $path, $hit)) {
-                $parts = array_slice($hit, 1);
-                $role = null;
-                $ids = [];
-                foreach ($parts as $p) {
-                    if (isset(self::SIGNATURES[$p])) {
-                        $role = $p;
-                    } else {
-                        $ids[] = strtolower($p);
-                    }
-                }
-                return ['area' => $area, 'code' => $code, 'prefer' => $prefer, 'ids' => $ids, 'role' => $role];
+            $types = [];
+            $regex = '#^' . preg_replace_callback('/\\\{(u|role|tab|code)\\\}/', static function ($x) use (&$types) {
+                $types[] = $x[1];
+                return '(' . self::PLACEHOLDERS[$x[1]] . ')';
+            }, preg_quote($pattern, '#')) . '$#D';
+            if (preg_match($regex, $path, $hit) !== 1) {
+                continue;
             }
+            $ids = [];
+            $role = null;
+            $param = null;
+            foreach (array_slice($hit, 1) as $i => $value) {
+                if ($types[$i] === 'u') {
+                    $ids[] = strtolower($value);
+                } elseif ($types[$i] === 'role') {
+                    $role = $value;
+                } else {
+                    $param = $value;
+                }
+            }
+            return ['area' => $area, 'code' => $code, 'prefer' => $prefer, 'ids' => $ids, 'role' => $role, 'param' => $param];
         }
         return null;
     }
@@ -202,6 +286,128 @@ final class ActionNoticeRules
                 return ['title' => 'Factura' . $doc . ' cancelada', 'message' => 'Cancelaste la factura' . $doc . '.'];
             case 'invoice.delete':
                 return ['title' => 'Factura' . $doc . ' eliminada', 'message' => 'Eliminaste la factura' . $doc . ' (eliminación lógica: no se borra ninguna fila).'];
+        }
+        return self::formText($rule, $f, $req, $res, $ver);
+    }
+
+    /**
+     * Textos de los formularios de catálogos, usuarios y roles, configuración, contratista, gestión, servicios, RFQ y cuenta. Nunca usa
+     * la clave del portal ni contraseñas (la respuesta de «Generar clave» y de «reset_password» las trae una sola vez).
+     * @return array{title:string,message:string}
+     */
+    private static function formText(array $rule, string $f, array $req, array $res, string $ver): array
+    {
+        $code = self::s($res['code'] ?? '', 80);
+        $name = self::s($res['name'] ?? '', 120);
+        // Razón social: Contratista la envía como legal_name; Clientes y Proveedores, como name (la respuesta no la trae).
+        $legal = self::s($res['legal_name'] ?? ($req['legal_name'] ?? (in_array($rule['area'], ['client', 'supplier'], true) ? ($req['name'] ?? '') : '')), 120);
+        $sp = static fn (string $x) => $x !== '' ? ' ' . $x : '';
+        $who = static fn (string $c, string $n) => trim($c . ($c !== '' && $n !== '' ? ' · ' : '') . $n);
+        $q = static fn (string $x) => $x !== '' ? ' «' . $x . '»' : '';
+        $n = static fn (mixed $x) => is_numeric($x) ? (int) $x : 0;
+        $plural = static fn (int $k, string $one, string $many) => $k . ' ' . ($k === 1 ? $one : $many);
+        switch ($rule['code']) {
+            case 'client.create':
+            case 'supplier.create':
+                $what = $rule['code'] === 'client.create' ? 'cliente' : 'proveedor';
+                return ['title' => ucfirst($what) . $sp($code) . ' registrado', 'message' => 'Registraste el ' . $what . $sp($who($code, $legal)) . '.'];
+            case 'client.update':
+            case 'supplier.update':
+                $what = $rule['code'] === 'client.update' ? 'cliente' : 'proveedor';
+                return ['title' => ucfirst($what) . $sp($code) . ' actualizado', 'message' => 'Guardaste cambios en el ' . $what . $sp($who($code, $legal)) . $ver . '.'];
+            case 'client.delete':
+            case 'supplier.delete':
+                $what = $rule['code'] === 'client.delete' ? 'cliente' : 'proveedor';
+                return ['title' => ucfirst($what) . $sp($code) . ' eliminado', 'message' => 'Eliminaste el ' . $what . $sp($who($code, $legal))
+                    . ' (eliminación lógica: no se borra ninguna fila y el número queda reservado).'];
+            case 'client.import':
+                $c = is_array($res['counts'] ?? null) ? $res['counts'] : [];
+                $left = $n($c['skipped'] ?? 0) + $n($c['duplicate_in_file'] ?? 0) + $n($c['reserved'] ?? 0) + $n($c['ambiguous'] ?? 0) + $n($c['invalid'] ?? 0);
+                return ['title' => 'Importación de clientes guardada', 'message' => 'Guardaste la importación de clientes: ' . $plural($n($c['created'] ?? 0), 'nuevo', 'nuevos') . ', '
+                    . $plural($n($c['created_incomplete'] ?? 0), 'nuevo incompleto (inactivo)', 'nuevos incompletos (inactivos)') . ', '
+                    . $plural($n($c['updated'] ?? 0), 'actualizado', 'actualizados') . ', ' . $plural($n($c['unchanged'] ?? 0), 'sin cambios', 'sin cambios')
+                    . ($left > 0 ? ' y ' . $plural($left, 'fila no guardada', 'filas no guardadas') : '') . '.'];
+            case 'client.portal_key':
+                return ['title' => 'Portal del cliente' . $sp($code) . ': clave generada', 'message' => 'Generaste una nueva clave de acceso al portal del cliente'
+                    . $sp($who($code, $legal)) . '; las claves anteriores quedaron revocadas. Por seguridad, la clave no se guarda en la campana.'];
+            case 'client.portal_disable':
+                return ['title' => 'Portal del cliente' . $sp($code) . ' deshabilitado', 'message' => 'Deshabilitaste el portal del cliente' . $sp($who($code, $legal)) . '.'];
+            case 'offering.create':
+                return ['title' => 'Suministro' . $q($code) . ' registrado', 'message' => 'Registraste el suministro' . $q($code) . ' del proveedor.'];
+            case 'offering.update':
+                return ['title' => 'Suministro' . $q($code) . ' actualizado', 'message' => 'Guardaste cambios en el suministro' . $q($code) . $ver . '.'];
+            case 'category.create':
+            case 'category.update':
+            case 'category.delete':
+                $cat = $code !== '' ? $code : self::s($rule['param'] ?? '', 64);
+                $what = ['category.create' => ['registrada', 'Registraste'], 'category.update' => ['actualizada', 'Guardaste cambios en'], 'category.delete' => ['eliminada', 'Eliminaste']][$rule['code']];
+                return ['title' => 'Categoría' . $sp($cat) . ' ' . $what[0], 'message' => $what[1] . ' la categoría' . $sp($cat) . '.'];
+            case 'contractor.create':
+                return ['title' => 'Empresa contratista' . $sp($legal) . ' registrada', 'message' => 'Registraste la empresa contratista' . $sp($legal) . '.'];
+            case 'contractor.update':
+                // Su versión es una huella interna (no un consecutivo): no se muestra.
+                return ['title' => 'Empresa contratista' . $sp($legal) . ' actualizada', 'message' => 'Guardaste cambios en la empresa contratista' . $sp($legal) . '.'];
+            case 'mgmt.review_create':
+                $reqf = self::s($res['requisition'] ?? '', 80);
+                return ['title' => 'Validación' . $sp($f) . ' registrada', 'message' => 'Registraste la validación interna' . $sp($f) . ($reqf !== '' ? ' de la requisición ' . $reqf : '') . '.'];
+            case 'mgmt.review_update':
+                return ['title' => 'Validación' . $sp($f) . ' actualizada', 'message' => 'Guardaste cambios en la validación interna' . $sp($f) . $ver . '.'];
+            case 'mgmt.strategy':
+                $reqf = $f !== '' ? $f : self::s($res['requisition'] ?? '', 80);
+                $pv = $n($res['plan_version'] ?? 0);
+                return ['title' => 'Estrategia de' . $sp($reqf) . ' guardada' . ($pv > 0 ? ' (versión ' . $pv . ')' : ''),
+                    'message' => 'Guardaste la estrategia y lotificación de la requisición' . $sp($reqf) . ': ' . $plural($n($res['lots'] ?? 0), 'lote', 'lotes') . ', '
+                        . $plural($n($res['suppliers'] ?? 0), 'proveedor seleccionado', 'proveedores seleccionados') . '.'];
+            case 'service.requisition':
+                $type = self::s($res['service_type'] ?? '', 80);
+                return ['title' => 'Requisición de servicio' . $sp($f) . ' registrada', 'message' => 'Registraste la requisición de servicio' . $sp($f) . ($type !== '' ? ' (' . $type . ')' : '') . '.'];
+            case 'service.create':
+                $reqf = self::s($res['requisition'] ?? '', 80);
+                return ['title' => 'Servicio' . $sp($f) . ' registrado', 'message' => 'Registraste el expediente de servicio' . $sp($f) . ($reqf !== '' ? ' de la requisición ' . $reqf : '') . '.'];
+            case 'rfq.create':
+                $sup = self::s($res['supplier_name'] ?? '', 120);
+                $items = $n($res['items'] ?? 0);
+                return ['title' => 'RFQ' . $sp($f) . ' registrada', 'message' => 'Registraste la RFQ' . $sp($f) . ($sup !== '' ? ' a ' . $sup : '') . ($items > 0 ? ' con ' . $plural($items, 'partida', 'partidas') : '') . '.'];
+            case 'rfq.sent':
+                return ['title' => 'RFQ' . $sp($f) . ' enviada', 'message' => 'Marcaste la RFQ' . $sp($f) . ' como enviada (SupplyFlow no envía correos).'];
+            case 'sq.create':
+                $sup = self::s($res['supplier_name'] ?? '', 120);
+                $rfq = self::s($res['rfq'] ?? '', 80);
+                return ['title' => 'Cotización del proveedor' . $sp($f) . ' registrada', 'message' => 'Registraste la cotización' . $sp($f) . ($sup !== '' ? ' de ' . $sup : '') . ($rfq !== '' ? ' contra la RFQ ' . $rfq : '') . '.'];
+            case 'sq.update':
+                return ['title' => 'Cotización del proveedor' . $sp($f) . ' actualizada', 'message' => 'Guardaste cambios en la cotización del proveedor' . $sp($f) . $ver . '.'];
+            case 'user.create':
+                return ['title' => 'Usuario' . $sp($name) . ' dado de alta', 'message' => 'Diste de alta al usuario' . $sp($name) . '.'];
+            case 'user.update':
+                $closed = $n($res['sessions_revoked'] ?? 0) > 0 ? '; se cerraron sus sesiones abiertas' : '';
+                return ['title' => 'Usuario' . $sp($name) . ' actualizado', 'message' => 'Guardaste cambios en el usuario' . $sp($name) . $closed . '.'];
+            case 'user.status':
+                $act = (string) ($res['action'] ?? ($req['action'] ?? ''));
+                $x = ['block' => ['bloqueado', 'Bloqueaste al usuario' . $sp($name) . '; se cerraron sus sesiones abiertas.'],
+                    'activate' => ['activado', 'Activaste al usuario' . $sp($name) . '.'],
+                    'delete' => ['eliminado', 'Eliminaste al usuario' . $sp($name) . ' (eliminación lógica: no se borra ninguna fila).']][$act] ?? ['actualizado', 'Cambiaste el estatus del usuario' . $sp($name) . '.'];
+                return ['title' => 'Usuario' . $sp($name) . ' ' . $x[0], 'message' => $x[1]];
+            case 'user.access':
+                $act = (string) ($res['action'] ?? ($req['action'] ?? ''));
+                $x = ['grant_master_admin' => [': Master Admin otorgado', 'Otorgaste el acceso de Master Admin a' . $sp($name) . '.'],
+                    'revoke_master_admin' => [': Master Admin retirado', 'Retiraste el acceso de Master Admin a' . $sp($name) . '.'],
+                    'reset_password' => [': contraseña temporal generada', 'Generaste una contraseña temporal para' . $sp($name) . '. Por seguridad, la contraseña no se guarda en la campana.']][$act]
+                    ?? [': acceso actualizado', 'Cambiaste el acceso del usuario' . $sp($name) . '.'];
+                return ['title' => 'Usuario' . $sp($name) . $x[0], 'message' => $x[1]];
+            case 'role.create':
+                return ['title' => 'Rol' . $q($name) . ' creado', 'message' => 'Creaste el rol' . $q($name) . '.'];
+            case 'role.update':
+                $users = $n($res['users_affected'] ?? 0);
+                return ['title' => 'Rol' . $q($name) . ' actualizado', 'message' => 'Guardaste cambios en el rol' . $q($name) . ($users > 0 ? ' (' . $plural($users, 'usuario', 'usuarios') . ' con este rol)' : '') . '.'];
+            case 'role.delete':
+                return ['title' => 'Rol' . $q($name) . ' eliminado', 'message' => 'Eliminaste el rol' . $q($name) . '.'];
+            case 'settings.save':
+                $tab = self::TABS[$rule['param'] ?? ''] ?? 'Configuración';
+                $none = ($res['saved'] ?? true) === false ? ' (no había cambios)' : '';
+                $policy = ($rule['param'] ?? '') === 'approvals' && is_numeric($res['policy_version'] ?? null) ? '; política de aprobación vigente: versión ' . (int) $res['policy_version'] : '';
+                return ['title' => 'Configuración guardada · ' . $tab, 'message' => 'Guardaste la pestaña «' . $tab . '» de Configuración' . $none . $policy . '.'];
+            case 'account.password':
+                return ['title' => 'Cambiaste tu contraseña', 'message' => 'Tu contraseña se cambió. Por seguridad se cerraron tus sesiones abiertas; entra de nuevo con la nueva contraseña.'];
         }
         return ['title' => 'Petición registrada', 'message' => 'Tu petición quedó guardada.'];
     }

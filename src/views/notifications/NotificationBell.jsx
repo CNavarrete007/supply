@@ -27,7 +27,9 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
   const [actionError, setActionError] = useState('');
   const wrap = useRef(null);
   const pulse = useRef(null);
+  const shown = useRef(null); // resumen que se está mostrando: el pulso lo compara con el del servidor
   const refresh = () => setTick(t => t + 1);
+  useEffect(() => { shown.current = state.status === 'ready' ? state.summary : null; }, [state.status, state.summary]);
 
   // Primera página (al montar, al cambiar el filtro, al abrir, al guardar un aviso o una petición y cuando cambia el pulso).
   useEffect(() => {
@@ -51,7 +53,8 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
   }, []);
 
   useEffect(() => {
-    // Pulso cada 3 s con la pestaña visible: si cambió el total, las no leídas o la más reciente, se vuelve a pedir la lista.
+    // Pulso cada 3 s con la pestaña visible: si cambió el total, las no leídas o la más reciente, se vuelve a pedir la lista. También
+    // si lo que se muestra no coincide con el servidor (p. ej. otra sesión marcó todo como leído antes del primer pulso).
     let polling = false;
     const id = setInterval(() => {
       if (document.hidden || polling) return;
@@ -59,7 +62,9 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
       getPulse()
         .then(p => {
           const sig = `${p.summary?.total}|${p.summary?.unread}|${p.latest || ''}`;
-          if (pulse.current !== null && pulse.current !== sig) refresh();
+          const s = shown.current;
+          const stale = !!s && (s.total !== p.summary?.total || s.unread !== p.summary?.unread);
+          if ((pulse.current !== null && pulse.current !== sig) || stale) refresh();
           pulse.current = sig;
         })
         .catch(() => { /* sin sesión o sin conexión: se reintenta en el siguiente pulso */ })
@@ -287,8 +292,8 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
           <p data-testid="nb-note" className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-400 leading-snug">
             {write.enabled
               ? (es
-                ? 'Cada petición que haces (requisiciones y cambios, cotización al cliente, OC, recepción, entrega y factura), tus avisos y lo que marcas como leído se guardan en MariaDB por fecha. Solo tú ves tus notificaciones; llegan al instante (se revisan cada 3 segundos).'
-                : 'Each request you make (requisitions and changes, customer quote, PO, receipt, delivery and invoice), your notices and what you mark as read are saved in MariaDB by date. Only you see your notifications; they arrive instantly (checked every 3 seconds).')
+                ? 'Cada formulario que guardas o das de alta en cualquier módulo, tus avisos y lo que marcas como leído se guardan en MariaDB por fecha. Solo tú ves tus notificaciones; llegan al instante (se revisan cada 3 segundos).'
+                : 'Every form you save or create in any module, your notices and what you mark as read are saved in MariaDB by date. Only you see your notifications; they arrive instantly (checked every 3 seconds).')
               : write.checked
                 ? (es
                   ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): los avisos quedan solo en esta sesión y no se pueden marcar como leídas.'

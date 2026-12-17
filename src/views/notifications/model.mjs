@@ -59,6 +59,17 @@ const AREAS = {
   purchase_order: ['Órdenes de compra', 'Purchase orders'],
   reception: ['Recepción y entrega', 'Receipt and delivery'],
   invoice: ['Factura', 'Invoice'],
+  client: ['Clientes', 'Clients'],
+  supplier: ['Proveedores', 'Suppliers'],
+  offering: ['Suministros de proveedores', 'Supplier offerings'],
+  category: ['Categorías', 'Categories'],
+  contractor: ['Contratista', 'Contractor'],
+  contractor_mgmt: ['Gestión del Contratista', 'Contractor management'],
+  service: ['Servicios Operativos', 'Operational services'],
+  rfq: ['Cotizaciones · RFQ y proveedor', 'Quotes · RFQ and supplier'],
+  users: ['Usuarios y roles', 'Users and roles'],
+  settings: ['Configuración', 'Settings'],
+  account: ['Tu cuenta', 'Your account'],
 };
 /** Origen que muestra la campana: «Tu petición · área», «Aviso de tu sesión» o «De: remitente». */
 export function originText(n, es = true) {

@@ -22,11 +22,26 @@ use Throwable;
  *
  * Nunca cambia el resultado de la petición: si la cuenta no está activada o algo falla, la petición responde igual y la cabecera
  * X-SF-Notification-Status explica por qué no se guardó (la pantalla guarda entonces su propio aviso, como antes).
+ *
+ * Ampliación (17 dic 2026): todos los formularios (ActionNoticeRules). La persona se identifica al INICIO de la petición (before):
+ * así también se notifica una petición que cierra su propia sesión, como el cambio de contraseña.
  */
 final class ActionNotice implements FilterInterface
 {
+    /** Persona en sesión al inicio de la petición en curso (una petición por proceso PHP). */
+    private static ?array $actor = null;
+
     public function before(RequestInterface $request, $arguments = null)
     {
+        self::$actor = null;
+        if (ActionNoticeRules::match($request->getMethod(), $request->getUri()->getPath()) === null) {
+            return null;
+        }
+        try {
+            self::$actor = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null) ?: null;
+        } catch (Throwable $e) {
+            self::$actor = null;
+        }
         return null;
     }
 
@@ -45,20 +60,29 @@ final class ActionNotice implements FilterInterface
             return null;
         }
         try {
-            $actor = (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
+            $actor = self::$actor ?? (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
+            self::$actor = null;
             if (! $actor) {
                 return null;
             }
             $org = (int) $actor['organization_id'];
             $req = [];
-            if (str_starts_with(strtolower($request->getHeaderLine('Content-Type')), 'application/json')) {
+            $type = strtolower($request->getHeaderLine('Content-Type'));
+            if (str_starts_with($type, 'application/json')) {
                 $body = (string) $request->getBody();
                 $decoded = strlen($body) <= 65536 ? json_decode($body, true, 64) : null;
                 $req = is_array($decoded) ? $decoded : [];
+            } elseif (str_starts_with($type, 'multipart/form-data')) {
+                $payload = $request->getPost('payload');
+                $decoded = is_string($payload) && strlen($payload) <= 65536 ? json_decode($payload, true, 64) : null;
+                $req = is_array($decoded) ? $decoded : [];
             }
-            $bodyId = is_string($res['id'] ?? null) ? strtolower($res['id']) : null;
-            $candidates = $rule['prefer'] === 'body' ? [$bodyId, ...$rule['ids']] : [...$rule['ids'], $bodyId];
-            $link = (new NotificationReadRepository())->linkFor($org, array_values(array_filter($candidates)));
+            $link = null;
+            if ($rule['prefer'] !== 'none') {
+                $bodyId = is_string($res['id'] ?? null) ? strtolower($res['id']) : null;
+                $candidates = $rule['prefer'] === 'body' ? [$bodyId, ...$rule['ids']] : [...$rule['ids'], $bodyId];
+                $link = (new NotificationReadRepository())->linkFor($org, array_values(array_filter($candidates)));
+            }
             $text = ActionNoticeRules::text($rule, $link['folio'] ?? null, $req, $res);
             $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null);
             $response->setHeader('X-SF-Notification', $saved['id']);

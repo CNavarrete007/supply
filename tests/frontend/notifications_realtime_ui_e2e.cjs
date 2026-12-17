@@ -53,7 +53,18 @@ async function waitBadge(page, expected, ms) {
   try {
     const ws = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
     check('guardado de la campana activo (cuenta notifywrite) y pulso de 3 s', ws.enabled === true && ws.pulse_seconds === 3, JSON.stringify(ws).slice(0, 200));
-    await page.waitForTimeout(3500); // primer pulso: línea base
+    // El contador muestra «99+»: con más de 99 sin leer no se vería subir. Se parte de cero (usuario QA sintético).
+    const ra = await page.request.post(UI + '/api/v1/notifications/read', { data: { all: true }, headers: { 'X-SF-CSRF': await csrf() } });
+    check('línea base: todas las notificaciones del usuario QA marcadas como leídas', ra.status() === 200, String(ra.status()));
+    // Marcar todo como leído se hizo FUERA de las pestañas (antes del primer pulso): el pulso compara con lo que se muestra y lo corrige.
+    const z0 = Date.now();
+    let zeroA = -1, zeroB = -1;
+    while (Date.now() - z0 < 7000 && (zeroA < 0 || zeroB < 0)) {
+      if (zeroA < 0 && await badge(page) === 0) zeroA = Date.now() - z0;
+      if (zeroB < 0 && await badge(B.page) === 0) zeroB = Date.now() - z0;
+      await page.waitForTimeout(150);
+    }
+    check('«marcar todas» hecho fuera de las pestañas se refleja en ambas por el pulso (contador en 0, ≤ 7 s)', zeroA >= 0 && zeroB >= 0, `${zeroA} ms / ${zeroB} ms`);
     const a0 = await badge(page), b0 = await badge(B.page);
 
     // 1) Petición hecha FUERA de la pestaña (API directa): llega por el pulso, sin recargar.
@@ -121,6 +132,63 @@ async function waitBadge(page, expected, ms) {
     const unreadAfter = (await (await page.request.get(UI + '/api/v1/notifications/pulse')).json()).summary.unread;
     const list = await (await page.request.get(UI + '/api/v1/notifications?page=1&page_size=5')).json();
     check('el enlace la marca como leída en MariaDB', unreadAfter === unreadBefore - 1 && list.items.find(x => x.id === nid)?.is_read === true, `${unreadBefore} → ${unreadAfter}`);
+
+    // 4) Formularios de otros módulos (17 dic 2026): una categoría guardada y eliminada desde la página (window.fetch, como cualquier
+    //    pantalla) también llega al instante, con su área.
+    await page.keyboard.press('Escape').catch(() => {});
+    const c1 = await badge(page);
+    const res = await page.evaluate(async ({ name }) => {
+      const tok = (await (await fetch('/api/v1/auth/csrf')).json()).csrf_token;
+      const h = { 'Content-Type': 'application/json', 'X-SF-CSRF': tok };
+      const r1 = await fetch('/api/v1/catalogs/categories', { method: 'POST', headers: { ...h, 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ name, description: 'Categoría sintética de la campana', status: 'active' }) });
+      const cat = await r1.json();
+      const r2 = await fetch(`/api/v1/catalogs/categories/${encodeURIComponent(cat.code)}`, { method: 'DELETE', headers: { ...h, 'Idempotency-Key': crypto.randomUUID(), 'If-Match': `"${cat.version}"` } });
+      return { s1: r1.status, s2: r2.status, code: cat.code, n1: r1.headers.get('X-SF-Notification'), n2: r2.headers.get('X-SF-Notification') };
+    }, { name: `Campana UI ${FOLIO}` });
+    check('categoría guardada y eliminada desde la página: 201/200 con X-SF-Notification', res.s1 === 201 && res.s2 === 200 && !!res.n1 && !!res.n2, JSON.stringify(res));
+    const tCat = await waitBadge(page, c1 + 2, 2500);
+    check('la campana suma las dos al instante (≤ 2.5 s)', tCat >= 0, `${tCat} ms`);
+    if (!(await page.getByTestId('nb-panel').isVisible().catch(() => false))) await page.getByTestId('nb-button').click();
+    const p2 = page.getByTestId('nb-panel'); await p2.waitFor();
+    await page.waitForFunction(code => document.querySelector('[data-testid="nb-item"]')?.innerText.includes(code), res.code, { timeout: 6000 }).catch(() => {});
+    const cat1 = flat(await p2.getByTestId('nb-item').first().innerText());
+    const cat2 = flat(await p2.getByTestId('nb-item').nth(1).innerText());
+    check('«Categoría … eliminada» y debajo «… registrada», origen «Tu petición · Categorías»', cat1.includes(`Categoría ${res.code} eliminada`) && cat1.includes('Tu petición · Categorías')
+      && cat2.includes(`Categoría ${res.code} registrada`), `${cat1.slice(0, 140)} || ${cat2.slice(0, 140)}`);
+    check('nota al pie: cada formulario de cualquier módulo', flat(await p2.innerText()).includes('Cada formulario que guardas o das de alta en cualquier módulo'));
+
+    // 5) Formulario real: Clientes → «Nuevo cliente» → «Guardar cliente». La campana lo muestra al instante, sin ligarlo al cliente
+    //    (así el cliente sigue sin historial y «Eliminar» funciona).
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.locator('nav button').filter({ hasText: /Clientes$/ }).click();
+    await page.getByRole('button', { name: /Nuevo cliente/ }).first().click();
+    await page.getByTestId('client-form').waitFor();
+    const ccode = `QA-BELL-${RUN}`, cname = `Cliente campana ${RUN}`;
+    const c2 = await badge(page);
+    const posted = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/catalogs/clients', { timeout: 20000 });
+    await page.getByLabel('No. de cliente', { exact: true }).fill(ccode);
+    await page.getByLabel('Razón social', { exact: true }).fill(cname);
+    await page.getByLabel('Proyecto', { exact: true }).fill('PRY-CAMPANA');
+    await page.getByLabel('Número de contrato', { exact: true }).fill('CTR-CAMPANA');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+    const pc = await posted;
+    const createdClient = await pc.json().catch(() => ({}));
+    check('«Guardar cliente»: 201 con X-SF-Notification', pc.status() === 201 && !!pc.headers()['x-sf-notification'], `${pc.status()} ${pc.headers()['x-sf-notification-status']}`);
+    const tCli = await waitBadge(page, c2 + 1, 2500);
+    check('la campana suma el alta del cliente al instante (≤ 2.5 s)', tCli >= 0, `${tCli} ms`);
+    await page.getByTestId('nb-button').click();
+    const p3 = page.getByTestId('nb-panel'); await p3.waitFor();
+    await page.waitForFunction(code => document.querySelector('[data-testid="nb-item"]')?.innerText.includes(code), ccode, { timeout: 6000 }).catch(() => {});
+    const cli1 = p3.getByTestId('nb-item').first();
+    const cliText = flat(await cli1.innerText());
+    check('«Cliente … registrado» con su razón social y origen «Tu petición · Clientes»', cliText.includes(`Cliente ${ccode} registrado`) && cliText.includes(cname) && cliText.includes('Tu petición · Clientes'), cliText.slice(0, 200));
+    check('sin enlace al cliente (no cuenta como historial)', (await cli1.getByRole('button', { name: /→/ }).count()) === 0);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/campana_formulario_cliente.png`, clip: await p3.boundingBox().then(b => ({ x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 })) });
+    // Limpieza sintética: el cliente recién creado se elimina (lógico); con su notificación guardada sigue sin historial.
+    const cv = (await (await page.request.get(UI + `/api/v1/catalogs/clients/${createdClient.id}`)).json()).item;
+    const del = await page.request.delete(UI + `/api/v1/catalogs/clients/${createdClient.id}`, { data: { code: ccode, reason: 'Limpieza de la prueba de la campana' },
+      headers: { 'X-SF-CSRF': await csrf(), 'Idempotency-Key': randomUUID(), 'If-Match': `"${cv.version}"` } });
+    check('el cliente se puede eliminar (sin historial) y también notifica', del.status() === 200 && !!del.headers()['x-sf-notification'], `${del.status()} ${(await del.text()).slice(0, 160)}`);
     check('sin errores de JavaScript', A.errors.length === 0 && B.errors.length === 0, [...A.errors, ...B.errors].join(' | ').slice(0, 300));
   } catch (e) {
     check('flujo sin excepción', false, String(e && e.stack || e).slice(0, 400));

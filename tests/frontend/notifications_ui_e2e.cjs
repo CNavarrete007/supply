@@ -30,6 +30,7 @@ async function login(page, email) {
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
   const writes = [];
+  let expectRead = false;
   await context.route('**/api/**', route => {
     const r = route.request();
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
@@ -74,7 +75,10 @@ async function login(page, email) {
     await T('nb-filter-all').click(); await page.waitForTimeout(500);
 
     // Documento ligado → módulo
-    const linked = all.items.find(x => x.entity && MODULE_TITLE[x.entity.kind]);
+    // Se prefiere una ya leída: abrir el enlace de una no leída la marca como leída (POST /notifications/read, esperado y bloqueado aquí).
+    const linkable = all.items.filter(x => x.entity && MODULE_TITLE[x.entity.kind]);
+    const linked = linkable.find(x => x.is_read) || linkable[0];
+    expectRead = !!linked && !linked.is_read;
     if (linked) {
       const k = all.items.indexOf(linked);
       await T('nb-item').nth(k).getByTestId('nb-entity').click(); await page.waitForTimeout(500);
@@ -113,7 +117,8 @@ async function login(page, email) {
   } catch (err) {
     check('ejecución sin excepciones', false, String(err).slice(0, 400));
   } finally {
-    check('sin escrituras a la API (todo GET)', writes.length === 0, writes.join(', '));
+    const unexpected = writes.filter(w => !(expectRead && w === 'POST /api/v1/notifications/read'));
+    check('sin escrituras a la API (todo GET; abrir una no leída solo intenta marcarla como leída)', unexpected.length === 0, writes.join(', '));
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 400));
     await browser.close();
   }
