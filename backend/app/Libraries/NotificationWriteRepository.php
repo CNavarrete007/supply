@@ -38,9 +38,14 @@ final class NotificationWriteRepository
     public const MAX_IDS = 100;
     /** Tope de seguridad de notificaciones de peticiones (action.*) por persona y minuto; cada una corresponde a una escritura real. */
     public const ACTION_PER_MINUTE = 120;
-    /** Ediciones seguidas del mismo registro con su notificación aún sin leer: una sola notificación en esta ventana. */
+    /**
+     * Sesión de captura de un registro (ventana deslizante): mientras la persona vuelva a guardar el mismo registro antes de que pasen
+     * estos minutos desde su último guardado, no se crea otra notificación.
+     */
     public const COALESCE_MINUTES = 10;
     private const ENDPOINT = 'notifications.create';
+    /** Marca de la sesión de captura en idempotency_keys (una fila por persona y registro; key_sha256 = huella de la llave, sin datos). */
+    public const SESSION_ENDPOINT = 'notifications.action-session';
     private const ACCOUNT_REJECTED_ERRNO = [1044, 1045, 1698];
     private mysqli $db;
 
@@ -239,12 +244,14 @@ final class NotificationWriteRepository
      * remitente = quien la hizo, documento ligado opcional). La crea el filtro ActionNotice después de la escritura; no usa
      * Idempotency-Key propia porque las repeticiones de la petición original (replayed) no llegan aquí. Tope de seguridad por persona.
      *
-     * Ediciones seguidas (17 dic 2026, «solo lo necesario»): con $coalesce, si la notificación más reciente de la persona es la misma
-     * (tipo, título y documento), sigue sin leer y tiene menos de COALESCE_MINUTES, no se crea otra (p. ej. el guardado automático de
-     * una ficha mientras se escribe): se devuelve la existente con coalesced = true.
+     * Una por registro y sesión de captura (17 dic 2026, «aun sigue notificando el guardado repetitivamente»): con $sessionKey (familia
+     * + id del registro, ActionNoticeRules::sessionKey), si la persona ya tiene la notificación de ese registro y volvió a guardarlo
+     * antes de COALESCE_MINUTES desde su último guardado, no se crea otra —aunque la haya leído o haya guardado otros registros en
+     * medio— y la ventana se extiende. La marca vive en idempotency_keys (SESSION_ENDPOINT; solo la huella de la llave), así que no hace
+     * falta migración ni permiso nuevo. Se devuelve la existente con coalesced = true.
      * @return array{id:string,type:string,created_at:string,coalesced:bool}
      */
-    public function createAction(int $org, int $actor, string $area, string $title, string $message, ?int $entityId, bool $coalesce = false): array
+    public function createAction(int $org, int $actor, string $area, string $title, string $message, ?int $entityId, ?string $sessionKey = null): array
     {
         if (! preg_match('/^[a-z_]{1,40}$/D', $area)) {
             throw new NotificationConflict('INVALID_AREA', 'Área de notificación no válida.', 422);
@@ -252,23 +259,47 @@ final class NotificationWriteRepository
         $type = 'action.' . $area;
         $title = mb_substr(trim($title), 0, 255);
         $message = mb_substr(trim($message), 0, 2000);
-        if ($coalesce) {
-            $last = $this->one('SELECT public_id,notification_type,title,entity_id,is_read,created_at,created_at>=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL ' . self::COALESCE_MINUTES . ' MINUTE) AS fresh
-                FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . NotificationReadRepository::VISIBLE . ' ORDER BY created_at DESC,id DESC LIMIT 1', [$org, $actor]);
-            if ($last && (int) $last['is_read'] === 0 && (int) $last['fresh'] === 1 && $last['notification_type'] === $type && (string) $last['title'] === $title
-                && ($last['entity_id'] === null ? null : (int) $last['entity_id']) === $entityId) {
-                return ['id' => (string) $last['public_id'], 'type' => $type, 'created_at' => (string) $last['created_at'], 'coalesced' => true];
+        $digest = $sessionKey === null ? null : hash('sha256', 'action-session|' . $type . '|' . $sessionKey, true);
+        $window = 'DATE_ADD(UTC_TIMESTAMP(6),INTERVAL ' . self::COALESCE_MINUTES . ' MINUTE)';
+        $this->db->begin_transaction();
+        try {
+            if ($digest !== null) {
+                $mark = $this->one('SELECT response_json,expires_at>UTC_TIMESTAMP(6) AS live FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=? FOR UPDATE',
+                    [$org, $actor, self::SESSION_ENDPOINT, $digest]);
+                $prev = $mark && (int) $mark['live'] === 1 ? (json_decode((string) $mark['response_json'], true)['notification'] ?? null) : null;
+                $same = is_string($prev) ? $this->one('SELECT public_id,created_at FROM notifications WHERE organization_id=? AND recipient_user_id=? AND public_id=? AND notification_type=?',
+                    [$org, $actor, $prev, $type]) : null;
+                if ($same) {
+                    $this->exec("UPDATE idempotency_keys SET expires_at={$window} WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=?",
+                        [$org, $actor, self::SESSION_ENDPOINT, $digest]);
+                    $this->db->commit();
+                    return ['id' => (string) $same['public_id'], 'type' => $type, 'created_at' => (string) $same['created_at'], 'coalesced' => true];
+                }
             }
+            $recent = $this->one("SELECT COUNT(*) AS n FROM notifications WHERE organization_id=? AND recipient_user_id=? AND sender_user_id=? AND notification_type LIKE 'action.%'
+                AND created_at>=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 MINUTE)", [$org, $actor, $actor]) ?? [];
+            if ((int) ($recent['n'] ?? 0) >= self::ACTION_PER_MINUTE) {
+                throw new NotificationConflict('TOO_MANY_NOTICES', 'Se alcanzó el tope de notificaciones de peticiones por minuto.', 429);
+            }
+            $public = self::uuid();
+            $now = (string) ($this->one('SELECT UTC_TIMESTAMP(6) AS n')['n'] ?? gmdate('Y-m-d H:i:s.000000'));
+            $this->exec('INSERT INTO notifications (organization_id,public_id,recipient_user_id,sender_user_id,entity_id,notification_type,title,message,created_at,is_read) VALUES (?,?,?,?,?,?,?,?,?,0)',
+                [$org, $public, $actor, $actor, $entityId, $type, $title, $message === '' ? null : $message, $now]);
+            if ($digest !== null) {
+                $this->exec("INSERT INTO idempotency_keys (organization_id,actor_user_id,endpoint_code,key_sha256,request_sha256,state_code,response_status,response_json,created_at,expires_at)
+                    VALUES (?,?,?,?,?,'done',200,?,UTC_TIMESTAMP(6),{$window})
+                    ON DUPLICATE KEY UPDATE response_json=VALUES(response_json),created_at=VALUES(created_at),expires_at=VALUES(expires_at)",
+                    [$org, $actor, self::SESSION_ENDPOINT, $digest, $digest, self::json(['notification' => $public])]);
+            }
+            $this->db->commit();
+        } catch (Throwable $e) {
+            try {
+                $this->db->rollback();
+            } catch (Throwable) {
+                // Never hide the primary error.
+            }
+            throw $e;
         }
-        $recent = $this->one("SELECT COUNT(*) AS n FROM notifications WHERE organization_id=? AND recipient_user_id=? AND sender_user_id=? AND notification_type LIKE 'action.%'
-            AND created_at>=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 MINUTE)", [$org, $actor, $actor]) ?? [];
-        if ((int) ($recent['n'] ?? 0) >= self::ACTION_PER_MINUTE) {
-            throw new NotificationConflict('TOO_MANY_NOTICES', 'Se alcanzó el tope de notificaciones de peticiones por minuto.', 429);
-        }
-        $public = self::uuid();
-        $now = (string) ($this->one('SELECT UTC_TIMESTAMP(6) AS n')['n'] ?? gmdate('Y-m-d H:i:s.000000'));
-        $this->exec('INSERT INTO notifications (organization_id,public_id,recipient_user_id,sender_user_id,entity_id,notification_type,title,message,created_at,is_read) VALUES (?,?,?,?,?,?,?,?,?,0)',
-            [$org, $public, $actor, $actor, $entityId, $type, $title, $message === '' ? null : $message, $now]);
         return ['id' => $public, 'type' => $type, 'created_at' => $now, 'coalesced' => false];
     }
 

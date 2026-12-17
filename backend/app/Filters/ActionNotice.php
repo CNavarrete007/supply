@@ -26,8 +26,9 @@ use Throwable;
  * Ampliación (17 dic 2026): todos los formularios (ActionNoticeRules). La persona se identifica al INICIO de la petición (before):
  * así también se notifica una petición que cierra su propia sesión, como el cambio de contraseña.
  *
- * Solo lo necesario (17 dic 2026): las ediciones seguidas del mismo registro (ActionNoticeRules::COALESCE) con su notificación aún
- * sin leer no crean otra; la cabecera devuelve la existente con X-SF-Notification-Status: coalesced.
+ * Solo lo necesario (17 dic 2026): el alta y las ediciones seguidas de un mismo registro (ActionNoticeRules::COALESCE) son una sola
+ * notificación por sesión de captura (pausas < 10 min), aunque ya se haya leído o se hayan guardado otros registros en medio; la
+ * cabecera devuelve la existente con X-SF-Notification-Status: coalesced. Un guardado que no cambió nada (saved = false) no notifica.
  */
 final class ActionNotice implements FilterInterface
 {
@@ -59,7 +60,7 @@ final class ActionNotice implements FilterInterface
             return null;
         }
         $res = json_decode((string) $response->getBody(), true);
-        if (! is_array($res) || ($res['replayed'] ?? false) === true) {
+        if (! is_array($res) || ($res['replayed'] ?? false) === true || ActionNoticeRules::nothingSaved($res)) {
             return null;
         }
         try {
@@ -88,7 +89,7 @@ final class ActionNotice implements FilterInterface
             }
             $text = ActionNoticeRules::text($rule, $link['folio'] ?? null, $req, $res);
             $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null,
-                in_array($rule['code'], ActionNoticeRules::COALESCE, true));
+                ActionNoticeRules::sessionKey($rule, $res));
             $response->setHeader('X-SF-Notification', $saved['id']);
             $response->setHeader('X-SF-Notification-Status', $saved['coalesced'] ? 'coalesced' : 'saved');
         } catch (NotificationWriteUnavailable $e) {

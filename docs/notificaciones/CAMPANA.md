@@ -9,6 +9,11 @@ Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a q
 > eliminaciones, `action.*`) y los avisos de flujo dirigidos a ti (p. ej. la solicitud de modificación de OC). Los mensajes de las
 > pantallas ya **no** se guardan ni cuentan: aparecen unos segundos en la esquina y desaparecen. Cambiar de pestaña o tarjeta no
 > notifica nada. Ver la sección «Solo lo necesario» más abajo; lo que sigue describe cómo nació la campana.
+>
+> **Sin repetición al guardar (17 dic 2026, vigente):** el alta y las ediciones seguidas de **un mismo registro** son **una sola**
+> notificación mientras sigas guardándolo con pausas de menos de 10 minutos (el guardado automático de Clientes, Proveedores y
+> Suministros ya no suma notificaciones), aunque la leas o guardes otros registros en medio. Un guardado que no cambió nada no notifica.
+> Ver «Sin repetición al guardar».
 
 Antes, la campana solo **leía** de MariaDB. Al habilitarla (17 dic 2026) se guardaban también los avisos de las pantallas; eso se
 quitó el mismo día con «Solo lo necesario».
@@ -157,19 +162,51 @@ notificar algo, notifica por cualquier asunto innecesario que no debería mandar
 | Lo que guardaste, diste de alta o eliminaste en MariaDB (63 peticiones, `action.*`) | Cambiar de pestaña o tarjeta (no se muestra nada) |
 | Avisos de flujo dirigidos a ti (p. ej. solicitud de modificación de OC) | Mensajes de las pantallas: aparecen unos segundos en la esquina (5 s; 8 s los de advertencia o error) y desaparecen solos, sin guardarse ni contar |
 
-- **Ediciones seguidas cuentan como una.** Si guardas varias veces el mismo registro (p. ej. el guardado automático de una ficha
-  mientras escribes) y su notificación sigue **sin leer** y tiene menos de **10 minutos**, no se crea otra: la petición responde la
-  misma con `X-SF-Notification-Status: coalesced`. Si ya la leíste, la siguiente edición vuelve a notificar. Aplica a 14 ediciones
-  (`ActionNoticeRules::COALESCE`: requisición, borrador, cotización al cliente, factura, cliente, proveedor, suministro, categoría,
-  contratista, validación, cotización del proveedor, usuario, rol y Configuración); las altas, eliminaciones y decisiones siempre
-  notifican. Solo lee la notificación anterior (la cuenta `notifywrite` ya tenía SELECT).
+- **Ediciones seguidas cuentan como una** (primera versión, reemplazada por «Sin repetición al guardar»): solo se agrupaban
+  ediciones con la notificación más reciente, sin leer y del mismo título; el alta y la primera edición seguían siendo dos.
 - **Lo ya guardado.** Los avisos de pantalla que se guardaron antes (`session.*`) dejan de mostrarse y de contarse en la campana
   (lista, pulso y resúmenes usan `NotificationReadRepository::VISIBLE`). **No se borra nada:** las filas siguen en MariaDB.
 - `POST /api/v1/notifications` (aviso propio) sigue existiendo por compatibilidad, pero la interfaz ya no lo usa y lo que guarde no se
   muestra en la campana.
 - Si la petición que acaba de terminar ya llegó a la campana, su mensaje de éxito no se repite en la esquina (8 s).
-- `GET /api/v1/notifications/write-status` agrega `shows: "events"` y `actions.coalesce: {codes: 14, minutes: 10}`.
+- `GET /api/v1/notifications/write-status` agrega `shows: "events"` y `actions.coalesce` (ver la sección siguiente).
 - Sin migraciones ni permisos nuevos (mismos 7 de `notifywrite`) y sin activación: `git pull` y Ctrl+F5.
+
+## Sin repetición al guardar (17 dic 2026)
+
+Reporte del usuario: «aun sigue notificando el guardado repetitivamente».
+
+**Causa (comprobada en la interfaz con datos sintéticos).** Clientes, Proveedores y Suministros guardan solos 1.5 s después de cada
+cambio: el primer guardado **da de alta** el registro y los siguientes lo **actualizan**. La agrupación anterior solo juntaba
+actualizaciones con la notificación más reciente y del mismo título, así que:
+
+- capturar un cliente nuevo dejaba **dos** notificaciones («Cliente … registrado» y «Cliente … actualizado»);
+- en Suministros, Contratista y Usuarios el título lleva el **nombre**: al escribirlo en varias pausas cada guardado tenía otro
+  título y era otra notificación;
+- guardar otro registro en medio, leer la notificación o pasar 10 minutos desde la primera volvía a notificar.
+
+**Ahora: una notificación por registro y sesión de captura.**
+
+- El **alta y las ediciones** de un mismo registro comparten una llave: familia + **id del registro** (no el título, que puede
+  cambiar mientras escribes). Son 28 códigos en 14 familias (`ActionNoticeRules::COALESCE`): requisición (alta, desde historial y
+  edición), borrador, cotización al cliente, factura, cliente, proveedor, suministro, categoría, contratista, validación de Gestión,
+  cotización del proveedor, usuario, rol y cada pestaña de Configuración.
+- Mientras vuelvas a guardar ese registro antes de **10 minutos desde tu último guardado** (ventana deslizante), no se crea otra
+  notificación, **aunque ya la hayas leído** o hayas guardado otros registros en medio. La petición responde la existente con
+  `X-SF-Notification-Status: coalesced` y la campana no cambia.
+- Tras una pausa de 10 minutos, el siguiente guardado de ese registro es una notificación nueva («… actualizado/a»).
+- Eliminar, cancelar, decidir, firmar, regularizar, registrar recepciones/entregas y generar la clave del portal **siempre**
+  notifican: son eventos propios. En Aprobaciones de cotización, una versión nueva de la política también es otra notificación.
+- **Un guardado que no cambió nada no notifica** (p. ej. una pestaña de Configuración guardada sin cambios, `saved: false`).
+- La notificación conserva el texto de su **primer** guardado (la cuenta no puede reescribir notificaciones). Por eso los mensajes de
+  edición ya no llevan «(versión N)», que dejaría de estar al día; y en Suministros el título muestra el nombre que tenía al darlo de
+  alta.
+- **Dónde vive la sesión.** Una fila por persona y registro en `idempotency_keys` (`endpoint_code = notifications.action-session`,
+  solo la huella SHA-256 de la llave, el id de la notificación y su vencimiento), en la misma transacción que la notificación. La
+  cuenta `notifywrite` ya tenía SELECT, INSERT y UPDATE en esa tabla: **sin migraciones ni permisos nuevos** (siguen 7). No se borra
+  nada.
+- `GET /api/v1/notifications/write-status` → `actions.coalesce: {codes: 28, minutes: 10, per: "record", sliding: true}`.
+- Sin activación en la PC: `git pull` y Ctrl+F5.
 
 ## Reglas (el servidor es la autoridad)
 
@@ -356,12 +393,12 @@ Las filas 01 a 06 deben dar 0.
 | `tests/notifications_write_http_check.py` (escribe; usuarios QA; el aviso de pantalla ya no aparece en la campana) | 34/34 |
 | `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Exportar CSV = aviso temporal sin guardar ni contar, navegar no notifica, categoría al instante y en otra pestaña, marcar leída/todas, sin cuenta) | 25/25 |
 | `tests/notifywrite_contract_check.py` (estático) | 27/27 |
-| `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 11/11 |
-| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla; cambiar de pestaña no notifica) | 19/19 |
+| `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 10/10 |
+| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla; cambiar de pestaña no notifica; dos comprobaciones dependen de los datos) | 18/18 |
 | `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados y agrupación por fecha) | 9/9 |
-| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas, ediciones agrupadas) | 38/38 |
-| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña, ediciones seguidas agrupadas; sin cuenta con `SF_API_NO_NOTIFY`) | 28/28 |
-| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar, «Hoy», sin duplicados, categoría, Clientes → Nuevo cliente → Guardar cliente y eliminarlo) | 28/28 |
+| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas; alta y edición con la misma llave, registros distintos con llaves distintas, sin versión en textos agrupados, sin cambios no notifica) | 44/44 |
+| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña; alta + ediciones = una, con otra notificación en medio y ya leída; tras la pausa de 10 min —simulada con SQL— «actualizado»; Configuración sin cambios no notifica; sin cuenta con `SF_API_NO_NOTIFY`) | 33/33 |
+| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar sin notificación repetida, «Hoy», categoría, Clientes → Guardar cliente y 3 guardados automáticos sin sumar, eliminarlo) | 28/28 |
 | `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
 
 Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran

@@ -3,9 +3,11 @@
 // "QA-CAMPANA-<RUN>" y la edita desde la interfaz (EDITAR → Guardar requisición).
 // Comprueba:
 // - una petición hecha fuera de la pestaña aparece por el pulso (cada 3 s) sin recargar, en esta pestaña y en otra sesión del mismo usuario;
-// - la petición hecha desde la interfaz aparece AL INSTANTE (cabecera X-SF-Notification) como «Tu petición · Requisiciones y cambios»,
-//   ligada a su requisición, bajo el encabezado «Hoy», y la pantalla NO guarda un aviso duplicado (ningún POST /api/v1/notifications);
-// - el enlace abre el módulo y la marca como leída.
+// - sin repetición (17 dic 2026): editar desde la interfaz la requisición recién registrada NO crea otra notificación (la petición
+//   responde con la del alta, coalesced); la campana muestra UNA sola, «Tu petición · Requisiciones y cambios», ligada y bajo «Hoy»,
+//   y la pantalla no guarda un aviso duplicado (ningún POST /api/v1/notifications);
+// - el enlace abre el módulo y la marca como leída;
+// - un formulario con guardado automático (Clientes) llega al instante y sus ediciones siguientes no suman notificaciones.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/notifications_realtime_ui_e2e.cjs
 const { chromium } = require('playwright');
 const { randomUUID } = require('crypto');
@@ -82,7 +84,8 @@ async function waitBadge(page, expected, ms) {
     check('esta pestaña la recibe por el pulso sin recargar (≤ 6 s)', ta >= 0, `${ta} ms`);
     check('otra sesión del mismo usuario la recibe por el pulso (≤ 6 s)', tb >= 0, `${tb} ms`);
 
-    // 2) Petición desde la INTERFAZ: EDITAR → Guardar requisición. Debe llegar al instante y sin aviso duplicado.
+    // 2) Petición desde la INTERFAZ: EDITAR → Guardar requisición sobre la requisición recién registrada. Es el mismo registro en la
+    //    misma sesión de captura: no se repite la notificación (ni aviso temporal duplicado).
     await page.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
     await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.getByRole('button', { name: /Sin requisición \/ Regularización/ }).click();
@@ -99,11 +102,11 @@ async function waitBadge(page, expected, ms) {
     const put = await saved;
     const t0 = Date.now();
     const nid = put.headers()['x-sf-notification'];
-    check('Guardar requisición: 200 con X-SF-Notification', put.status() === 200 && !!nid, `${put.status()} ${put.headers()['x-sf-notification-status']}`);
-    const tInstant = await waitBadge(page, a1 + 1, 2500);
-    check('la campana se actualiza al instante (≤ 2.5 s, sin esperar el pulso)', tInstant >= 0, `${Date.now() - t0} ms`);
+    check('Guardar requisición: 200 y responde con la notificación del alta (coalesced, no crea otra)', put.status() === 200 && nid === seed.headers()['x-sf-notification']
+      && put.headers()['x-sf-notification-status'] === 'coalesced', `${put.status()} ${put.headers()['x-sf-notification-status']} ${Date.now() - t0} ms`);
     await page.getByText(/Requisición guardada\. Ya aparece en la matriz\./).waitFor({ timeout: 20000 });
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(3500); // más que un pulso
+    check('el contador no sube por la edición (aquí ni en la otra sesión)', await badge(page) === a1 && await badge(B.page) === b1, `${await badge(page)}/${a1} · ${await badge(B.page)}/${b1}`);
     check('sin aviso duplicado: la pantalla no guarda otro (ningún POST /api/v1/notifications)', bellPosts.length === posts0, bellPosts.slice(posts0).join(', '));
 
     await page.getByTestId('nb-button').click();
@@ -111,19 +114,17 @@ async function waitBadge(page, expected, ms) {
     const first = panel.getByTestId('nb-item').first();
     await first.waitFor();
     const firstText = flat(await first.innerText());
-    check('primera notificación: «Requisición … actualizada» con su versión', firstText.includes(`Requisición ${FOLIO} actualizada`) && /\(versión \d+\)/.test(firstText), firstText.slice(0, 200));
+    check('primera notificación: «Requisición … registrada» (la del alta; la edición no agregó otra)', firstText.includes(`Requisición ${FOLIO} registrada`), firstText.slice(0, 200));
     check('origen «Tu petición · Requisiciones y cambios» (tipo action)', (await first.getAttribute('data-kind')) === 'action' && firstText.includes('Tu petición · Requisiciones y cambios'), firstText.slice(0, 200));
     check('ligada a la requisición (botón «Requisición FOLIO →»)', (await first.getByTestId('nb-entity').count()) === 1 && flat(await first.getByTestId('nb-entity').innerText()) === `Requisición ${FOLIO} →`);
     const dayLabel = flat(await panel.getByTestId('nb-day-label').first().textContent());
     check('agrupada por fecha: primer encabezado «Hoy»', dayLabel === 'Hoy', dayLabel);
     const days = await panel.getByTestId('nb-day').evaluateAll(ds => ds.map(d => d.getAttribute('data-day')));
     check('encabezados de día únicos y en orden descendente', days.length >= 1 && new Set(days).size === days.length && days.every((d, i) => i === 0 || d <= days[i - 1]), days.join(', '));
-    const second = flat(await panel.getByTestId('nb-item').nth(1).innerText());
-    check('debajo, la de la petición por API («Requisición … registrada»)', second.includes(`Requisición ${FOLIO} registrada`), second.slice(0, 160));
+    const forFolio = (await panel.getByTestId('nb-item').allInnerTexts()).filter(t => t.includes(FOLIO)).length;
+    check('una sola notificación para esa requisición (alta + edición)', forFolio === 1, String(forFolio));
     check('sin aviso temporal duplicado: la campana ya lo tiene (ni «En esta sesión»)', await page.getByTestId('screen-toast').count() === 0 && await panel.getByTestId('nb-local').count() === 0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/campana_tiempo_real.png`, clip: await panel.boundingBox().then(b => ({ x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 })) });
-    const tb2 = await waitBadge(B.page, b1 + 1, 6000);
-    check('la otra sesión también la recibe (pulso)', tb2 >= 0, `${tb2} ms`);
 
     // 3) El enlace abre el módulo y la marca como leída (MariaDB).
     const unreadBefore = (await (await page.request.get(UI + '/api/v1/notifications/pulse')).json()).summary.unread;
@@ -155,8 +156,8 @@ async function waitBadge(page, expected, ms) {
     const cat2 = flat(await p2.getByTestId('nb-item').nth(1).innerText());
     check('«Categoría … eliminada» y debajo «… registrada», origen «Tu petición · Categorías»', cat1.includes(`Categoría ${res.code} eliminada`) && cat1.includes('Tu petición · Categorías')
       && cat2.includes(`Categoría ${res.code} registrada`), `${cat1.slice(0, 140)} || ${cat2.slice(0, 140)}`);
-    check('nota al pie: solo lo que guardas y los avisos de flujo; ediciones seguidas cuentan como una', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
-      && flat(await p2.innerText()).includes('varias ediciones seguidas del mismo registro cuentan como una'));
+    check('nota al pie: solo lo que guardas y los avisos de flujo; alta y ediciones seguidas cuentan como una', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
+      && flat(await p2.innerText()).includes('el alta y las ediciones seguidas de un mismo registro (p. ej. el guardado automático) cuentan como una sola'));
 
     // 5) Formulario real: Clientes → «Nuevo cliente» → «Guardar cliente». La campana lo muestra al instante, sin ligarlo al cliente
     //    (así el cliente sigue sin historial y «Eliminar» funciona).
@@ -184,7 +185,29 @@ async function waitBadge(page, expected, ms) {
     const cliText = flat(await cli1.innerText());
     check('«Cliente … registrado» con su razón social y origen «Tu petición · Clientes»', cliText.includes(`Cliente ${ccode} registrado`) && cliText.includes(cname) && cliText.includes('Tu petición · Clientes'), cliText.slice(0, 200));
     check('sin enlace al cliente (no cuenta como historial)', (await cli1.getByRole('button', { name: /→/ }).count()) === 0);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/campana_formulario_cliente.png`, clip: await p3.boundingBox().then(b => ({ x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 })) });
+    // Sin repetición: el guardado automático sigue actualizando el cliente mientras se escribe; nada de eso suma notificaciones.
+    await page.keyboard.press('Escape').catch(() => {});
+    const autoPuts = [];
+    const onPut = r => { if (r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/catalogs/clients/${createdClient.id}`) autoPuts.push(r.headers()['x-sf-notification-status']); };
+    page.on('response', onPut);
+    const c3 = await badge(page);
+    await page.getByLabel('Nombre comercial', { exact: true }).pressSequentially('Marca campana', { delay: 40 });
+    await page.waitForTimeout(2600);
+    await page.getByLabel('Teléfono', { exact: true }).pressSequentially('833-000-1111', { delay: 40 });
+    await page.waitForTimeout(2600);
+    await page.getByLabel('Observaciones', { exact: true }).pressSequentially('Captura de prueba de la campana', { delay: 30 });
+    await page.waitForTimeout(3600);
+    page.off('response', onPut);
+    const cliList = await (await page.request.get(UI + '/api/v1/notifications?page=1&page_size=20')).json();
+    check('guardado automático: 3 actualizaciones del cliente agrupadas en la del alta (coalesced) y el contador no sube', autoPuts.length === 3 && autoPuts.every(x => x === 'coalesced')
+      && await badge(page) === c3 && cliList.items.filter(x => x.title.includes(ccode)).length === 1, `${autoPuts.join(',')} badge ${await badge(page)}/${c3}`);
+    if (SHOTS) {
+      await page.getByTestId('nb-button').click();
+      await page.waitForTimeout(600);
+      const p4 = page.getByTestId('nb-panel');
+      await page.screenshot({ path: `${SHOTS}/campana_formulario_cliente.png`, clip: await p4.boundingBox().then(b => ({ x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 })) });
+      await page.keyboard.press('Escape').catch(() => {});
+    }
     // Limpieza sintética: el cliente recién creado se elimina (lógico); con su notificación guardada sigue sin historial.
     const cv = (await (await page.request.get(UI + `/api/v1/catalogs/clients/${createdClient.id}`)).json()).item;
     const del = await page.request.delete(UI + `/api/v1/catalogs/clients/${createdClient.id}`, { data: { code: ccode, reason: 'Limpieza de la prueba de la campana' },

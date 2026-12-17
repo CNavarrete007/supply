@@ -44,11 +44,30 @@ final class ActionNoticeRules
      * y el portal del cliente (no es un usuario interno). La prueba comprueba que toda otra escritura de Routes.php tenga regla.
      */
     /**
-     * Ediciones que se agrupan (17 dic 2026, «solo lo necesario»): si la persona guarda varias veces seguidas el mismo registro y la
-     * notificación anterior sigue sin leer (≤ 10 min), no se crea otra (guardado automático de las fichas mientras se escribe).
+     * Una sola notificación por registro y sesión de captura (17 dic 2026; «aun sigue notificando el guardado repetitivamente»): el
+     * alta y las ediciones seguidas de un MISMO registro (p. ej. el guardado automático de Clientes, Proveedores y Suministros, que da
+     * de alta y luego actualiza cada 1.5 s mientras se escribe) cuentan como una sola notificación mientras la persona siga guardando
+     * ese registro con pausas menores a NotificationWriteRepository::COALESCE_MINUTES, aunque la haya leído o haya guardado otros
+     * registros en medio. El registro se identifica por su id (no por el título: el nombre puede cambiar mientras se escribe).
+     * código => [familia, origen del id del registro: body = id de la respuesta, url = primer id de la ruta, param = código o pestaña de
+     * la ruta, code = código de la respuesta].
      */
-    public const COALESCE = ['req.update', 'draft.update', 'cq.update', 'invoice.update', 'client.update', 'supplier.update', 'offering.update',
-        'category.update', 'contractor.update', 'mgmt.review_update', 'sq.update', 'user.update', 'role.update', 'settings.save'];
+    public const COALESCE = [
+        'req.create' => ['req', 'body'], 'req.history' => ['req', 'body'], 'req.update' => ['req', 'url'],
+        'draft.create' => ['draft', 'body'], 'draft.update' => ['draft', 'url'],
+        'cq.create' => ['cq', 'body'], 'cq.update' => ['cq', 'url'],
+        'invoice.create' => ['invoice', 'body'], 'invoice.update' => ['invoice', 'url'],
+        'client.create' => ['client', 'body'], 'client.update' => ['client', 'url'],
+        'supplier.create' => ['supplier', 'body'], 'supplier.update' => ['supplier', 'url'],
+        'offering.create' => ['offering', 'body'], 'offering.update' => ['offering', 'url'],
+        'category.create' => ['category', 'code'], 'category.update' => ['category', 'param'],
+        'contractor.create' => ['contractor', 'body'], 'contractor.update' => ['contractor', 'url'],
+        'mgmt.review_create' => ['mgmt_review', 'body'], 'mgmt.review_update' => ['mgmt_review', 'url'],
+        'sq.create' => ['sq', 'body'], 'sq.update' => ['sq', 'url'],
+        'user.create' => ['user', 'body'], 'user.update' => ['user', 'url'],
+        'role.create' => ['role', 'code'], 'role.update' => ['role', 'param'],
+        'settings.save' => ['settings', 'param'],
+    ];
 
     public const EXCLUDED = [
         'POST api/v1/auth/login', 'POST api/v1/auth/logout', 'POST api/v1/notifications', 'POST api/v1/notifications/read',
@@ -195,6 +214,40 @@ final class ActionNoticeRules
         return null;
     }
 
+    /**
+     * Llave de la sesión de captura del registro (null = la petición no se agrupa): familia + id del registro, igual para su alta y sus
+     * ediciones. En Aprobaciones de cotización incluye la versión de la política: una versión nueva es un evento propio.
+     * @param array<string,mixed> $res Cuerpo JSON de la respuesta
+     */
+    public static function sessionKey(array $rule, array $res): ?string
+    {
+        $def = self::COALESCE[$rule['code']] ?? null;
+        if ($def === null) {
+            return null;
+        }
+        [$family, $from] = $def;
+        $id = match ($from) {
+            'url' => $rule['ids'][0] ?? null,
+            'param' => $rule['param'] ?? null,
+            'code' => $res['code'] ?? null,
+            default => $res['id'] ?? null,
+        };
+        if (! is_scalar($id) || trim((string) $id) === '' || strlen((string) $id) > 128) {
+            return null;
+        }
+        $key = $family . '|' . strtolower(trim((string) $id));
+        if ($family === 'settings' && is_numeric($res['policy_version'] ?? null)) {
+            $key .= '|policy:' . (int) $res['policy_version'];
+        }
+        return $key;
+    }
+
+    /** La petición terminó bien pero no cambió nada en MariaDB (p. ej. una pestaña de Configuración guardada sin cambios): no se notifica. */
+    public static function nothingSaved(array $res): bool
+    {
+        return ($res['saved'] ?? true) === false;
+    }
+
     /** Texto seguro de la respuesta o la petición (solo escalares, sin saltos de línea ni caracteres de control). */
     private static function s(mixed $v, int $max = 120): string
     {
@@ -220,21 +273,19 @@ final class ActionNoticeRules
         $doc = $f !== '' ? ' ' . $f : '';
         $lines = (int) ($res['line_count'] ?? 0);
         $withLines = $lines > 0 ? ' con ' . $lines . ' partida' . ($lines === 1 ? '' : 's') : '';
-        $version = (int) ($res['version'] ?? 0);
-        $ver = $version > 0 ? ' (versión ' . $version . ')' : '';
         switch ($rule['code']) {
             case 'req.create':
                 return ['title' => 'Requisición' . $doc . ' registrada', 'message' => 'Registraste la requisición' . $doc . $withLines . '.'];
             case 'req.history':
                 return ['title' => 'Requisición' . $doc . ' creada desde historial', 'message' => 'Creaste la requisición' . $doc . ' a partir del historial' . $withLines . '.'];
             case 'req.update':
-                return ['title' => 'Requisición' . $doc . ' actualizada', 'message' => 'Guardaste cambios en la requisición' . $doc . $ver . '.'];
+                return ['title' => 'Requisición' . $doc . ' actualizada', 'message' => 'Guardaste cambios en la requisición' . $doc . '.'];
             case 'req.regularize':
                 return ['title' => 'Requisición' . $doc . ' regularizada', 'message' => 'Registraste la regularización de la requisición' . $doc . ' (el folio original se conserva).'];
             case 'draft.create':
                 return ['title' => 'Borrador de requisición' . $doc . ' registrado', 'message' => 'Registraste el borrador de requisición' . $doc . $withLines . '.'];
             case 'draft.update':
-                return ['title' => 'Borrador de requisición' . $doc . ' actualizado', 'message' => 'Guardaste cambios en el borrador de requisición' . $doc . $ver . '.'];
+                return ['title' => 'Borrador de requisición' . $doc . ' actualizado', 'message' => 'Guardaste cambios en el borrador de requisición' . $doc . '.'];
             case 'change.create':
                 return ['title' => 'Solicitud de cambio' . $doc . ' registrada', 'message' => 'Registraste la solicitud de cambio' . $doc . '; queda pendiente de la revisión de otro administrador.'];
             case 'change.decision':
@@ -253,7 +304,7 @@ final class ActionNoticeRules
             case 'cq.create':
                 return ['title' => 'Cotización' . $doc . ' creada', 'message' => 'Creaste el borrador de la cotización al cliente' . $doc . '.'];
             case 'cq.update':
-                return ['title' => 'Cotización' . $doc . ' actualizada', 'message' => 'Guardaste cambios en la cotización al cliente' . $doc . $ver . '.'];
+                return ['title' => 'Cotización' . $doc . ' actualizada', 'message' => 'Guardaste cambios en la cotización al cliente' . $doc . '.'];
             case 'cq.validate_buyer':
                 return ['title' => 'Cotización' . $doc . ': comprador validado', 'message' => 'Validaste al comprador de la cotización al cliente' . $doc . '.'];
             case 'cq.review':
@@ -288,13 +339,13 @@ final class ActionNoticeRules
                 $num = self::s($res['invoice_number'] ?? '', 80);
                 return ['title' => 'Factura' . $doc . ' registrada', 'message' => 'Registraste la factura' . $doc . ($num !== '' ? ' (número ' . $num . ')' : '') . '.'];
             case 'invoice.update':
-                return ['title' => 'Factura' . $doc . ' actualizada', 'message' => 'Guardaste cambios en la factura' . $doc . $ver . '.'];
+                return ['title' => 'Factura' . $doc . ' actualizada', 'message' => 'Guardaste cambios en la factura' . $doc . '.'];
             case 'invoice.cancel':
                 return ['title' => 'Factura' . $doc . ' cancelada', 'message' => 'Cancelaste la factura' . $doc . '.'];
             case 'invoice.delete':
                 return ['title' => 'Factura' . $doc . ' eliminada', 'message' => 'Eliminaste la factura' . $doc . ' (eliminación lógica: no se borra ninguna fila).'];
         }
-        return self::formText($rule, $f, $req, $res, $ver);
+        return self::formText($rule, $f, $req, $res);
     }
 
     /**
@@ -302,7 +353,7 @@ final class ActionNoticeRules
      * la clave del portal ni contraseñas (la respuesta de «Generar clave» y de «reset_password» las trae una sola vez).
      * @return array{title:string,message:string}
      */
-    private static function formText(array $rule, string $f, array $req, array $res, string $ver): array
+    private static function formText(array $rule, string $f, array $req, array $res): array
     {
         $code = self::s($res['code'] ?? '', 80);
         $name = self::s($res['name'] ?? '', 120);
@@ -321,7 +372,7 @@ final class ActionNoticeRules
             case 'client.update':
             case 'supplier.update':
                 $what = $rule['code'] === 'client.update' ? 'cliente' : 'proveedor';
-                return ['title' => ucfirst($what) . $sp($code) . ' actualizado', 'message' => 'Guardaste cambios en el ' . $what . $sp($who($code, $legal)) . $ver . '.'];
+                return ['title' => ucfirst($what) . $sp($code) . ' actualizado', 'message' => 'Guardaste cambios en el ' . $what . $sp($who($code, $legal)) . '.'];
             case 'client.delete':
             case 'supplier.delete':
                 $what = $rule['code'] === 'client.delete' ? 'cliente' : 'proveedor';
@@ -342,7 +393,7 @@ final class ActionNoticeRules
             case 'offering.create':
                 return ['title' => 'Suministro' . $q($code) . ' registrado', 'message' => 'Registraste el suministro' . $q($code) . ' del proveedor.'];
             case 'offering.update':
-                return ['title' => 'Suministro' . $q($code) . ' actualizado', 'message' => 'Guardaste cambios en el suministro' . $q($code) . $ver . '.'];
+                return ['title' => 'Suministro' . $q($code) . ' actualizado', 'message' => 'Guardaste cambios en el suministro' . $q($code) . '.'];
             case 'category.create':
             case 'category.update':
             case 'category.delete':
@@ -358,7 +409,7 @@ final class ActionNoticeRules
                 $reqf = self::s($res['requisition'] ?? '', 80);
                 return ['title' => 'Validación' . $sp($f) . ' registrada', 'message' => 'Registraste la validación interna' . $sp($f) . ($reqf !== '' ? ' de la requisición ' . $reqf : '') . '.'];
             case 'mgmt.review_update':
-                return ['title' => 'Validación' . $sp($f) . ' actualizada', 'message' => 'Guardaste cambios en la validación interna' . $sp($f) . $ver . '.'];
+                return ['title' => 'Validación' . $sp($f) . ' actualizada', 'message' => 'Guardaste cambios en la validación interna' . $sp($f) . '.'];
             case 'mgmt.strategy':
                 $reqf = $f !== '' ? $f : self::s($res['requisition'] ?? '', 80);
                 $pv = $n($res['plan_version'] ?? 0);
@@ -382,7 +433,7 @@ final class ActionNoticeRules
                 $rfq = self::s($res['rfq'] ?? '', 80);
                 return ['title' => 'Cotización del proveedor' . $sp($f) . ' registrada', 'message' => 'Registraste la cotización' . $sp($f) . ($sup !== '' ? ' de ' . $sup : '') . ($rfq !== '' ? ' contra la RFQ ' . $rfq : '') . '.'];
             case 'sq.update':
-                return ['title' => 'Cotización del proveedor' . $sp($f) . ' actualizada', 'message' => 'Guardaste cambios en la cotización del proveedor' . $sp($f) . $ver . '.'];
+                return ['title' => 'Cotización del proveedor' . $sp($f) . ' actualizada', 'message' => 'Guardaste cambios en la cotización del proveedor' . $sp($f) . '.'];
             case 'user.create':
                 return ['title' => 'Usuario' . $sp($name) . ' dado de alta', 'message' => 'Diste de alta al usuario' . $sp($name) . '.'];
             case 'user.update':
@@ -410,9 +461,8 @@ final class ActionNoticeRules
                 return ['title' => 'Rol' . $q($name) . ' eliminado', 'message' => 'Eliminaste el rol' . $q($name) . '.'];
             case 'settings.save':
                 $tab = self::TABS[$rule['param'] ?? ''] ?? 'Configuración';
-                $none = ($res['saved'] ?? true) === false ? ' (no había cambios)' : '';
                 $policy = ($rule['param'] ?? '') === 'approvals' && is_numeric($res['policy_version'] ?? null) ? '; política de aprobación vigente: versión ' . (int) $res['policy_version'] : '';
-                return ['title' => 'Configuración guardada · ' . $tab, 'message' => 'Guardaste la pestaña «' . $tab . '» de Configuración' . $none . $policy . '.'];
+                return ['title' => 'Configuración guardada · ' . $tab, 'message' => 'Guardaste la pestaña «' . $tab . '» de Configuración' . $policy . '.'];
             case 'account.password':
                 return ['title' => 'Cambiaste tu contraseña', 'message' => 'Tu contraseña se cambió. Por seguridad se cerraron tus sesiones abiertas; entra de nuevo con la nueva contraseña.'];
         }
