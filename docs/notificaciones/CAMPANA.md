@@ -2,6 +2,9 @@
 
 Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a quien lo hizo»**.
 
+> **Estado en la PC del usuario (17 dic 2026):** activada con `SupplyFlow-Activate-Notifications.ps1 -Phase Apply -Confirmar`
+> (terminó en `DONE`). No hace falta repetirlo; `Inspect` solo confirma el estado.
+
 Antes, la campana solo **leía** de MariaDB. Los avisos de las pantallas («Exportar CSV», «Recepción guardada…») vivían en el
 navegador y se perdían al recargar. «Marcar leídas» tampoco se guardaba. Ahora:
 
