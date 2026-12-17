@@ -31,6 +31,7 @@ import { UsersRoles } from './views/UsersRoles';
 import { getSession, endSession } from './apiAuth';
 import { filterMenu, firstAllowedTab, tabAllowed, readOnlyTab, unconfigured } from './roleAccess.mjs';
 import { SessionUserBadge } from './views/usersRoles/SessionUserBadge';
+import { confirmDiscard } from './views/catalog/unsavedGuard.mjs';
 
 
 export default function App() {
@@ -64,6 +65,8 @@ export default function App() {
 
   // Manejador central de navegación
   const handleNavigate = (viewName, clientData = null, openInNewTab = false) => {
+    // Las fichas de Clientes, Proveedores y Suministros guardan solo con su botón: salir con cambios sin guardar pide confirmar.
+    if (!openInNewTab && viewName !== activeTab && !confirmDiscard(language === 'en')) return;
     if (openInNewTab) {
       if (clientData) {
         localStorage.setItem('selected_portal_client', JSON.stringify(clientData));
@@ -165,6 +168,7 @@ export default function App() {
   const handleLogout = async () => {
     const confirmMsg = language === 'es' ? '¿Estás seguro de que deseas cerrar sesión?' : 'Are you sure you want to log out?';
     if (!window.confirm(confirmMsg)) return;
+    if (!confirmDiscard(language === 'en')) return;
     try {
       await endSession();
       setIsAuthenticated(false);

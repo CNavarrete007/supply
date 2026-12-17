@@ -7,7 +7,7 @@
 //   responde con la del alta, coalesced); la campana muestra UNA sola, «Tu petición · Requisiciones y cambios», ligada y bajo «Hoy»,
 //   y la pantalla no guarda un aviso duplicado (ningún POST /api/v1/notifications);
 // - el enlace abre el módulo y la marca como leída;
-// - un formulario con guardado automático (Clientes) llega al instante y sus ediciones siguientes no suman notificaciones.
+// - un formulario (Clientes, se guarda con «Guardar cliente») llega al instante y sus ediciones siguientes no suman notificaciones.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/notifications_realtime_ui_e2e.cjs
 const { chromium } = require('playwright');
 const { randomUUID } = require('crypto');
@@ -157,7 +157,7 @@ async function waitBadge(page, expected, ms) {
     check('«Categoría … eliminada» y debajo «… registrada», origen «Tu petición · Categorías»', cat1.includes(`Categoría ${res.code} eliminada`) && cat1.includes('Tu petición · Categorías')
       && cat2.includes(`Categoría ${res.code} registrada`), `${cat1.slice(0, 140)} || ${cat2.slice(0, 140)}`);
     check('nota al pie: solo lo que guardas y los avisos de flujo; alta y ediciones seguidas cuentan como una', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
-      && flat(await p2.innerText()).includes('el alta y las ediciones seguidas de un mismo registro (p. ej. el guardado automático) cuentan como una sola'));
+      && flat(await p2.innerText()).includes('el alta y las ediciones seguidas de un mismo registro cuentan como una sola'));
 
     // 5) Formulario real: Clientes → «Nuevo cliente» → «Guardar cliente». La campana lo muestra al instante, sin ligarlo al cliente
     //    (así el cliente sigue sin historial y «Eliminar» funciona).
@@ -185,21 +185,26 @@ async function waitBadge(page, expected, ms) {
     const cliText = flat(await cli1.innerText());
     check('«Cliente … registrado» con su razón social y origen «Tu petición · Clientes»', cliText.includes(`Cliente ${ccode} registrado`) && cliText.includes(cname) && cliText.includes('Tu petición · Clientes'), cliText.slice(0, 200));
     check('sin enlace al cliente (no cuenta como historial)', (await cli1.getByRole('button', { name: /→/ }).count()) === 0);
-    // Sin repetición: el guardado automático sigue actualizando el cliente mientras se escribe; nada de eso suma notificaciones.
+    // Sin repetición: guardar varias veces seguidas el mismo cliente con «Guardar cliente» no suma notificaciones.
     await page.keyboard.press('Escape').catch(() => {});
     const autoPuts = [];
     const onPut = r => { if (r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/catalogs/clients/${createdClient.id}`) autoPuts.push(r.headers()['x-sf-notification-status']); };
     page.on('response', onPut);
     const c3 = await badge(page);
-    await page.getByLabel('Nombre comercial', { exact: true }).pressSequentially('Marca campana', { delay: 40 });
-    await page.waitForTimeout(2600);
-    await page.getByLabel('Teléfono', { exact: true }).pressSequentially('833-000-1111', { delay: 40 });
-    await page.waitForTimeout(2600);
-    await page.getByLabel('Observaciones', { exact: true }).pressSequentially('Captura de prueba de la campana', { delay: 30 });
+    const saveAgain = async (label, text) => {
+      await page.getByLabel(label, { exact: true }).pressSequentially(text, { delay: 20 });
+      await page.waitForTimeout(1800); // sin pulsar el botón no se guarda nada
+      const put = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/catalogs/clients/${createdClient.id}`, { timeout: 15000 });
+      await page.getByRole('button', { name: 'Guardar cliente' }).click();
+      await put;
+    };
+    await saveAgain('Nombre comercial', 'Marca campana');
+    await saveAgain('Teléfono', '833-000-1111');
+    await saveAgain('Observaciones', 'Captura de prueba de la campana');
     await page.waitForTimeout(3600);
     page.off('response', onPut);
     const cliList = await (await page.request.get(UI + '/api/v1/notifications?page=1&page_size=20')).json();
-    check('guardado automático: 3 actualizaciones del cliente agrupadas en la del alta (coalesced) y el contador no sube', autoPuts.length === 3 && autoPuts.every(x => x === 'coalesced')
+    check('«Guardar cliente» 3 veces más: actualizaciones agrupadas en la del alta (coalesced) y el contador no sube', autoPuts.length === 3 && autoPuts.every(x => x === 'coalesced')
       && await badge(page) === c3 && cliList.items.filter(x => x.title.includes(ccode)).length === 1, `${autoPuts.join(',')} badge ${await badge(page)}/${c3}`);
     if (SHOTS) {
       await page.getByTestId('nb-button').click();

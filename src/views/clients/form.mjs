@@ -104,7 +104,7 @@ export function toPayload(f) {
 }
 
 /**
- * Content signature used by the autosave: equal signatures = nothing new to save. The logo is represented by a marker
+ * Content signature of the form (unsaved-changes check): equal signatures = nothing new to save. The logo is represented by a marker
  * (new file name+size / remove / unchanged) so the large data URL is not compared on every keystroke.
  */
 export function payloadSignature(f) {
@@ -112,7 +112,7 @@ export function payloadSignature(f) {
   return JSON.stringify({ ...toPayload({ ...f, logo: { current: null, next: null, remove: false } }), logo: marker });
 }
 
-/** Required fields still missing (for the autosave hint). */
+/** Required fields still missing (for the unsaved-changes hint). */
 export function missingRequired(f, en = false) {
   const t = v => String(v ?? '').trim();
   return [['code', 'No. de cliente', 'client number'], ['name', 'razón social', 'legal name'], ['project', 'proyecto', 'project'], ['contract_reference', 'número de contrato', 'contract number']]

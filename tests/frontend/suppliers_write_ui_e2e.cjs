@@ -1,4 +1,4 @@
-// Proveedores · E2E de ESCRITURA desde la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Crea y edita
+// Proveedores · E2E de ESCRITURA (solo al pulsar «Guardar proveedor», sin guardado automático) desde la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS. Crea y edita
 // proveedores QA-UIP-*: úsese SOLO en la base desechable (exige SF_SYNTHETIC_WRITES=1). Solo se permiten POST/PUT a
 // /api/v1/catalogs/suppliers (y login/logout); cualquier otra escritura se aborta y hace fallar la prueba.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/suppliers_write_ui_e2e.cjs
@@ -38,6 +38,10 @@ function png(w, h, [r, g, b]) {
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
   await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
+  // Confirmaciones «¿Continuar sin guardar?»: la prueba decide aceptar o cancelar cada una (sin respuesta preparada se cancela).
+  const dialogs = []; let dialogAnswer = [];
+  page.on('dialog', d => { dialogs.push(d.message()); const ok = dialogAnswer.shift(); (ok ? d.accept() : d.dismiss()).catch(() => {}); });
+  const DISCARD = 'Hay cambios sin guardar en la ficha. Si continúas, se descartarán. ¿Continuar sin guardar?';
   const api = async p => (await page.request.get(UI + p)).json();
   const lbl = (l, exact = true) => page.getByLabel(l, { exact });
   try {
@@ -49,13 +53,13 @@ function png(w, h, [r, g, b]) {
     await page.locator('nav button').filter({ hasText: /Proveedores$/ }).click();
     await page.getByRole('button', { name: /Nuevo proveedor/ }).first().click();
     const form = page.getByTestId('supplier-form'); await form.waitFor();
-    const status = () => page.getByTestId('autosave-status').innerText();
+    const status = () => page.getByTestId('save-status').innerText();
     check('"Nuevo proveedor" abre la ficha en modo alta con valores del diseño', (await page.getByTestId('form-mode').innerText()).includes('Nuevo registro') && await lbl('Estatus').inputValue() === 'under_evaluation' && await lbl('Moneda habitual').inputValue() === 'MXN'
       && await lbl('Tipo de crédito habitual').inputValue() === 'Contado' && await lbl('Unidad del tiempo de entrega').inputValue() === 'días hábiles' && await lbl('Calificación inicial').inputValue() === '80');
     check('opciones de los selectores según el diseño', (await lbl('Estatus').locator('option').allTextContents()).join('|') === 'En evaluación|Autorizado|Suspendido|Inactivo'
       && (await lbl('Tipo de crédito habitual').locator('option').allTextContents()).join('|') === 'Contado|Anticipo|Crédito|Contra entrega|Parcialidades|Consignación|Otro'
       && (await lbl('Moneda habitual').locator('option').allTextContents()).join('|') === 'MXN|USD|EUR' && (await lbl('Unidad del tiempo de entrega').locator('option').allTextContents()).join('|') === 'Días hábiles|Días naturales|Semanas|Meses');
-    check('indicador explica cuándo inicia el guardado automático', (await status()).includes('No. de proveedor, razón social y categoría'));
+    check('indicador: se guarda al pulsar «Guardar proveedor»', (await status()).includes('No. de proveedor, razón social y categoría y pulsa «Guardar proveedor»'), await status());
 
     const before = writes.length;
     await page.getByRole('button', { name: 'Guardar proveedor' }).click();
@@ -63,7 +67,7 @@ function png(w, h, [r, g, b]) {
     check('obligatorios marcados sin enviar al servidor', writes.length === before && ['El número de proveedor es obligatorio.', 'La razón social es obligatoria.', 'La categoría es obligatoria.'].every(x => errs.includes(x)), errs.join(' | '));
 
     const code = `QA-UIP-${RUN}`;
-    await lbl('Correos electrónicos 1').fill('no-es-correo'); // bloquea el guardado automático mientras se captura
+    await lbl('Correos electrónicos 1').fill('no-es-correo'); // «Guardar proveedor» lo rechaza en pantalla
     await lbl('No. de proveedor').fill(code);
     await lbl('Razón social').fill(`Proveedor UI ${RUN}`);
     await lbl('RFC').fill('XEXX010101000');
@@ -87,15 +91,21 @@ function png(w, h, [r, g, b]) {
     await page.getByTestId('logo-box').locator('img').waitFor();
     check('logotipo elegido: vista previa y compresión', /logo-prov\.(webp|png) · \d+ KB/.test(await page.getByTestId('logo-name').innerText()));
     await wait(2200);
-    check('correo inválido: nada se guarda automáticamente', writes.length === before && (await status()).includes('Corrige los campos marcados'), await status());
-    const post = page.waitForResponse(r => r.request().method() === 'POST' && /\/api\/v1\/catalogs\/suppliers$/.test(r.url()));
+    check('formulario completo sin pulsar Guardar: nada se guarda solo', writes.length === before && (await status()).includes('Cambios sin guardar · pulsa «Guardar proveedor»'), await status());
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
+    await page.getByTestId('save-message').filter({ hasText: 'Revisa los campos marcados.' }).waitFor();
+    check('correo inválido: «Guardar proveedor» lo marca y no envía', writes.length === before);
     await lbl('Correos electrónicos 1').fill('rosa@ui.invalid');
+    await wait(2200);
+    check('formulario válido: sigue sin guardarse hasta pulsar el botón', writes.length === before, writes.join(', '));
+    const post = page.waitForResponse(r => r.request().method() === 'POST' && /\/api\/v1\/catalogs\/suppliers$/.test(r.url()));
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
     const pr = await post;
-    check('alta automática: POST 201 sin pulsar Guardar', pr.status() === 201, String(pr.status()));
+    check('alta al pulsar «Guardar proveedor»: POST 201', pr.status() === 201, String(pr.status()));
     const created = await pr.json();
     await page.getByTestId('form-mode').filter({ hasText: `Editando ${code} · v1` }).waitFor();
-    await page.getByTestId('autosave-status').filter({ hasText: 'Guardado automáticamente en la matriz · versión 1' }).waitFor();
-    check('mensaje de alta e indicador "guardado automáticamente"', (await page.getByTestId('save-message').innerText()).includes(`Proveedor ${code} dado de alta en MariaDB y agregado a la matriz.`));
+    await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz · versión 1' }).waitFor();
+    check('mensaje de alta e indicador "Guardado en la matriz"', (await page.getByTestId('save-message').innerText()).includes(`Proveedor ${code} dado de alta en MariaDB y agregado a la matriz.`));
     const d1 = (await api(`/api/v1/catalogs/suppliers/${created.id}`)).item;
     check('MariaDB: datos guardados', d1.code === code && d1.name === `Proveedor UI ${RUN}` && d1.supplier_key === `CLV-${RUN}` && d1.tax_id === 'XEXX010101000' && d1.category === 'Materiales' && d1.status === 'under_evaluation' && d1.currency === 'USD', JSON.stringify(d1).slice(0, 300));
     check('MariaDB: crédito, entrega, calificación y documentos', d1.credit_type === 'Crédito' && Number(d1.credit_days) === 30 && Number(d1.lead_time_value) === 5 && d1.lead_time_unit === 'semanas' && Number(d1.rating) === 85 && String(d1.rating_scale) === '100' && d1.document_notes === 'ISO 9001 vigente');
@@ -105,17 +115,20 @@ function png(w, h, [r, g, b]) {
     await wait(2000);
     check('sin cambios nuevos no hay más escrituras', writes.length === before + 1, writes.join(', '));
 
-    // Edición automática (ráfaga de cambios = una sola actualización)
-    const put = page.waitForResponse(r => r.request().method() === 'PUT');
+    // Edición: los cambios no se guardan solos; "Guardar proveedor" los guarda en una sola actualización
     await lbl('Razón social').fill(`Proveedor UI ${RUN} editado`);
     await lbl('Estatus').selectOption('authorized');
     await page.getByRole('button', { name: 'Quitar Contactos 1' }).click();
     await lbl('Tipo de crédito habitual').selectOption('Parcialidades');
+    await wait(2200);
+    check('edición sin pulsar Guardar: no se escribe nada y el indicador lo avisa', writes.length === before + 1 && (await status()).includes('Cambios sin guardar'), await status());
+    const put = page.waitForResponse(r => r.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
     const ur = await put;
-    check('edición automática: PUT 200 con If-Match "1"', ur.status() === 200 && ur.request().headers()['if-match'] === '"1"');
+    check('edición al pulsar «Guardar proveedor»: PUT 200 con If-Match "1"', ur.status() === 200 && ur.request().headers()['if-match'] === '"1"');
     await page.getByTestId('form-mode').filter({ hasText: `Editando ${code} · v2` }).waitFor();
-    await wait(1800);
-    check('una ráfaga de cambios = una sola actualización', writes.filter(w => w.startsWith('PUT')).length === 1, writes.join(', '));
+    await wait(1000);
+    check('varios cambios + Guardar = una sola actualización', writes.filter(w => w.startsWith('PUT')).length === 1, writes.join(', '));
     const d2 = (await api(`/api/v1/catalogs/suppliers/${created.id}`)).item;
     check('MariaDB: edición aplicada', d2.name.endsWith('editado') && d2.status === 'authorized' && d2.contacts.map(c => c.name).join() === 'Iván UI' && d2.credit_type === 'Parcialidades');
 
@@ -149,41 +162,61 @@ function png(w, h, [r, g, b]) {
     check('otra sesión guarda v4', other.status() === 200);
     const conflict = page.waitForResponse(r => r.request().method() === 'PUT' && r.request().headers()['if-match'] === '"3"');
     await lbl('Clave').fill(`CLV-${RUN}-B`);
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
     check('versión vieja → 412', (await conflict).status() === 412);
     await page.getByTestId('save-message').filter({ hasText: 'Otra persona modificó este proveedor' }).waitFor();
     const nc = writes.length;
-    await lbl('Clave').fill(`CLV-${RUN}-C`); // otro cambio después del conflicto: no debe reintentar solo
+    await lbl('Clave').fill(`CLV-${RUN}-C`); // otro cambio después del conflicto: no se guarda solo
     await wait(2200);
-    check('conflicto: guardado automático en pausa (no reintenta solo)', writes.length === nc && (await status()).includes('en pausa'), await status());
+    check('conflicto: nada se reintenta solo', writes.length === nc && (await status()).includes('Cambios sin guardar'), await status());
     await page.getByRole('button', { name: 'Recargar ficha' }).click();
     await page.getByTestId('form-mode').filter({ hasText: 'v4' }).waitFor();
     check('"Recargar ficha" trae la versión vigente', (await lbl('Razón social').inputValue()).endsWith('(otra sesión)') && await lbl('Estatus').inputValue() === 'suspended');
 
-    // Pie: tres botones; Limpiar guarda antes y deja la ficha vacía
+    // Pie: tres botones; con cambios sin guardar "Limpiar" pide confirmar y no guarda por su cuenta
     const footer = (await page.getByTestId('form-actions').getByRole('button').allInnerTexts()).map(t => t.replace(/[^\p{L} ]/gu, '').trim());
     check('pie de la ficha con tres botones', footer.join('|') === 'Guardar proveedor|Limpiar|Ver matriz', footer.join('|'));
+    const nClear = writes.length;
     await lbl('Documentos / certificaciones').fill('Certificado actualizado');
-    const put3 = page.waitForResponse(r => r.request().method() === 'PUT');
+    dialogs.length = 0; dialogAnswer = [false];
     await page.getByRole('button', { name: 'Limpiar' }).click();
-    check('"Limpiar" guarda primero lo pendiente', (await put3).status() === 200);
+    await wait(300);
+    check('"Limpiar" con cambios sin guardar pide confirmar; cancelar conserva lo capturado', dialogs.length === 1 && dialogs[0] === DISCARD && await lbl('Documentos / certificaciones').inputValue() === 'Certificado actualizado', dialogs.join(' | '));
+    dialogAnswer = [true];
+    await page.getByRole('button', { name: 'Limpiar' }).click();
     await page.getByTestId('form-mode').filter({ hasText: 'Nuevo registro' }).waitFor();
-    check('"Limpiar" deja el formulario vacío en modo alta', await lbl('No. de proveedor').inputValue() === '' && await lbl('Razón social').inputValue() === '' && await lbl('Documentos / certificaciones').inputValue() === '');
-    check('MariaDB conserva lo guardado antes de limpiar', (await api(`/api/v1/catalogs/suppliers/${created.id}`)).item.document_notes === 'Certificado actualizado');
+    check('aceptar: "Limpiar" deja el formulario vacío en modo alta', await lbl('No. de proveedor').inputValue() === '' && await lbl('Razón social').inputValue() === '' && await lbl('Documentos / certificaciones').inputValue() === '');
+    check('"Limpiar" no guarda lo descartado', writes.length === nClear && (await api(`/api/v1/catalogs/suppliers/${created.id}`)).item.document_notes !== 'Certificado actualizado');
 
-    // Número duplicado → 409; corregido → alta
-    const dup = page.waitForResponse(r => r.request().method() === 'POST');
+    // Número duplicado al pulsar Guardar → 409; corregido + Guardar → alta
     await lbl('No. de proveedor').fill(code); await lbl('Razón social').fill('Duplicado UI'); await lbl('Categoría').fill('Servicios');
+    const dup = page.waitForResponse(r => r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
     check('número duplicado → 409', (await dup).status() === 409);
     await page.getByTestId('save-message').filter({ hasText: 'Ese número de proveedor ya está registrado' }).waitFor();
     check('campo de número marcado', (await form.innerText()).includes('Número ya registrado.'));
-    const ok2 = page.waitForResponse(r => r.request().method() === 'POST');
     await lbl('No. de proveedor').fill(`${code}-2`);
-    check('número corregido → alta automática 201', (await ok2).status() === 201);
+    const ok2 = page.waitForResponse(r => r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
+    check('número corregido + Guardar → alta 201', (await ok2).status() === 201);
     await page.getByTestId('form-mode').filter({ hasText: `Editando ${code}-2 · v1` }).waitFor();
+    // Cambiar de tarjeta conserva lo capturado sin guardarlo; salir de Proveedores pide confirmar
+    const nTabs = writes.length;
     await lbl('Categoría').fill('Categoría nueva QA');
-    const put4 = page.waitForResponse(r => r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Ver matriz' }).click();
-    check('"Ver matriz" guarda primero lo pendiente', (await put4).status() === 200);
+    await wait(500);
+    check('"Ver matriz" no guarda por su cuenta', writes.length === nTabs, writes.join(', '));
+    dialogs.length = 0; dialogAnswer = [false];
+    await page.locator('nav button').filter({ hasText: /Clientes$/ }).click();
+    await wait(300);
+    check('salir de Proveedores con cambios sin guardar pide confirmar (cancelar = se queda)', dialogs.length === 1 && dialogs[0] === DISCARD && await page.getByLabel('Buscar en catálogo').isVisible(), dialogs.join(' | '));
+    await page.getByRole('button', { name: /Registro y actualización/ }).first().click();
+    check('al volver a la ficha sigue lo capturado sin guardar', await lbl('Categoría').inputValue() === 'Categoría nueva QA' && (await status()).includes('Cambios sin guardar'), await status());
+    const put4 = page.waitForResponse(r => r.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click();
+    check('"Guardar proveedor" guarda lo capturado (PUT 200)', (await put4).status() === 200);
+    await page.getByTestId('form-mode').filter({ hasText: `Editando ${code}-2 · v2` }).waitFor();
+    await page.getByRole('button', { name: 'Ver matriz' }).click();
     await page.getByLabel('Buscar en catálogo').fill(`${code}-2`);
     await page.getByRole('row').filter({ hasText: `${code}-2` }).first().waitFor();
     check('matriz refleja el segundo proveedor con su categoría nueva', (await page.getByRole('row').filter({ hasText: `${code}-2` }).first().innerText()).includes('Categoría nueva QA'));

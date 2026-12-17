@@ -2,7 +2,7 @@
 // SOLO LECTURA: la respuesta de GET /api/v1/catalogs/write-status y la de un POST de cliente se SIMULAN en el navegador
 // (route.fulfill) para cubrir cada causa sin tocar la configuración del servidor; cualquier otra escritura se aborta.
 // Comprueba: sin aviso cuando el guardado está habilitado (estado real), el aviso de cada causa en las 4 pantallas y que, si el
-// servidor rechaza un guardado por configuración, el guardado automático se pausa (un solo intento) con un mensaje claro.
+// servidor rechaza un guardado por configuración, «Guardar cliente» muestra un mensaje claro y nada se reintenta solo.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... [SF_USER=<correo>] [SF_EXPECT_REAL_OK=1] [SF_SHOTS=<dir>] node tests/frontend/catalog_write_status_ui_e2e.cjs
 const { chromium } = require('playwright');
 const { stubBell } = require('./_bell_stub.cjs');
@@ -78,7 +78,7 @@ const STATUS = code => ({ enabled: false, code, expected_grants: 33, missing_gra
     mockStatus = STATUS('CATALOG_WRITE_GRANTS_INCOMPLETE'); await fresh(); await openClients(); await banner().waitFor({ timeout: 10000 });
     check('permisos incompletos: lista los que faltan', (await banner().innerText()).includes('Faltan 2 de 33 permisos (INSERT clients, UPDATE clients)'));
 
-    // El servidor rechaza el guardado por configuración: un solo intento automático, mensaje claro y pausa.
+    // El servidor rechaza el guardado por configuración: solo se intenta al pulsar «Guardar cliente», con mensaje claro.
     mockStatus = { enabled: true, code: 'OK', expected_grants: 33, missing_grants: [], read_only: true };
     mockPost = { error: { code: 'CATALOG_WRITE_ACCOUNT_REJECTED', message: 'MariaDB rechazó la cuenta de escritura del catálogo.' } };
     await fresh(); await openClients();
@@ -88,11 +88,14 @@ const STATUS = code => ({ enabled: false, code, expected_grants: 33, missing_gra
     const fields = [['No. de cliente', 'QA-AVISO-SIMULADO'], ['Razón social', 'Cliente simulado (no se envía al servidor)'], ['Proyecto', 'PRY-SIM'], ['Número de contrato', 'CTR-SIM']];
     for (const [label, value] of fields) await page.getByLabel(label, { exact: true }).fill(value);
     for (const [label, value] of fields) if (await page.getByLabel(label, { exact: true }).inputValue() !== value) await page.getByLabel(label, { exact: true }).fill(value);
+    await page.waitForTimeout(2500);
+    check('sin pulsar «Guardar cliente» no se intenta guardar', posts.length === 0, String(posts.length));
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
     await page.getByTestId('save-message').waitFor({ timeout: 15000 });
     await page.waitForTimeout(4000); // tiempo suficiente para que un reintento automático ocurriera
     const msg = await page.getByTestId('save-message').innerText();
     check('al guardar: mensaje de configuración (no «intenta de nuevo»)', msg.includes('MariaDB rechazó la cuenta de escritura del catálogo. No se guardó nada.') && !msg.includes('intenta de nuevo'), msg);
-    check('guardado automático en pausa: un solo intento', posts.length === 1, String(posts.length));
+    check('un solo intento por clic: nada se reintenta solo', posts.length === 1, String(posts.length));
     await shot(page, 'status-03-guardado-rechazado');
     await page.getByRole('button', { name: 'Guardar cliente' }).click();
     await page.waitForTimeout(1200);

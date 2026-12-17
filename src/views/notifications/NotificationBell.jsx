@@ -275,8 +275,8 @@ export function NotificationBell({ language = 'es', onNavigate }) {
           <p data-testid="nb-note" className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-400 leading-snug">
             {write.enabled
               ? (es
-                ? 'Solo se notifica lo que guardas, das de alta o eliminas en MariaDB y los avisos de flujo dirigidos a ti; el alta y las ediciones seguidas de un mismo registro (p. ej. el guardado automático) cuentan como una sola. Cambiar de pestaña no notifica. Solo tú ves tus notificaciones; llegan al instante.'
-                : 'Only what you save, create or delete in MariaDB and workflow notices addressed to you are notified; creating a record and its consecutive edits (e.g. autosave) count as one. Switching tabs does not notify. Only you see your notifications; they arrive instantly.')
+                ? 'Solo se notifica lo que guardas, das de alta o eliminas en MariaDB y los avisos de flujo dirigidos a ti; el alta y las ediciones seguidas de un mismo registro cuentan como una sola. Cambiar de pestaña no notifica. Solo tú ves tus notificaciones; llegan al instante.'
+                : 'Only what you save, create or delete in MariaDB and workflow notices addressed to you are notified; creating a record and its consecutive edits count as one. Switching tabs does not notify. Only you see your notifications; they arrive instantly.')
               : write.checked
                 ? (es
                   ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): tus peticiones no generan notificación y no se pueden marcar como leídas.'

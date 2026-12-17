@@ -1,4 +1,4 @@
-// Suministros de proveedores · E2E de ESCRITURA desde la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
+// Suministros de proveedores · E2E de ESCRITURA (solo al pulsar «Guardar suministro», sin guardado automático) desde la interfaz (Chromium) contra Vite + API + MariaDB SINTÉTICAS.
 // Crea un proveedor sintético propio (QA-SINT-UO-*) por API y registra/edita sus suministros desde la pantalla: úsese
 // SOLO en la base desechable (exige SF_SYNTHETIC_WRITES=1). Desde la interfaz solo se permiten POST/PUT a
 // /api/v1/catalogs/supplier-offerings (y login/logout); cualquier otra escritura se aborta y hace fallar la prueba.
@@ -29,6 +29,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     blocked.push(`${r.method()} ${path}`); return route.abort('blockedbyclient');
   });
   await stubBell(context); // POST de la campana: 503 simulado, no escribe ni cuenta como escritura
+  // Confirmaciones «¿Continuar sin guardar?»: la prueba decide aceptar o cancelar cada una (sin respuesta preparada se cancela).
+  const dialogs = []; let dialogAnswer = [];
+  page.on('dialog', d => { dialogs.push(d.message()); const ok = dialogAnswer.shift(); (ok ? d.accept() : d.dismiss()).catch(() => {}); });
+  const DISCARD = 'Hay cambios sin guardar en la ficha. Si continúas, se descartarán. ¿Continuar sin guardar?';
   const api = async p => (await page.request.get(UI + p)).json();
   const lbl = (l, exact = true) => page.getByLabel(l, { exact });
   const csrf = async () => (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
@@ -48,7 +52,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await page.locator('nav button').filter({ hasText: /Suministros de proveedores$/ }).click();
     await page.getByRole('button', { name: /Nuevo suministro/ }).click();
     const form = page.getByTestId('offering-form'); await form.waitFor();
-    const status = () => page.getByTestId('autosave-status').innerText();
+    const status = () => page.getByTestId('save-status').innerText();
     check('"Nuevo suministro" abre la ficha en modo alta con valores del diseño', (await page.getByTestId('form-mode').innerText()).includes('Nuevo registro') && await lbl('Tipo').inputValue() === 'product' && await lbl('Categoría').inputValue() === 'Materiales'
       && await lbl('Unidad del tiempo').inputValue() === 'días hábiles' && await lbl('Tipo de crédito').inputValue() === 'Contado' && await lbl('Moneda').inputValue() === 'MXN' && await lbl('Cobertura / lugar de entrega').inputValue() === 'Nacional' && await lbl('Estatus').inputValue() === 'active');
     const opts = async l => (await lbl(l).locator('option').allTextContents()).join('|');
@@ -61,7 +65,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const errs = await form.locator('p[role=alert]').allTextContents();
     check('obligatorios marcados sin enviar al servidor', writes.length === before && ['Selecciona el proveedor.', 'Captura el producto, servicio o suministro.'].every(x => errs.includes(x)), errs.join(' | '));
 
-    // Captura: el nombre al final (antes, el formulario está incompleto y no se guarda)
+    // Captura: el nombre al final (antes, el formulario está incompleto)
     await lbl('Proveedor').selectOption(supplierId);
     await lbl('Tipo').selectOption('__other__');
     await lbl('Nuevo tipo').fill('Grúa titán');
@@ -73,15 +77,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await lbl('Moneda').selectOption('USD'); await lbl('Pedido mínimo').fill('1 servicio'); await lbl('Vigencia de condiciones').fill('2027-03-31');
     await lbl('Cobertura / lugar de entrega').fill('Tamaulipas'); await lbl('Observaciones comerciales').fill('Alta desde la interfaz (sintética)');
     await wait(1800);
-    check('incompleto: nada se guarda y el indicador pide lo que falta', writes.length === before && (await status()).includes('producto, servicio o suministro'), await status());
-    const post = page.waitForResponse(r => r.request().method() === 'POST' && /supplier-offerings$/.test(r.url()));
+    check('incompleto: nada se guarda y el indicador pide lo que falta', writes.length === before && (await status()).includes('Cambios sin guardar · para guardar completa: producto, servicio o suministro'), await status());
     const name = `QA-UI-S-${RUN} Grúa 80 t`;
     await lbl('Producto, servicio o suministro').fill(name);
+    await wait(2200);
+    check('formulario completo sin pulsar Guardar: nada se guarda solo', writes.length === before && (await status()).includes('Cambios sin guardar · pulsa «Guardar suministro»'), await status());
+    const post = page.waitForResponse(r => r.request().method() === 'POST' && /supplier-offerings$/.test(r.url()));
+    await page.getByRole('button', { name: 'Guardar suministro' }).click();
     const pr = await post;
-    check('alta automática: POST 201 sin pulsar Guardar', pr.status() === 201, String(pr.status()));
+    check('alta al pulsar «Guardar suministro»: POST 201', pr.status() === 201, String(pr.status()));
     const created = await pr.json();
     await page.getByTestId('form-mode').filter({ hasText: `Editando · ${name}` }).waitFor();
-    await page.getByTestId('autosave-status').filter({ hasText: 'Guardado automáticamente en la matriz' }).waitFor();
+    await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz' }).waitFor();
     check('mensaje de alta', (await page.getByTestId('save-message').innerText()).includes(`Suministro "${name}" registrado en MariaDB y agregado a la matriz.`));
     const d1 = (await api(`/api/v1/catalogs/supplier-offerings/${created.id}`)).item;
     check('MariaDB: datos guardados (tipo nuevo y categoría del diseño como texto)', d1.supplier_id === supplierId && d1.name === name && d1.type === 'Grúa titán' && d1.category === 'Transporte y logística' && d1.brand === 'MarcaQA' && d1.model === 'GT-80' && d1.description.startsWith('Servicio de grúa'), JSON.stringify(d1).slice(0, 300));
@@ -89,15 +96,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(1800);
     check('sin cambios nuevos no hay más escrituras', writes.length === before + 1, writes.join(', '));
 
-    // Edición automática (ráfaga = una actualización)
-    const put = page.waitForResponse(r => r.request().method() === 'PUT');
+    // Edición: los cambios no se guardan solos; "Guardar suministro" los guarda en una sola actualización
     await lbl('Estatus').selectOption('unavailable');
     await lbl('Tipo de crédito').selectOption('Otros');
     await lbl('Días de crédito').fill('');
+    await wait(2200);
+    check('edición sin pulsar Guardar: no se escribe nada y el indicador lo avisa', writes.length === before + 1 && (await status()).includes('Cambios sin guardar'), await status());
+    const put = page.waitForResponse(r => r.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Guardar suministro' }).click();
     const ur = await put;
-    check('edición automática: PUT 200 con If-Match de la versión', ur.status() === 200 && ur.request().headers()['if-match'] === `"${created.version}"`);
-    await wait(1800);
-    check('una ráfaga de cambios = una sola actualización', writes.filter(w => w.startsWith('PUT')).length === 1, writes.join(', '));
+    check('edición al pulsar «Guardar suministro»: PUT 200 con If-Match de la versión', ur.status() === 200 && ur.request().headers()['if-match'] === `"${created.version}"`);
+    await wait(1000);
+    check('varios cambios + Guardar = una sola actualización', writes.filter(w => w.startsWith('PUT')).length === 1, writes.join(', '));
     const d2 = (await api(`/api/v1/catalogs/supplier-offerings/${created.id}`)).item;
     check('MariaDB: edición aplicada', d2.status === 'unavailable' && d2.credit_type === 'Otros' && d2.credit_days === null && d2.version > d1.version);
 
@@ -118,7 +128,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const put2 = page.waitForResponse(r => r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Guardar suministro' }).click();
     check('"Guardar suministro" guarda al instante (PUT 200)', (await put2).status() === 200);
-    await page.getByTestId('autosave-status').filter({ hasText: 'Guardado automáticamente' }).waitFor();
+    await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz' }).waitFor();
     const n3 = writes.length;
     await page.getByRole('button', { name: 'Guardar suministro' }).click();
     await page.getByTestId('save-message').filter({ hasText: 'Sin cambios pendientes' }).waitFor();
@@ -131,41 +141,63 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     check('otra sesión guarda una versión nueva', other.status() === 200);
     const conflict = page.waitForResponse(r => r.request().method() === 'PUT' && r.request().headers()['if-match'] === `"${cur.version}"`);
     await lbl('Marca').fill('MarcaQA-B');
+    await page.getByRole('button', { name: 'Guardar suministro' }).click();
     check('versión vieja → 412', (await conflict).status() === 412);
     await page.getByTestId('save-message').filter({ hasText: 'Otra persona modificó este suministro' }).waitFor();
     const nc = writes.length;
     await lbl('Marca').fill('MarcaQA-C'); await wait(2200);
-    check('conflicto: guardado automático en pausa (no reintenta solo)', writes.length === nc && (await status()).includes('en pausa'), await status());
+    check('conflicto: nada se reintenta solo', writes.length === nc && (await status()).includes('Cambios sin guardar'), await status());
     await page.getByRole('button', { name: 'Recargar ficha' }).click();
     await page.waitForFunction(() => document.querySelector('[aria-label="Cobertura / lugar de entrega"]')?.value === 'Nacional (otra sesión)');
     check('"Recargar ficha" trae la versión vigente', await lbl('Estatus').inputValue() === 'inactive' && await lbl('Tipo').inputValue() === 'service');
 
-    // Pie: tres botones; Limpiar guarda antes y deja la ficha vacía
+    // Pie: tres botones; con cambios sin guardar "Limpiar" pide confirmar y no guarda por su cuenta
     const footer = (await page.getByTestId('form-actions').getByRole('button').allInnerTexts()).map(t => t.replace(/[^\p{L} ]/gu, '').trim());
     check('pie de la ficha con tres botones', footer.join('|') === 'Guardar suministro|Limpiar|Ver matriz', footer.join('|'));
     await lbl('Pedido mínimo').fill('2 servicios');
     const put3 = page.waitForResponse(r => r.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Guardar suministro' }).click();
+    check('"Guardar suministro" guarda el pedido mínimo (PUT 200)', (await put3).status() === 200);
+    await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz' }).waitFor();
+    const nClear = writes.length;
+    await lbl('Pedido mínimo').fill('3 servicios (sin guardar)');
+    dialogs.length = 0; dialogAnswer = [false];
     await page.getByRole('button', { name: 'Limpiar' }).click();
-    check('"Limpiar" guarda primero lo pendiente', (await put3).status() === 200);
+    await wait(300);
+    check('"Limpiar" con cambios sin guardar pide confirmar; cancelar conserva lo capturado', dialogs.length === 1 && dialogs[0] === DISCARD && await lbl('Pedido mínimo').inputValue() === '3 servicios (sin guardar)', dialogs.join(' | '));
+    dialogAnswer = [true];
+    await page.getByRole('button', { name: 'Limpiar' }).click();
     await page.getByTestId('form-mode').filter({ hasText: 'Nuevo registro' }).waitFor();
-    check('"Limpiar" deja el formulario vacío en modo alta', await lbl('Proveedor').inputValue() === '' && await lbl('Producto, servicio o suministro').inputValue() === '' && await lbl('Pedido mínimo').inputValue() === '');
-    check('MariaDB conserva lo guardado antes de limpiar', (await api(`/api/v1/catalogs/supplier-offerings/${created.id}`)).item.minimum_order === '2 servicios');
+    check('aceptar: "Limpiar" deja el formulario vacío en modo alta', await lbl('Proveedor').inputValue() === '' && await lbl('Producto, servicio o suministro').inputValue() === '' && await lbl('Pedido mínimo').inputValue() === '');
+    check('"Limpiar" no guarda lo descartado; MariaDB conserva lo guardado', writes.length === nClear && (await api(`/api/v1/catalogs/supplier-offerings/${created.id}`)).item.minimum_order === '2 servicios');
 
-    // Cargar un suministro registrado del proveedor; nombre repetido → 409
+    // Cargar un suministro registrado del proveedor; nombre repetido al pulsar Guardar → 409
     await lbl('Proveedor').selectOption(supplierId);
     const loader = lbl('Cargar suministro registrado'); await loader.waitFor();
     check('selector de suministros registrados del proveedor', (await loader.locator('option').allTextContents()).some(t => t === name));
-    const dup = page.waitForResponse(r => r.request().method() === 'POST');
     await lbl('Producto, servicio o suministro').fill(name);
+    const dup = page.waitForResponse(r => r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Guardar suministro' }).click();
     check('mismo nombre en el mismo proveedor → 409', (await dup).status() === 409);
     await page.getByTestId('save-message').filter({ hasText: 'ya tiene registrado ese producto' }).waitFor();
+    dialogs.length = 0; dialogAnswer = [true];
     await loader.selectOption({ label: name });
     await page.getByTestId('form-mode').filter({ hasText: `Editando · ${name}` }).waitFor();
+    check('cargar otro registro con cambios sin guardar pide confirmar', dialogs.length === 1 && dialogs[0] === DISCARD, dialogs.join(' | '));
     check('cargar el suministro registrado abre su ficha para editar', await lbl('Pedido mínimo').inputValue() === '2 servicios');
+    // Cambiar de tarjeta conserva lo capturado sin guardarlo
+    const nTabs = writes.length;
     await lbl('Cobertura / lugar de entrega').fill('Nacional y Texas');
-    const put4 = page.waitForResponse(r => r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Ver matriz' }).click();
-    check('"Ver matriz" guarda primero lo pendiente', (await put4).status() === 200);
+    await wait(500);
+    check('"Ver matriz" no guarda por su cuenta', writes.length === nTabs, writes.join(', '));
+    await page.getByRole('button', { name: /Registro de suministro/ }).first().click();
+    check('al volver a la ficha sigue lo capturado sin guardar', await lbl('Cobertura / lugar de entrega').inputValue() === 'Nacional y Texas' && (await status()).includes('Cambios sin guardar'), await status());
+    const put4 = page.waitForResponse(r => r.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Guardar suministro' }).click();
+    check('"Guardar suministro" guarda lo capturado (PUT 200)', (await put4).status() === 200);
+    await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz' }).waitFor();
+    await page.getByRole('button', { name: 'Ver matriz' }).click();
     await page.getByLabel('Buscar suministros').fill(`QA-UI-S-${RUN}`);
     await page.getByRole('row').filter({ hasText: name }).first().waitFor();
     check('matriz refleja el último cambio', (await api(`/api/v1/catalogs/supplier-offerings/${created.id}`)).item.coverage === 'Nacional y Texas');

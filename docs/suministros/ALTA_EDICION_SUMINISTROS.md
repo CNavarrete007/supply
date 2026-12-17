@@ -18,8 +18,10 @@ La primera tarjeta ("Registro de suministro") solo consultaba: no había endpoin
   Anticipo, Crédito, Contra entrega, Parcialidades, Consignación, **Otros**), **Días de crédito**, **Moneda** (MXN/USD/EUR),
   **Pedido mínimo**, **Vigencia de condiciones**, **Cobertura / lugar de entrega** (por omisión "Nacional"), **Estatus**
   (Activo `active`, Inactivo `inactive`, No disponible `unavailable` — los códigos existentes) y Observaciones comerciales.
-- Botones: **💾 Guardar suministro**, **🪄 Limpiar** y **📋 Ver matriz**; **guardado automático** al tener proveedor y
-  nombre; la **Matriz** se actualiza al instante (aviso del último guardado, "Mostrar en la matriz", fila resaltada) y el
+- Botones: **💾 Guardar suministro**, **🪄 Limpiar** y **📋 Ver matriz**. Desde el 17 dic 2026 la ficha se guarda **solo al
+  pulsar «Guardar suministro»** (con proveedor y nombre; sin guardado automático, a petición del usuario): cambiar de
+  tarjeta conserva lo capturado y Limpiar, "Nuevo suministro", cargar otro suministro o salir de la sección con cambios sin
+  guardar piden confirmar. La **Matriz** se actualiza al guardar (aviso del último guardado, "Mostrar en la matriz", fila resaltada) y el
   **Resumen comercial** también. "Nuevo suministro" de la matriz quedó habilitado (toma el proveedor filtrado).
 - Un mismo proveedor no puede repetir el nombre de un suministro (409); en otro proveedor sí.
 
@@ -46,7 +48,9 @@ como sujeto y el identificador del suministro en el detalle). La tabla no tiene 
 la incrementa; `If-Match` acepta hasta 16 dígitos. Se rechaza cualquier campo de precio. Clases `OfferingInput`,
 `OfferingWriteRepository`, `OfferingWriteController`. Cuenta `supplyflow_catalogwrite_local`: **29** permisos.
 
-## Corrección en el guardado automático compartido (clientes, proveedores y suministros)
+## Corrección en el guardado automático compartido (clientes, proveedores y suministros) — histórico
+
+> Desde el 17 dic 2026 ya no hay guardado automático: la ficha solo se guarda con su botón y nada se reintenta solo.
 
 Si el servidor rechazaba un contenido (409/422; p. ej. número o nombre repetido), al elegir otro registro el formulario
 intentaba guardarlo otra vez, recibía el mismo rechazo y no dejaba cambiar de registro. Ahora un contenido ya rechazado no
@@ -77,6 +81,6 @@ una moneda inexistente responde 422 en el campo «Moneda».
 |---|---|
 | `tests/frontend/supplies_form.test.mjs` | 4/4 |
 | `tests/offerings_write_http_check.py` (**solo base desechable**; crea sus propios proveedores) | 30/30 |
-| `tests/frontend/supplies_write_ui_e2e.cjs` (**solo base desechable**; crea su propio proveedor) | 34/34 |
+| `tests/frontend/supplies_write_ui_e2e.cjs` (guardado solo con el botón; **solo base desechable**; crea su propio proveedor) | 40/40 |
 | `tests/frontend/supplies_ui_e2e.cjs` (consulta, incluye la matriz del diseño) | 26/26 |
 | `tests/supply_offerings_http_check.py` (incluye coherencia filtro Activo = tarjetas) | 16/16 |

@@ -202,7 +202,7 @@ if st == 201:
     leak = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title LIKE '%{secret}%' OR message LIKE '%{secret}%';") if secret else [['?']]
     check('clave del portal: notificación propia SIN la clave (ni en MariaDB)', st == 201 and len(secret) >= 12 and npk and npk['title'] == f'Portal del cliente {code}: clave generada'
           and secret not in json.dumps(npk) and leak[0][0] == '0', f"{st} {leak} {json.dumps(npk, ensure_ascii=False)}")
-    # Sin repetición (17 dic 2026): el guardado automático da de alta y luego actualiza cada 1.5 s; todo es UNA notificación por
+    # Sin repetición (17 dic 2026): el alta y las ediciones seguidas del mismo registro («Guardar cliente» varias veces) son UNA notificación por
     # registro, aunque entre medias haya otra (aquí la de la clave del portal) o ya se haya leído.
     def put_client(notes):
         _, cur0, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")

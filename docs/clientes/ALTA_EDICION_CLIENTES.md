@@ -25,20 +25,26 @@ logotipo. Ahora la ficha es un formulario completo (diseño de las imágenes de 
     importado tiene la etiqueta textual, se reconoce; si tiene un valor fuera del catálogo se muestra como
     "Valor histórico" y **no se modifica** salvo que el usuario elija otra opción. *Confirmar con el Apps Script original
     qué valores guardaba.*
-- **Guardado automático y matriz sincronizada** (13 nov 2026): cada cambio de la ficha se guarda solo, 1.5 s después de
-  la última edición, en cuanto No. de cliente, razón social, proyecto y número de contrato están completos y todos los
-  campos son válidos. La primera vez da de alta al cliente (POST) y después lo actualiza (PUT con su versión); una ráfaga
-  de cambios produce **una** sola escritura. Tras cada guardado se refrescan la **Matriz**, los selectores y los
-  indicadores sin recargar la ficha (no se pierde lo que se está escribiendo). La matriz muestra "Alta guardada / Cambios
-  guardados" con "Mostrar en la matriz" (filtra y resalta la fila "✓ Recién guardado") y "Abrir ficha".
-  - Indicador junto al modo de la ficha: qué falta para guardar, "Cambios sin guardar…", "Guardando…" y
-    "✓ Guardado automáticamente en la matriz · versión N · hora".
-  - **Limpiar**, **Ver matriz**, cambiar de tarjeta o de cliente guardan antes lo pendiente; si el navegador se cierra con
-    cambios sin guardar, avisa.
-  - Si otra persona guardó antes (412) o la escritura no está habilitada (503), el guardado automático se **pausa** y solo
-    se reintenta con "Guardar cliente" o tras "Recargar ficha". Un número duplicado (409) se marca y se reintenta solo al
-    corregirlo.
-  - Cada guardado automático incrementa la versión y deja su registro en la bitácora (antes/después).
+- **Guardado solo con el botón y matriz sincronizada** (17 dic 2026; sustituye al guardado automático del 13 nov 2026, a
+  petición del usuario: «guarda en automático y no manualmente»): la ficha se guarda **únicamente** al pulsar
+  **💾 Guardar cliente**, con No. de cliente, razón social, proyecto y número de contrato completos y todos los campos
+  válidos. La primera vez da de alta al cliente (POST) y después lo actualiza (PUT con su versión); varios cambios y un
+  clic producen **una** sola escritura. Tras cada guardado se refrescan la **Matriz**, los selectores y los indicadores
+  sin recargar la ficha. La matriz muestra "Alta guardada / Cambios guardados" con "Mostrar en la matriz" (filtra y
+  resalta la fila "✓ Recién guardado") y "Abrir ficha".
+  - Indicador junto al modo de la ficha: "Completa … y pulsa «Guardar cliente»", "Cambios sin guardar · para guardar
+    completa: …", "Cambios sin guardar · pulsa «Guardar cliente» para guardarlos en la matriz.", "Guardando…" y
+    "✓ Guardado en la matriz · versión N · hora".
+  - Cambiar de tarjeta (**Ver matriz**, Portal, Importación) **conserva** lo capturado sin guardarlo; al volver sigue en la
+    ficha. **Limpiar**, "Nuevo cliente", cargar otro cliente (selectores, "Editar" o "Abrir ficha"), salir de Clientes por
+    el menú o cerrar sesión con cambios sin guardar preguntan «Hay cambios sin guardar en la ficha. Si continúas, se
+    descartarán. ¿Continuar sin guardar?» (Cancelar = se queda con lo capturado; nada se guarda por su cuenta). Cerrar o
+    recargar la pestaña del navegador también avisa.
+  - Si otra persona guardó antes (412) aparece "Recargar ficha"; si la escritura no está habilitada (503) se explica la
+    causa. Un número duplicado (409) se marca. En todos los casos nada se reintenta solo: se corrige y se pulsa
+    "Guardar cliente" otra vez.
+  - Cada guardado incrementa la versión y deja su registro en la bitácora (antes/después). En la campana, el alta y las
+    ediciones seguidas del mismo cliente son una sola notificación (`docs/notificaciones/CAMPANA.md`).
 - **Botones de la ficha** (13 nov 2026): solo **💾 Guardar cliente** (alta o actualización según el cliente cargado),
   **🧹 Limpiar** (vacía el formulario y lo deja en modo alta; no borra nada en MariaDB) y **📋 Ver matriz** (abre la
   tarjeta Matriz). Para editar otro cliente se elige en los selectores o con "Ficha" en la matriz; "Nuevo cliente"
@@ -158,8 +164,8 @@ Es de solo lectura y no muestra secretos.
 | `CATALOG_WRITE_UNAVAILABLE` | No se pudo conectar (base caída u otro error) | Revisar `docker compose ps -a` y `/api/v1/ready` |
 
 **Al guardar.**
-- Con cualquiera de esas causas, la pantalla dice exactamente cuál es, pausa el guardado automático (reintentar no lo
-  resuelve) y no guarda nada.
+- Con cualquiera de esas causas, la pantalla dice exactamente cuál es y no guarda nada; nada se reintenta solo
+  (reintentar no lo resuelve).
 - Antes, la cuenta rechazada o los permisos incompletos mostraban «No se pudo guardar… intenta de nuevo».
 
 **Comprobación de solo lectura** (también sirve en la base real):
@@ -262,7 +268,7 @@ empresa en Contratista: `docs/contratista/DATOS_EMPRESA.md`.)
 **Paso 6 · Comprobar.**
 - `http://localhost:8080/api/v1/catalogs/write-status` → `"code":"OK"`, `"missing_grants":[]`.
 - Recargar la página (Ctrl+F5): el aviso amarillo desaparece.
-- Al capturar un cliente real aparece «✓ Guardado automáticamente en la matriz · versión 1». No hace falta crear registros de prueba en la base real.
+- Al capturar un cliente real y pulsar «Guardar cliente» aparece «✓ Guardado en la matriz · versión 1». No hace falta crear registros de prueba en la base real.
 - El alta queda en Usuarios y roles → Bitácora (módulo `catalogs`).
 - Desde entonces, el arranque de `CLAUDE.md` y `SupplyFlow-Restore-INT03.ps1 -Phase Start` incluye el overlay automáticamente, porque ya existe el secreto. En otro comando de arranque hay que agregar `compose.supply-catalogwrite.yml` a mano.
 
@@ -273,10 +279,11 @@ con autorización.
 
 | Prueba | Resultado (sandbox sintético) |
 |---|---|
-| `tests/frontend/clients_form.test.mjs` (lógica del formulario y firma del guardado automático) | 6/6 |
+| `tests/frontend/clients_form.test.mjs` (lógica del formulario y firma de los cambios sin guardar) | 6/6 |
+| `tests/frontend/unsaved_guard.test.mjs` (confirmación «¿Continuar sin guardar?» al salir de la sección) | 3/3 |
 | `tests/frontend/clients_model.test.mjs` (incluye las reglas del servidor para la importación) | 8/8 |
 | `tests/clients_write_http_check.py` (contrato de escritura; **solo base desechable**, `SF_SYNTHETIC_WRITES=1`) | 44/44 |
-| `tests/frontend/clients_write_ui_e2e.cjs` (alta y edición automáticas, matriz sincronizada, guardado manual, conflicto en pausa, Limpiar/Ver matriz guardan lo pendiente, duplicado; **solo base desechable**) | 40/40 |
+| `tests/frontend/clients_write_ui_e2e.cjs` (nada se guarda sin pulsar «Guardar cliente», alta y edición con el botón, matriz sincronizada, conflicto sin reintento, Limpiar/salir piden confirmar y Ver matriz conserva lo capturado, duplicado; **solo base desechable**) | 48/48 |
 | `tests/frontend/clients_ui_e2e.cjs` (consulta y botones de la columna Acciones, sin escrituras) | 32/32 |
 | `tests/clients_delete_import_http_check.py` (eliminación lógica con y sin historial, número reservado, If-Match, importación con todos los resultados, idempotencia, candado; **solo base desechable**) | 54/54 |
 | `tests/frontend/clients_portal_ui_e2e.cjs` (panel del portal, `/portal`, eliminar, guardar importación, móvil; **solo base desechable**) | 80/80 |

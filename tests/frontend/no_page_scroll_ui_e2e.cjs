@@ -75,7 +75,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tarjeta4-pdf-elegido.png` });
     await page.getByRole('button', { name: 'Quitar PDF' }).click();
 
-    // 2b. Logotipo de Clientes y Proveedores (ficha nueva vacía: no inicia el guardado automático).
+    // 2b. Logotipo de Clientes y Proveedores (ficha nueva vacía: no se guarda nada sin pulsar el botón).
     for (const [mod, btn, id] of [['Clientes', /Nuevo cliente/, 'client-logo-file'], ['Proveedores', /Nuevo proveedor/, 'supplier-logo-file']]) {
       await page.locator('nav button').filter({ hasText: new RegExp(`${mod}$`) }).click();
       await page.getByRole('button', { name: btn }).first().click();
@@ -83,6 +83,8 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
       await choose(lab, { name: 'logo.png', mimeType: 'image/png', buffer: PNG });
       s = await state();
       check(`${mod}: elegir el logotipo no desplaza la ventana`, still(s), show(s));
+      // El logotipo elegido es un cambio sin guardar: salir de la sección pide confirmar; aquí se descarta.
+      page.once('dialog', d => d.accept().catch(() => {}));
     }
 
     // 2c. Usuarios y roles: el selector de acción (radio «sr-only») de otra cuenta.

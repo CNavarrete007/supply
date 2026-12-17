@@ -11,9 +11,12 @@ Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a q
 > notifica nada. Ver la sección «Solo lo necesario» más abajo; lo que sigue describe cómo nació la campana.
 >
 > **Sin repetición al guardar (17 dic 2026, vigente):** el alta y las ediciones seguidas de **un mismo registro** son **una sola**
-> notificación mientras sigas guardándolo con pausas de menos de 10 minutos (el guardado automático de Clientes, Proveedores y
-> Suministros ya no suma notificaciones), aunque la leas o guardes otros registros en medio. Un guardado que no cambió nada no notifica.
-> Ver «Sin repetición al guardar».
+> notificación mientras sigas guardándolo con pausas de menos de 10 minutos, aunque la leas o guardes otros registros en medio. Un
+> guardado que no cambió nada no notifica. Ver «Sin repetición al guardar».
+>
+> **Guardado solo con el botón (17 dic 2026, vigente):** Clientes, Proveedores y Suministros ya **no** guardan solos; solo al pulsar
+> «Guardar cliente / proveedor / suministro» (pedido del usuario: «guarda en automático y no manualmente»). Cada clic que guarda es
+> una petición; el alta y los clics siguientes del mismo registro siguen siendo una sola notificación.
 
 Antes, la campana solo **leía** de MariaDB. Al habilitarla (17 dic 2026) se guardaban también los avisos de las pantallas; eso se
 quitó el mismo día con «Solo lo necesario».
@@ -134,8 +137,8 @@ el inicio y cierre de sesión del portal del cliente (el cliente no tiene campan
   pruebas comprueban que la clave generada no está en MariaDB.
 - **Cambiar tu contraseña** cierra tus sesiones antes de que el filtro termine; por eso `ActionNotice` también corre **antes** de cada
   petición con regla (identifica a la persona al inicio). La notificación queda guardada y la ves al entrar de nuevo.
-- Los formularios con **guardado automático** (Clientes, Proveedores, etc.) guardan una vez por ráfaga de cambios; cada guardado es una
-  petición y deja su notificación («… actualizado (versión N)»).
+- Clientes, Proveedores y Suministros guardaban solos (guardado automático) hasta el 17 dic 2026; desde entonces solo guardan con su
+  botón. Cada guardado es una petición; el alta y las ediciones seguidas del mismo registro son una sola notificación.
 - Las cotizaciones RFQ/proveedor y Servicios Operativos notifican con el mismo filtro; en el entorno de pruebas no hay sus cuentas de
   escritura (`quotewrite`, `servicewrite`), así que sus textos se probaron con unidades y no de extremo a extremo.
 
@@ -176,8 +179,8 @@ notificar algo, notifica por cualquier asunto innecesario que no debería mandar
 
 Reporte del usuario: «aun sigue notificando el guardado repetitivamente».
 
-**Causa (comprobada en la interfaz con datos sintéticos).** Clientes, Proveedores y Suministros guardan solos 1.5 s después de cada
-cambio: el primer guardado **da de alta** el registro y los siguientes lo **actualizan**. La agrupación anterior solo juntaba
+**Causa (comprobada en la interfaz con datos sintéticos).** Clientes, Proveedores y Suministros guardaban solos 1.5 s después de cada
+cambio (hasta el 17 dic 2026; ahora solo con su botón): el primer guardado **da de alta** el registro y los siguientes lo **actualizan**. La agrupación anterior solo juntaba
 actualizaciones con la notificación más reciente y del mismo título, así que:
 
 - capturar un cliente nuevo dejaba **dos** notificaciones («Cliente … registrado» y «Cliente … actualizado»);
@@ -398,7 +401,7 @@ Las filas 01 a 06 deben dar 0.
 | `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados y agrupación por fecha) | 9/9 |
 | `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas; alta y edición con la misma llave, registros distintos con llaves distintas, sin versión en textos agrupados, sin cambios no notifica) | 44/44 |
 | `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña; alta + ediciones = una, con otra notificación en medio y ya leída; tras la pausa de 10 min —simulada con SQL— «actualizado»; Configuración sin cambios no notifica; sin cuenta con `SF_API_NO_NOTIFY`) | 33/33 |
-| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar sin notificación repetida, «Hoy», categoría, Clientes → Guardar cliente y 3 guardados automáticos sin sumar, eliminarlo) | 28/28 |
+| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar sin notificación repetida, «Hoy», categoría, Clientes → Guardar cliente y 3 clics más en «Guardar cliente» sin sumar, eliminarlo) | 28/28 |
 | `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
 
 Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran

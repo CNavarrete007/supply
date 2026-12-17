@@ -13,8 +13,8 @@ import { currencyChoices } from '../catalog/currencies.mjs';
 import { DeleteCatalogDialog } from '../catalog/DeleteCatalogDialog';
 
 // Proveedores · diseño Grupo Gerez (4 tarjetas) conectado a MariaDB.
-// Lectura real: /api/v1/catalogs/suppliers[/{id}]. Sin datos de demostración. Alta y edición reales con guardado
-// automático (POST/PUT /api/v1/catalogs/suppliers, logotipo privado). Eliminación e importación con guardado siguen
+// Lectura real: /api/v1/catalogs/suppliers[/{id}]. Sin datos de demostración. Alta y edición reales al pulsar
+// «Guardar proveedor» (POST/PUT /api/v1/catalogs/suppliers, logotipo privado). Eliminación e importación con guardado siguen
 // bloqueadas; la importación es una VISTA PREVIA local (el archivo no se envía ni se guarda).
 
 const DASH = '—';
@@ -46,7 +46,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   // bloqueado y se explica en su propia tarjeta.
   const IMPORT_LOCK = tx('Guardar la importación de proveedores aún no está habilitado: la vista previa se calcula en tu navegador y no guarda nada en MariaDB. Da de alta los proveedores desde «Registro y actualización».', 'Saving the supplier import is not enabled yet: the preview is computed in your browser and saves nothing to MariaDB. Create suppliers from «Registration and update».');
   const cards = [
-    { id: 'register', emoji: '📝', title: tx('Registro y actualización', 'Registration and update'), desc: tx('Alta y edición de proveedores con guardado automático.', 'Create and edit suppliers with autosave.') },
+    { id: 'register', emoji: '📝', title: tx('Registro y actualización', 'Registration and update'), desc: tx('Alta y edición de proveedores; se guardan con el botón Guardar.', 'Create and edit suppliers; saved with the Save button.') },
     { id: 'matrix', emoji: '📋', title: tx('Matriz de proveedores', 'Suppliers Matrix'), desc: tx('Consulta, búsqueda, filtros y detalle.', 'Lookup, search, filters and details.') },
     { id: 'indicators', emoji: '📊', title: tx('Evaluación e indicadores', 'Evaluation and indicators'), desc: tx('Calificaciones, estatus y situación de los proveedores.', 'Ratings, status, and supplier overview.') },
     { id: 'import', emoji: '📥', title: tx('Importar Excel', 'Import Excel'), desc: tx('Validación previa del archivo contra la base compartida.', 'Pre-validation of the file against the shared database.') },
@@ -118,7 +118,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   const byCode = useMemo(() => [...all.items].sort((a, b) => String(a.code).localeCompare(String(b.code), 'es', { numeric: true })), [all.items]);
   const byName = useMemo(() => [...all.items].sort((a, b) => String(a.name).localeCompare(String(b.name), 'es')), [all.items]);
 
-  // ---------- Ficha editable con guardado automático (ver ../catalog/useCatalogAutosave.js) ----------
+  // ---------- Ficha editable: se guarda solo con «Guardar proveedor» (ver ../catalog/useCatalogAutosave.js) ----------
   const currencyCodes = useCurrencyCodes(); // monedas dadas de alta en esta base
   const af = useCatalogAutosave({ kind: 'suppliers', ficha, setSelectedId, onSaved: () => setListRev(n => n + 1), notify, tx, en,
     model: { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage },
@@ -127,12 +127,13 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
       updated: (code, v) => tx(`Cambios de ${code} guardados en la matriz (versión ${v}).`, `Changes to ${code} saved to the matrix (version ${v}).`),
       noChanges: (code, v) => tx(`Sin cambios pendientes: ${code} ya está guardado en la matriz (versión ${v}).`, `No pending changes: ${code} is already saved in the matrix (version ${v}).`),
       notifyTitle: tx('Proveedores', 'Suppliers'), entity: tx('proveedor', 'supplier'),
-      idle: tx('El guardado automático inicia al completar No. de proveedor, razón social y categoría.', 'Autosave starts once supplier number, legal name and category are filled in.'),
+      idle: tx('Completa No. de proveedor, razón social y categoría y pulsa «Guardar proveedor» para darlo de alta.', 'Fill in supplier number, legal name and category and press «Save supplier» to create it.'),
     } });
-  const { form, saving, saveMsg, setSaveMsg, auto, lastSaved, logoUrl, logoBusy, set, setRow, addRow, removeRow, onLogo, save, flush, newRecord, clearForm, pickRecord, autoText, inp, err, fieldCls } = af;
-  const goTab = async id => { if (tab === 'register' && id !== 'register' && (await flush()) === 'failed') return; setTab(id); };
-  const goMatrix = async () => { if ((await flush()) !== 'failed') setTab('matrix'); };
-  const openFicha = async id => { await pickRecord(id); setTab('register'); };
+  const { form, saving, saveMsg, setSaveMsg, auto, lastSaved, logoUrl, logoBusy, set, setRow, addRow, removeRow, onLogo, save, canDiscard, newRecord, clearForm, pickRecord, autoText, inp, err, fieldCls } = af;
+  // Cambiar de pestaña conserva lo capturado en la ficha (se guarda solo con el botón).
+  const goTab = id => setTab(id);
+  const goMatrix = () => setTab('matrix');
+  const openFicha = id => { if (pickRecord(id)) setTab('register'); };
   const categories = useMemo(() => [...new Set(all.items.map(s => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [all.items]);
   const rowsField = (k, label, ph, add, type, span) => <Field key={k} label={label} span={span}><div className="space-y-2" data-testid={`rows-${k}`}>
     {form[k].map((v, i) => <div key={i} className="flex gap-2"><input type={type} aria-label={`${label} ${i + 1}`} value={v} maxLength={k === 'emails' ? 254 : k === 'phones' ? 40 : 255} onChange={e => setRow(k, i, e.target.value)} placeholder={ph} className={inp(k)} />
@@ -202,13 +203,13 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
     {/* Contenedor dinámico */}
     <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
 
-      {/* TAB 1: Registro y actualización (alta/edición real con guardado automático) */}
+      {/* TAB 1: Registro y actualización (alta/edición real al pulsar «Guardar proveedor») */}
       {tab === 'register' && <div className="space-y-6" data-testid="supplier-form">
         <CatalogWriteStatus entity={{ es: 'proveedores', en: 'suppliers', tables: WRITE_TABLES.suppliers }} en={en} />
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-100 pb-4">
           <div><h3 className="text-base font-black text-slate-800">{tx('Alta y actualización de proveedores', 'Supplier Registration and Updates')}</h3>
             <p className="text-[11px] text-slate-400 mt-0.5">{tx('El número de proveedor debe ser asignado manualmente por el usuario y no puede repetirse.', 'The supplier number is assigned manually by the user and cannot be repeated.')}</p>
-            <span data-testid="autosave-status" aria-live="polite" className={`mt-1 text-[10px] font-semibold flex items-center gap-1 ${auto.state === 'saved' ? 'text-emerald-700' : auto.state === 'error' || auto.state === 'paused' ? 'text-rose-600' : auto.state === 'saving' || auto.state === 'pending' ? 'text-blue-700' : 'text-slate-500'}`}>{auto.state === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}{autoText}</span></div>
+            <span data-testid="save-status" aria-live="polite" className={`mt-1 text-[10px] font-semibold flex items-center gap-1 ${auto.state === 'saved' ? 'text-emerald-700' : auto.state === 'error' ? 'text-rose-600' : auto.state === 'saving' || auto.state === 'dirty' ? 'text-blue-700' : 'text-slate-500'}`}>{auto.state === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}{autoText}</span></div>
           <div className="flex flex-col items-end gap-1"><span className="px-3 py-1 bg-purple-50 text-purple-700 font-bold text-[10px] rounded-full border border-purple-100">{tx('Paso 1 · Datos del proveedor', 'Step 1 · Supplier data')}</span>
             <span data-testid="form-mode" className="text-[10px] font-bold text-slate-500">{form.id ? `${tx('Editando', 'Editing')} ${form.code || ''} · v${form.version}` : tx('Nuevo registro', 'New record')}</span></div>
         </div>
@@ -292,7 +293,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
           <div><h3 className="text-lg font-black text-slate-900">{tx('Matriz de proveedores', 'Suppliers Matrix')}</h3><p className="text-xs text-slate-400 mt-0.5">{tx(`${summary.total ?? 0} proveedores registrados · ${total} coincidencias · ${summary.incomplete ?? 0} con datos pendientes de actualizar.`, `${summary.total ?? 0} registered suppliers · ${total} matches · ${summary.incomplete ?? 0} pending update.`)}</p></div>
           <div className="flex items-center gap-2.5">
             <button type="button" onClick={() => setTab('import')} className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all shadow-md shadow-purple-500/20 flex items-center gap-2 cursor-pointer"><Download className="w-4 h-4" />{tx('Importar Excel', 'Import Excel')}</button>
-            <button type="button" onClick={() => { newRecord(); setTab('register'); }} className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white px-4 py-2.5 rounded-xl shadow-md shadow-purple-500/20 flex items-center gap-1.5"><Plus className="w-4 h-4" /><span className="text-xs font-bold">{tx('Nuevo proveedor', 'New Supplier')}</span></button>
+            <button type="button" onClick={() => { if (canDiscard()) { newRecord(); setTab('register'); } }} className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white px-4 py-2.5 rounded-xl shadow-md shadow-purple-500/20 flex items-center gap-1.5"><Plus className="w-4 h-4" /><span className="text-xs font-bold">{tx('Nuevo proveedor', 'New Supplier')}</span></button>
           </div>
         </div>
         {lastSaved && <div data-testid="last-saved" className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 flex flex-wrap items-center gap-2">

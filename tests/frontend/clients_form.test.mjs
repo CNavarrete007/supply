@@ -49,7 +49,7 @@ test('mensajes de error del guardado', () => {
   assert.match(saveErrorMessage(500, 'X', true), /No partial changes/);
 });
 
-test('guardado automático: firma de contenido y obligatorios faltantes', () => {
+test('cambios sin guardar: firma de contenido y obligatorios faltantes', () => {
   const rec = formFromRecord({ id: 'x', version: 2, code: 'C1', name: 'N', project: 'P', contract_reference: 'K', contacts: [], channels: [] });
   const sig = payloadSignature(rec);
   assert.equal(payloadSignature({ ...rec, version: 3, id: 'y' }), sig, 'versión e id no cuentan como cambio');

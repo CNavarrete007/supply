@@ -11,7 +11,7 @@ import { currencyChoices } from '../catalog/currencies.mjs';
 
 // Suministros de proveedores · diseño Grupo Gerez (3 tarjetas) conectado a MariaDB en modo consulta.
 // Fuente: GET /api/v1/catalogs/supplier-offerings (+ /catalogs/suppliers/{id} para condiciones habituales y calificación).
-// Catálogo SIN precios (como en el sistema original). Alta y edición reales con guardado automático
+// Catálogo SIN precios (como en el sistema original). Alta y edición reales al pulsar «Guardar suministro»
 // (POST/PUT /api/v1/catalogs/supplier-offerings); la matriz se refresca tras cada guardado.
 const DASH = '—';
 const PAGE = 25;
@@ -80,7 +80,7 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
   const comm = useMemo(() => supplierCommercial(sup.offerings, sup.record), [sup.offerings, sup.record]);
   const supplierName = id => sc.items.find(s => s.id === id)?.name || sup.record?.name || '';
 
-  // ---------- Ficha editable con guardado automático (ver ../catalog/useCatalogAutosave.js) ----------
+  // ---------- Ficha editable: se guarda solo con «Guardar suministro» (ver ../catalog/useCatalogAutosave.js) ----------
   // Proveedores completos (no solo los que ya tienen suministros) para dar de alta el primero de un proveedor.
   const [suppliersAll, setSuppliersAll] = useState({ loading: false, error: null, items: [] });
   useEffect(() => {
@@ -116,12 +116,13 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
       updated: (name, v) => tx(`Cambios de "${name}" guardados en la matriz.`, `Changes to "${name}" saved to the matrix.`),
       noChanges: name => tx(`Sin cambios pendientes: "${name}" ya está guardado en la matriz.`, `No pending changes: "${name}" is already saved in the matrix.`),
       notifyTitle: tx('Suministros', 'Supplies'), entity: tx('suministro', 'supply'),
-      idle: tx('El guardado automático inicia al seleccionar el proveedor y capturar el producto, servicio o suministro.', 'Autosave starts once the supplier and the product, service or supply are filled in.'),
+      idle: tx('Selecciona el proveedor, captura el producto, servicio o suministro y pulsa «Guardar suministro».', 'Select the supplier, fill in the product, service or supply and press «Save supply».'),
     } });
-  const { form, saving, saveMsg, setSaveMsg, auto, lastSaved, set, save, flush, newRecord, clearForm, pickRecord, autoText, inp, err } = af;
-  const goTab = async id => { if (tab === 'register' && id !== 'register' && (await flush()) === 'failed') return; setTab(id); };
-  const goMatrix = async () => { if ((await flush()) !== 'failed') setTab('matrix'); };
-  const openRecord = async row => { await pickRecord(row.id); setTab('register'); };
+  const { form, saving, saveMsg, setSaveMsg, auto, lastSaved, set, save, canDiscard, newRecord, clearForm, pickRecord, autoText, inp, err } = af;
+  // Cambiar de pestaña conserva lo capturado en la ficha (se guarda solo con el botón).
+  const goTab = id => setTab(id);
+  const goMatrix = () => setTab('matrix');
+  const openRecord = row => { if (pickRecord(row.id)) setTab('register'); };
   // Suministros ya registrados del proveedor elegido (para cargar uno y editarlo).
   const [supplierOfferings, setSupplierOfferings] = useState([]);
   useEffect(() => {
@@ -151,13 +152,13 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
     </div>
 
     <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
-      {/* TARJETA 1: Registro (alta/edición real con guardado automático; catálogo sin precios) */}
+      {/* TARJETA 1: Registro (alta/edición real al pulsar «Guardar suministro»; catálogo sin precios) */}
       {tab === 'register' && <div className="space-y-5" data-testid="offering-form">
         <CatalogWriteStatus entity={{ es: 'suministros', en: 'supplies', tables: WRITE_TABLES.supplies }} en={en} />
         <div className="flex items-start justify-between gap-3 pb-2 border-b border-slate-100">
           <div><h3 className="text-lg font-black text-slate-900">{tx('Producto, servicio o suministro del proveedor', 'Supplier product, service or supply')}</h3>
             <p className="text-xs text-blue-700/80 mt-0.5">{tx('Registra exactamente qué puede proveer y bajo qué condiciones comerciales.', 'Record exactly what the supplier can provide and under which commercial terms.')}</p>
-            <span data-testid="autosave-status" aria-live="polite" className={`mt-1 text-[10px] font-semibold flex items-center gap-1 ${auto.state === 'saved' ? 'text-emerald-700' : auto.state === 'error' || auto.state === 'paused' ? 'text-rose-600' : auto.state === 'saving' || auto.state === 'pending' ? 'text-blue-700' : 'text-slate-500'}`}>{auto.state === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}{autoText}</span></div>
+            <span data-testid="save-status" aria-live="polite" className={`mt-1 text-[10px] font-semibold flex items-center gap-1 ${auto.state === 'saved' ? 'text-emerald-700' : auto.state === 'error' ? 'text-rose-600' : auto.state === 'saving' || auto.state === 'dirty' ? 'text-blue-700' : 'text-slate-500'}`}>{auto.state === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}{autoText}</span></div>
           <div className="flex flex-col items-end gap-1"><span className="px-3 py-1 bg-purple-50 text-purple-700 font-bold text-[10px] rounded-full border border-purple-100 whitespace-nowrap">{tx('Catálogo de suministro', 'Supply catalog')}</span>
             <span data-testid="form-mode" className="text-[10px] font-bold text-slate-500 whitespace-nowrap">{form.id ? `${tx('Editando', 'Editing')} · ${form.name}` : tx('Nuevo registro', 'New record')}</span></div>
         </div>
@@ -219,7 +220,7 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
       {tab === 'matrix' && <div className="space-y-4" data-testid="offerings-matrix">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-3 border-b border-slate-100">
           <div><h3 className="text-lg font-black text-slate-900">{tx('Matriz de productos, servicios y condiciones', 'Products, services and terms matrix')}</h3><p className="text-xs text-slate-500 mt-0.5">{tx('Consulta qué suministra cada proveedor y las condiciones ofrecidas.', 'See what each supplier provides and the offered terms.')}</p></div>
-          <button type="button" onClick={async () => { if ((await flush()) === 'failed') return; newRecord(); af.setForm(x => ({ ...x, supplier_id: supplier !== 'all' ? supplier : '' })); setTab('register'); }} className="px-5 py-2.5 bg-gradient-to-r from-purple-600 via-fuchsia-600 to-purple-600 hover:opacity-95 active:scale-95 text-white rounded-xl flex items-center gap-1.5 shadow-md shadow-purple-500/25"><Plus className="w-4 h-4" /><span className="text-sm font-black">{tx('Nuevo suministro', 'New supply')}</span></button>
+          <button type="button" onClick={() => { if (!canDiscard()) return; newRecord({ supplier_id: supplier !== 'all' ? supplier : '' }); setTab('register'); }} className="px-5 py-2.5 bg-gradient-to-r from-purple-600 via-fuchsia-600 to-purple-600 hover:opacity-95 active:scale-95 text-white rounded-xl flex items-center gap-1.5 shadow-md shadow-purple-500/25"><Plus className="w-4 h-4" /><span className="text-sm font-black">{tx('Nuevo suministro', 'New supply')}</span></button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           <div className="md:col-span-4"><select aria-label={tx('Proveedor', 'Supplier')} value={supplier} onChange={e => pick(e.target.value, e.target.value !== 'all')} className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl text-slate-900 font-black focus:ring-2 focus:ring-purple-500/30 outline-none shadow-xs"><option value="all">{tx('Todos los proveedores', 'All suppliers')}</option>{sc.items.map(s => <option key={s.id} value={s.id}>{s.name}{sameName(s) ? ` · ${s.code}` : ''}</option>)}</select></div>

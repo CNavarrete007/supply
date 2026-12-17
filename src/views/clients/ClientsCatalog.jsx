@@ -14,7 +14,7 @@ import { importClients, newKey } from './clientsApi';
 
 // Clientes · diseño Grupo Gerez (4 tarjetas) conectado a MariaDB.
 // Lectura real: /api/v1/catalogs/clients[/{id}] y /api/v1/matrix/clients. Sin datos de demostración.
-// Escrituras (sesión, CSRF, Idempotency-Key y bitácora): alta/edición con guardado automático (tarjeta 1), clave del portal
+// Escrituras (sesión, CSRF, Idempotency-Key y bitácora): alta/edición al pulsar «Guardar cliente» (tarjeta 1), clave del portal
 // generada por el sistema (tarjeta 1, Master Admin; PortalAccessPanel), eliminación LÓGICA sin historial (matriz;
 // DeleteClientDialog) e importación de Excel con vista previa local y guardado en MariaDB (tarjeta 4).
 
@@ -132,11 +132,11 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       .catch(e => { if (!c.signal.aborted) setFicha({ loading: false, error: e.message || 'Error', item: null }); });
     return () => c.abort();
   }, [selectedId, revision]);
-  const openFicha = id => { setSelectedId(id); setTab('register'); };
+  const openFicha = id => { if (pickClient(id)) setTab('register'); }; // con cambios sin guardar pide confirmar antes de descartarlos
   const f = ficha.item;
   const channels = type => (f?.channels || []).filter(x => x.type === type).map(x => x.value);
 
-  // ---------- Ficha editable con guardado automático (ver ../catalog/useCatalogAutosave.js) ----------
+  // ---------- Ficha editable: se guarda solo con «Guardar cliente» (ver ../catalog/useCatalogAutosave.js) ----------
   // Cada cambio se guarda solo cuando los obligatorios están completos: primero alta (POST) y luego actualización
   // (PUT + If-Match). Tras cada guardado se refrescan matriz, selectores e indicadores SIN recargar la ficha.
   const af = useCatalogAutosave({ kind: 'clients', ficha, setSelectedId, onSaved: () => setListRev(n => n + 1), notify, tx, en,
@@ -146,13 +146,14 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       updated: (code, v) => tx(`Cambios de ${code} guardados en la matriz (versión ${v}).`, `Changes to ${code} saved to the matrix (version ${v}).`),
       noChanges: (code, v) => tx(`Sin cambios pendientes: ${code} ya está guardado en la matriz (versión ${v}).`, `No pending changes: ${code} is already saved in the matrix (version ${v}).`),
       notifyTitle: tx('Clientes', 'Clients'), entity: tx('cliente', 'client'),
-      idle: tx('El guardado automático inicia al completar No. de cliente, razón social, proyecto y número de contrato.', 'Autosave starts once client number, legal name, project and contract number are filled in.'),
+      idle: tx('Completa No. de cliente, razón social, proyecto y número de contrato y pulsa «Guardar cliente» para darlo de alta.', 'Fill in client number, legal name, project and contract number and press «Save client» to create it.'),
     } });
-  const { form, setForm, errors, saving, saveMsg, setSaveMsg, auto, lastSaved, logoUrl, logoBusy, set, setNested, setRow, addRow, removeRow, onLogo, save, flush,
+  const { form, setForm, errors, saving, saveMsg, setSaveMsg, auto, lastSaved, logoUrl, logoBusy, set, setNested, setRow, addRow, removeRow, onLogo, save, canDiscard,
     newRecord: newClient, clearForm, pickRecord: pickClient, autoText, inp, err, fieldCls } = af;
   const setPolicy = (k, v) => setNested('policy', k, v);
-  const goMatrix = async () => { if ((await flush()) !== 'failed') setTab('matrix'); };
-  const goTab = async id => { if (tab === 'register' && id !== 'register' && (await flush()) === 'failed') return; setTab(id); };
+  // Cambiar de pestaña conserva lo capturado en la ficha (se guarda solo con el botón).
+  const goMatrix = () => setTab('matrix');
+  const goTab = id => setTab(id);
 
   // ---------- Indicadores ----------
   const [fullList, setFullList] = useState(null);
@@ -260,7 +261,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
           <div><h3 className="text-base font-black text-slate-800">{tx('Alta y actualización de clientes', 'Client Registration and Update')}</h3>
             <p className="text-[11px] text-slate-400 mt-0.5">{tx('El número de cliente es único por organización. Selecciona un cliente registrado para editarlo o captura uno nuevo.', 'The client number is unique per organization. Select a registered client to edit it or enter a new one.')}</p></div>
           <div className="flex flex-col items-start sm:items-end gap-1"><span data-testid="form-mode" className={`px-3 py-1 font-bold text-[10px] rounded-full border ${form.id ? 'bg-purple-50 text-purple-700 border-purple-100' : 'bg-emerald-50 text-emerald-700 border-emerald-100'}`}>{form.id ? `${tx('Editando', 'Editing')} ${form.code || ''} · v${form.version}` : tx('Nuevo registro', 'New record')}</span>
-            <span data-testid="autosave-status" aria-live="polite" className={`text-[10px] font-semibold flex items-center gap-1 ${auto.state === 'saved' ? 'text-emerald-600' : auto.state === 'error' || auto.state === 'paused' ? 'text-rose-600' : auto.state === 'pending' || auto.state === 'saving' ? 'text-amber-600' : 'text-slate-400'}`}>{auto.state === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}{autoText}</span></div>
+            <span data-testid="save-status" aria-live="polite" className={`text-[10px] font-semibold flex items-center gap-1 ${auto.state === 'saved' ? 'text-emerald-600' : auto.state === 'error' ? 'text-rose-600' : auto.state === 'dirty' || auto.state === 'saving' ? 'text-amber-600' : 'text-slate-400'}`}>{auto.state === 'saving' && <Loader2 className="w-3 h-3 animate-spin" />}{autoText}</span></div>
         </div>
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -365,7 +366,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
           <div><h3 className="text-base font-black text-slate-800">{tx('Matriz de clientes', 'Client Matrix')}</h3><p className="text-[11px] text-slate-400 mt-0.5">{tx(`${summary.total ?? 0} clientes registrados · ${total} coincidencias · ${summary.incomplete ?? 0} con información incompleta.`, `${summary.total ?? 0} registered clients · ${total} matches · ${summary.incomplete ?? 0} incomplete.`)}</p></div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setTab('import')} className="px-3.5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:opacity-90 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />{tx('Importar Excel', 'Import Excel')}</button>
-            <button type="button" onClick={() => { newClient(); setTab('register'); }} className="px-3.5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:opacity-95 text-white font-bold text-xs rounded-xl flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" />{tx('Nuevo cliente', 'New Client')}</button>
+            <button type="button" onClick={() => { if (canDiscard()) { newClient(); setTab('register'); } }} className="px-3.5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:opacity-95 text-white font-bold text-xs rounded-xl flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" />{tx('Nuevo cliente', 'New Client')}</button>
           </div>
         </div>
         {lastSaved && <div data-testid="last-saved" className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 flex flex-wrap items-center gap-2">
