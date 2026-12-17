@@ -43,32 +43,6 @@ final class ActionNoticeRules
      * Rutas de escritura que NUNCA notifican: iniciar/cerrar sesión (no es un formulario de datos), la propia campana (sería un ciclo)
      * y el portal del cliente (no es un usuario interno). La prueba comprueba que toda otra escritura de Routes.php tenga regla.
      */
-    /**
-     * Una sola notificación por registro y sesión de captura (17 dic 2026; «aun sigue notificando el guardado repetitivamente»): el
-     * alta y las ediciones seguidas de un MISMO registro (p. ej. el guardado automático de Clientes, Proveedores y Suministros, que da
-     * de alta y luego actualiza cada 1.5 s mientras se escribe) cuentan como una sola notificación mientras la persona siga guardando
-     * ese registro con pausas menores a NotificationWriteRepository::COALESCE_MINUTES, aunque la haya leído o haya guardado otros
-     * registros en medio. El registro se identifica por su id (no por el título: el nombre puede cambiar mientras se escribe).
-     * código => [familia, origen del id del registro: body = id de la respuesta, url = primer id de la ruta, param = código o pestaña de
-     * la ruta, code = código de la respuesta].
-     */
-    public const COALESCE = [
-        'req.create' => ['req', 'body'], 'req.history' => ['req', 'body'], 'req.update' => ['req', 'url'],
-        'draft.create' => ['draft', 'body'], 'draft.update' => ['draft', 'url'],
-        'cq.create' => ['cq', 'body'], 'cq.update' => ['cq', 'url'],
-        'invoice.create' => ['invoice', 'body'], 'invoice.update' => ['invoice', 'url'],
-        'client.create' => ['client', 'body'], 'client.update' => ['client', 'url'],
-        'supplier.create' => ['supplier', 'body'], 'supplier.update' => ['supplier', 'url'],
-        'offering.create' => ['offering', 'body'], 'offering.update' => ['offering', 'url'],
-        'category.create' => ['category', 'code'], 'category.update' => ['category', 'param'],
-        'contractor.create' => ['contractor', 'body'], 'contractor.update' => ['contractor', 'url'],
-        'mgmt.review_create' => ['mgmt_review', 'body'], 'mgmt.review_update' => ['mgmt_review', 'url'],
-        'sq.create' => ['sq', 'body'], 'sq.update' => ['sq', 'url'],
-        'user.create' => ['user', 'body'], 'user.update' => ['user', 'url'],
-        'role.create' => ['role', 'code'], 'role.update' => ['role', 'param'],
-        'settings.save' => ['settings', 'param'],
-    ];
-
     public const EXCLUDED = [
         'POST api/v1/auth/login', 'POST api/v1/auth/logout', 'POST api/v1/notifications', 'POST api/v1/notifications/read',
         'POST api/v1/portal/client/login', 'POST api/v1/portal/client/logout',
@@ -212,34 +186,6 @@ final class ActionNoticeRules
             return ['area' => $area, 'code' => $code, 'prefer' => $prefer, 'ids' => $ids, 'role' => $role, 'param' => $param];
         }
         return null;
-    }
-
-    /**
-     * Llave de la sesión de captura del registro (null = la petición no se agrupa): familia + id del registro, igual para su alta y sus
-     * ediciones. En Aprobaciones de cotización incluye la versión de la política: una versión nueva es un evento propio.
-     * @param array<string,mixed> $res Cuerpo JSON de la respuesta
-     */
-    public static function sessionKey(array $rule, array $res): ?string
-    {
-        $def = self::COALESCE[$rule['code']] ?? null;
-        if ($def === null) {
-            return null;
-        }
-        [$family, $from] = $def;
-        $id = match ($from) {
-            'url' => $rule['ids'][0] ?? null,
-            'param' => $rule['param'] ?? null,
-            'code' => $res['code'] ?? null,
-            default => $res['id'] ?? null,
-        };
-        if (! is_scalar($id) || trim((string) $id) === '' || strlen((string) $id) > 128) {
-            return null;
-        }
-        $key = $family . '|' . strtolower(trim((string) $id));
-        if ($family === 'settings' && is_numeric($res['policy_version'] ?? null)) {
-            $key .= '|policy:' . (int) $res['policy_version'];
-        }
-        return $key;
     }
 
     /** La petición terminó bien pero no cambió nada en MariaDB (p. ej. una pestaña de Configuración guardada sin cambios): no se notifica. */

@@ -13,7 +13,7 @@ notificación y con X-SF-Notification-Status: unavailable).
 Uso: SF_API=http://127.0.0.1:8090 SF_QA_PASSWORD=<clave> SF_SYNTHETIC_WRITES=1 SF_ROOT_SQL_CMD=<cmd> [SF_API_NO_NOTIFY=...]
      python3 tests/notifications_action_http_check.py
 """
-import hashlib, http.cookiejar, json, os, re, subprocess, sys, urllib.error, urllib.request, uuid
+import http.cookiejar, json, os, re, subprocess, sys, urllib.error, urllib.request, uuid
 from datetime import date
 
 API = os.environ.get('SF_API', 'http://127.0.0.1:8090').rstrip('/'); USER = os.environ.get('SF_USER', 'qa.admin.a@supplyflow.invalid')
@@ -88,17 +88,11 @@ check('pulso sin sesión: 401', st == 401 and body.get('error', {}).get('code') 
 
 a = Session(API, USER); b = Session(API, OTHER)
 st, ws, _ = a.get('/api/v1/notifications/write-status')
-check('write-status: guardado activo, 16 áreas, 63 peticiones, solo eventos, una por registro (28 códigos · 10 min deslizantes) y pulso de 3 s', st == 200 and ws.get('enabled')
+check('write-status: guardado activo, 16 áreas, 63 peticiones, solo eventos, una por guardado (sin agrupación) y pulso de 3 s', st == 200 and ws.get('enabled')
       and len(ws.get('actions', {}).get('areas', [])) == 16 and ws.get('actions', {}).get('endpoints') == 63 and ws.get('shows') == 'events'
-      and ws.get('actions', {}).get('coalesce') == {'codes': 28, 'minutes': 10, 'per': 'record', 'sliding': True} and ws.get('pulse_seconds') == 3, json.dumps(ws.get('actions'), ensure_ascii=False))
+      and ws.get('actions', {}).get('per') == 'save' and 'coalesce' not in ws.get('actions', {}) and ws.get('pulse_seconds') == 3, json.dumps(ws.get('actions'), ensure_ascii=False))
 me = sql(f"SELECT id FROM supplyflow_dev.users WHERE normalized_login_email='{USER}';")[0][0]
 
-
-def expire_session(type_, key):
-    """Simula 10 min sin guardar ese registro (solo en la base sintética): vence la marca de su sesión de captura."""
-    digest = hashlib.sha256(f'action-session|{type_}|{key}'.encode()).hexdigest()
-    return sql(f"UPDATE supplyflow_dev.idempotency_keys SET expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE actor_user_id={me} "
-               f"AND endpoint_code='notifications.action-session' AND key_sha256=UNHEX('{digest}'); SELECT ROW_COUNT();")
 st, body, _ = a.get('/api/v1/notifications/pulse?x=1')
 check('pulso con parámetros: 422', st == 422, st)
 st, p0, _ = a.get('/api/v1/notifications/pulse'); _, q0, _ = b.get('/api/v1/notifications/pulse')
@@ -134,14 +128,17 @@ check('petición rechazada (4xx): sin notificación', 400 <= st < 500 and not hd
 st, _, h = a.call('POST', '/api/v1/recovery/requisitions', body, key=None)
 check('sin Idempotency-Key (422): sin notificación', st == 422 and not hdr(h, 'X-SF-Notification'), st)
 
-# 3) Edición seguida del mismo registro: se agrupa en la notificación del alta (no crea otra).
+# 3) Una por guardado: la edición inmediata del mismo registro es otra notificación («actualizada», ligada, sin versión).
 edit = dict(body); edit['description'] = f'Requisición sintética campana editada {RUN}'
 st, upd, h = a.call('PUT', f"/api/v1/recovery/requisitions/{req['id']}", edit, ifm=req['version'])
 nid2 = hdr(h, 'X-SF-Notification')
+n2 = latest_for(a, nid2) if nid2 else None
 _, p2b, _ = a.get('/api/v1/notifications/pulse')
 rows = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={me} AND title LIKE 'Requisición {req['folio']} %';")[0][0]
-check('alta + edición seguida: UNA notificación (la edición responde coalesced con la del alta)', st == 200 and hdr(h, 'X-SF-Notification-Status') == 'coalesced'
-      and nid2 == nid and rows == '1' and p2b['summary'] == p1['summary'], f"{st} {hdr(h, 'X-SF-Notification-Status')} filas={rows} {p2b['summary']}")
+check('alta + edición seguida: dos notificaciones (la edición notifica «actualizada», ligada a la requisición)', st == 200 and hdr(h, 'X-SF-Notification-Status') == 'saved'
+      and nid2 and nid2 != nid and rows == '2' and p2b['summary']['total'] == p1['summary']['total'] + 1 and p2b['summary']['unread'] == p1['summary']['unread'] + 1
+      and n2 and n2['title'] == f"Requisición {req['folio']} actualizada" and n2['message'] == f"Guardaste cambios en la requisición {req['folio']}."
+      and n2['entity'] and n2['entity']['id'] == req['id'], f"{st} {hdr(h, 'X-SF-Notification-Status')} filas={rows} {p2b['summary']} {json.dumps(n2, ensure_ascii=False)}")
 
 # 4) Solo a quien la hizo.
 _, q1, _ = b.get('/api/v1/notifications/pulse'); _, lb, _ = b.get('/api/v1/notifications?page=1&page_size=50')
@@ -149,23 +146,17 @@ check('otra persona: su pulso y su lista no cambian', q1['summary'] == q0['summa
 cnt = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE public_id IN ('{nid}','{nid2}') AND recipient_user_id<>sender_user_id;")
 check('MariaDB: ninguna notificación de petición para otra persona', cnt and cnt[0][0] == '0', cnt)
 
-# 5) Marcar leída la de la petición (misma cuenta notifywrite). Leída, la sesión de captura sigue: otra edición no la repite.
-st, mr, _ = a.call('POST', '/api/v1/notifications/read', {'ids': [nid]}, key=None)
+# 5) Marcar leídas las de la petición (misma cuenta notifywrite). Otra edición después vuelve a notificar.
+st, mr, _ = a.call('POST', '/api/v1/notifications/read', {'ids': [nid, nid2]}, key=None)
 _, p4, _ = a.get('/api/v1/notifications/pulse')
-check('marcar leída la notificación de la petición', st == 200 and mr.get('updated') == 1 and p4['summary']['unread'] == p1['summary']['unread'] - 1, json.dumps(mr.get('summary')))
+check('marcar leídas las notificaciones de la petición', st == 200 and mr.get('updated') == 2 and p4['summary']['unread'] == p1['summary']['unread'] - 1, json.dumps(mr.get('summary')))
 edit2 = dict(edit); edit2['description'] = f'Requisición sintética campana editada otra vez {RUN}'
 st, upd2, h = a.call('PUT', f"/api/v1/recovery/requisitions/{req['id']}", edit2, ifm=upd['version'])
-_, p5, _ = a.get('/api/v1/notifications/pulse')
-check('ya leída y en la misma sesión de captura: la edición no vuelve a notificar', st == 200 and hdr(h, 'X-SF-Notification-Status') == 'coalesced'
-      and hdr(h, 'X-SF-Notification') == nid and p5['summary'] == p4['summary'], f"{st} {hdr(h, 'X-SF-Notification-Status')} {p5['summary']}")
-gone = expire_session('action.requisition', f"req|{req['id'].lower()}")
-edit3 = dict(edit); edit3['description'] = f'Requisición sintética campana tras la pausa {RUN}'
-st, upd3, h = a.call('PUT', f"/api/v1/recovery/requisitions/{req['id']}", edit3, ifm=upd2['version'])
 n3 = latest_for(a, hdr(h, 'X-SF-Notification')) if hdr(h, 'X-SF-Notification') else None
-check('tras 10 min sin guardar ese registro: la edición notifica «actualizada» (ligada, sin versión que se desactualice)', st == 200 and gone == [['1']]
-      and hdr(h, 'X-SF-Notification-Status') == 'saved' and n3 and n3['id'] != nid and n3['title'] == f"Requisición {req['folio']} actualizada"
-      and n3['message'] == f"Guardaste cambios en la requisición {req['folio']}." and n3['entity'] and n3['entity']['id'] == req['id'],
-      f"{st} {gone} {hdr(h, 'X-SF-Notification-Status')} {json.dumps(n3, ensure_ascii=False)}")
+_, p5, _ = a.get('/api/v1/notifications/pulse')
+check('cada «Guardar» con cambios notifica: otra edición es otra notificación sin leer', st == 200 and hdr(h, 'X-SF-Notification-Status') == 'saved'
+      and n3 and n3['id'] not in (nid, nid2) and n3['title'] == f"Requisición {req['folio']} actualizada" and not n3['is_read']
+      and p5['summary']['unread'] == p4['summary']['unread'] + 1, f"{st} {hdr(h, 'X-SF-Notification-Status')} {p5['summary']} {json.dumps(n3, ensure_ascii=False)}")
 
 # 6) Sin la cuenta notifywrite la petición responde igual (opcional, otra API local).
 if NO_NOTIFY:
@@ -202,35 +193,32 @@ if st == 201:
     leak = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title LIKE '%{secret}%' OR message LIKE '%{secret}%';") if secret else [['?']]
     check('clave del portal: notificación propia SIN la clave (ni en MariaDB)', st == 201 and len(secret) >= 12 and npk and npk['title'] == f'Portal del cliente {code}: clave generada'
           and secret not in json.dumps(npk) and leak[0][0] == '0', f"{st} {leak} {json.dumps(npk, ensure_ascii=False)}")
-    # Sin repetición (17 dic 2026): el alta y las ediciones seguidas del mismo registro («Guardar cliente» varias veces) son UNA notificación por
-    # registro, aunque entre medias haya otra (aquí la de la clave del portal) o ya se haya leído.
+    # Una por guardado (17 dic 2026, «ya guarda solo con el botón, pero ahora no notifica»): cada «Guardar cliente» con cambios es una
+    # notificación «actualizado», también justo después del alta o de otra notificación (aquí la de la clave del portal).
     def put_client(notes):
         _, cur0, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
         v0 = (cur0.get('item') or cur0).get('version')
         return a.call('PUT', f"/api/v1/catalogs/clients/{cl['id']}", {**cbody, 'notes': notes}, ifm=v0)
-    _, top, _ = a.get('/api/v1/notifications?page=1&page_size=1')
+    mine = lambda: sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={me} AND title LIKE 'Cliente {code} %';")[0][0]
     st1, _, h1 = put_client('Edición 1 de la campana')
+    n1 = latest_for(a, hdr(h1, 'X-SF-Notification')) if hdr(h1, 'X-SF-Notification') else None
+    check('«Guardar cliente» justo después del alta y de la clave del portal: «Cliente … actualizado» (otra notificación, sin versión)', st1 == 200
+          and hdr(h1, 'X-SF-Notification-Status') == 'saved' and n1 and n1['id'] != ncl['id'] and n1['title'] == f'Cliente {code} actualizado'
+          and n1['message'] == f"Guardaste cambios en el cliente {code} · {cbody['name']}." and n1['entity'] is None and mine() == '2',
+          f"{st1} {hdr(h1, 'X-SF-Notification-Status')} filas={mine()} {json.dumps(n1, ensure_ascii=False)}")
+    a.call('POST', '/api/v1/notifications/read', {'ids': [ncl['id'], n1['id'] if n1 else ncl['id']]}, key=None)
     st2, _, h2 = put_client('Edición 2 de la campana')
     st3, _, h3 = put_client('Edición 3 de la campana')
-    mine = lambda: sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={me} AND title LIKE 'Cliente {code} %';")[0][0]
-    check('alta + 3 ediciones del cliente, con otra notificación en medio: UNA sola («registrado»; las ediciones responden coalesced con su id)',
-          st1 == st2 == st3 == 200 and top['items'] and top['items'][0]['id'] == hdr(h, 'X-SF-Notification') and ncl
-          and hdr(h1, 'X-SF-Notification-Status') == hdr(h2, 'X-SF-Notification-Status') == hdr(h3, 'X-SF-Notification-Status') == 'coalesced'
-          and hdr(h1, 'X-SF-Notification') == hdr(h2, 'X-SF-Notification') == hdr(h3, 'X-SF-Notification') == ncl['id'] and mine() == '1',
-          f"{st1} {st2} {st3} {hdr(h1, 'X-SF-Notification-Status')} {hdr(h2, 'X-SF-Notification-Status')} filas={mine()}")
-    a.call('POST', '/api/v1/notifications/read', {'ids': [ncl['id']]}, key=None)
-    st4, _, h4 = put_client('Edición 4 de la campana')
-    check('ya leída, en la misma sesión de captura: no se repite', st4 == 200 and hdr(h4, 'X-SF-Notification-Status') == 'coalesced' and mine() == '1',
-          f"{st4} {hdr(h4, 'X-SF-Notification-Status')} filas={mine()}")
-    gone = expire_session('action.client', f"client|{cl['id'].lower()}")
-    st5, _, h5 = put_client('Edición 5 de la campana, tras la pausa')
-    n5 = latest_for(a, hdr(h5, 'X-SF-Notification')) if hdr(h5, 'X-SF-Notification') else None
-    check('tras 10 min sin guardarlo: «Cliente … actualizado» (otra notificación, sin versión)', st5 == 200 and gone == [['1']] and hdr(h5, 'X-SF-Notification-Status') == 'saved'
-          and n5 and n5['id'] != ncl['id'] and n5['title'] == f'Cliente {code} actualizado' and n5['message'] == f"Guardaste cambios en el cliente {code} · {cbody['name']}."
-          and mine() == '2', f"{st5} {gone} {hdr(h5, 'X-SF-Notification-Status')} {json.dumps(n5, ensure_ascii=False)}")
-    st6, _, h6 = put_client('Edición 6 de la campana')
-    check('y la sesión nueva vuelve a agrupar las siguientes ediciones', st6 == 200 and hdr(h6, 'X-SF-Notification-Status') == 'coalesced' and hdr(h6, 'X-SF-Notification') == (n5 or {}).get('id')
-          and mine() == '2', f"{st6} {hdr(h6, 'X-SF-Notification-Status')} filas={mine()}")
+    ids = {hdr(h1, 'X-SF-Notification'), hdr(h2, 'X-SF-Notification'), hdr(h3, 'X-SF-Notification')}
+    check('cada «Guardar cliente» con cambios es su propia notificación (aunque la anterior ya esté leída)', st2 == st3 == 200 and len(ids) == 3 and None not in ids
+          and hdr(h2, 'X-SF-Notification-Status') == hdr(h3, 'X-SF-Notification-Status') == 'saved' and mine() == '4', f"{st2} {st3} {ids} filas={mine()}")
+    _, cur1, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
+    rp_key = str(uuid.uuid4())
+    v1 = (cur1.get('item') or cur1).get('version')
+    st4, _, h4 = a.call('PUT', f"/api/v1/catalogs/clients/{cl['id']}", {**cbody, 'notes': 'Edición 4 con reintento'}, ifm=v1, key=rp_key)
+    st5, rp5, h5 = a.call('PUT', f"/api/v1/catalogs/clients/{cl['id']}", {**cbody, 'notes': 'Edición 4 con reintento'}, ifm=v1, key=rp_key)
+    check('reintento del mismo guardado (misma Idempotency-Key): no se repite la notificación', st4 == 200 and hdr(h4, 'X-SF-Notification-Status') == 'saved'
+          and st5 == 200 and rp5.get('replayed') is True and not hdr(h5, 'X-SF-Notification') and mine() == '5', f"{st4} {st5} {rp5.get('replayed')} filas={mine()}")
     st, cur, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
     ver = (cur.get('item') or cur).get('version')
     st, dl, h = a.call('DELETE', f"/api/v1/catalogs/clients/{cl['id']}", {'code': code}, ifm=ver)

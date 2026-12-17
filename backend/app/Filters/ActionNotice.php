@@ -26,9 +26,9 @@ use Throwable;
  * Ampliación (17 dic 2026): todos los formularios (ActionNoticeRules). La persona se identifica al INICIO de la petición (before):
  * así también se notifica una petición que cierra su propia sesión, como el cambio de contraseña.
  *
- * Solo lo necesario (17 dic 2026): el alta y las ediciones seguidas de un mismo registro (ActionNoticeRules::COALESCE) son una sola
- * notificación por sesión de captura (pausas < 10 min), aunque ya se haya leído o se hayan guardado otros registros en medio; la
- * cabecera devuelve la existente con X-SF-Notification-Status: coalesced. Un guardado que no cambió nada (saved = false) no notifica.
+ * Una por guardado (17 dic 2026): cada petición que guarda algo es UNA notificación (desde que los catálogos guardan solo con su
+ * botón ya no se agrupan el alta y las ediciones de un mismo registro). No notifican: un reintento de la misma petición (replayed,
+ * Idempotency-Key) ni un guardado que no cambió nada (saved = false).
  */
 final class ActionNotice implements FilterInterface
 {
@@ -88,10 +88,9 @@ final class ActionNotice implements FilterInterface
                 $link = (new NotificationReadRepository())->linkFor($org, array_values(array_filter($candidates)));
             }
             $text = ActionNoticeRules::text($rule, $link['folio'] ?? null, $req, $res);
-            $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null,
-                ActionNoticeRules::sessionKey($rule, $res));
+            $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null);
             $response->setHeader('X-SF-Notification', $saved['id']);
-            $response->setHeader('X-SF-Notification-Status', $saved['coalesced'] ? 'coalesced' : 'saved');
+            $response->setHeader('X-SF-Notification-Status', 'saved');
         } catch (NotificationWriteUnavailable $e) {
             $response->setHeader('X-SF-Notification-Status', 'unavailable');
         } catch (Throwable $e) {

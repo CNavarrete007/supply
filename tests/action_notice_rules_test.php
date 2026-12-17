@@ -147,47 +147,15 @@ $model = file_get_contents(__DIR__ . '/../src/views/notifications/model.mjs');
 $noLabel = array_values(array_filter(array_keys(ActionNoticeRules::AREAS), static fn ($k) => ! preg_match('/^\s*' . $k . ": \\['/m", $model)));
 $check('la campana (model.mjs) tiene etiqueta para cada área', $noLabel === [], implode(', ', $noLabel));
 
-// Sin repetición (17 dic 2026, «aun sigue notificando el guardado repetitivamente»): el alta y las ediciones de un mismo registro comparten
-// la llave de su sesión de captura (familia + id del registro, igual aunque el nombre o la versión cambien); eliminar, cancelar, decidir,
-// firmar o generar la clave del portal nunca se agrupan.
+// Una por guardado (17 dic 2026, «ya guarda solo con el botón, pero ahora no notifica»): desde que los catálogos guardan solo con su
+// botón, cada petición que guarda algo es una notificación; ya no hay agrupación por registro (COALESCE/sessionKey se quitaron).
 $codes = array_map(static fn ($r) => $r['code'], ActionNoticeRules::all());
-$check('agrupación: 28 códigos, todos con regla', count(ActionNoticeRules::COALESCE) === 28 && array_diff(array_keys(ActionNoticeRules::COALESCE), $codes) === [],
-    implode(', ', array_diff(array_keys(ActionNoticeRules::COALESCE), $codes)));
-$check('agrupación: solo altas, ediciones y guardado de configuración (nunca eliminar, cancelar, decidir, firmar ni la clave del portal)',
-    array_filter(array_keys(ActionNoticeRules::COALESCE), static fn ($c) => ! preg_match('/\.(create|history|update|review_create|review_update|save)$/', $c)) === []);
-$byFamily = [];
-foreach (ActionNoticeRules::COALESCE as $code => [$family]) {
-    $byFamily[$family][] = $code;
-}
-$check('cada familia tiene su edición (y su alta, salvo Configuración)', array_filter($byFamily, static fn ($c, $f) => $f !== 'settings'
-    && (count(array_filter($c, static fn ($x) => str_contains($x, 'update'))) !== 1 || count($c) < 2), ARRAY_FILTER_USE_BOTH) === [], json_encode($byFamily));
-$keyOf = static function (string $code, string $id, array $res = []) use ($U) {
-    foreach (ActionNoticeRules::all() as $r) {
-        if ($r['code'] === $code) {
-            $path = str_replace(['{u}', '{code}', '{tab}', '{role}'], [$id, $id, 'approvals', 'buyer'], $r['path']);
-            return ActionNoticeRules::sessionKey(ActionNoticeRules::match($r['method'], $path), $res + ['id' => $id, 'code' => $id]);
-        }
-    }
-    return 'NO_RULE';
-};
-$mismatch = [];
-foreach ($byFamily as $family => $list) {
-    $id = $family === 'category' || $family === 'role' ? 'Compras_Norte' : strtoupper($U);
-    $keys = array_unique(array_map(static fn ($c) => $keyOf($c, $id, ['name' => 'N-' . $c, 'version' => random_int(1, 99)]), $list));
-    if (count($keys) !== 1 || in_array(null, $keys, true) || ! str_starts_with((string) reset($keys), $family . '|')) {
-        $mismatch[] = $family . ': ' . json_encode($keys);
-    }
-}
-$check('alta y edición del mismo registro: la misma llave (id en minúsculas; sin nombre ni versión)', $mismatch === [], implode(' | ', $mismatch));
-$check('registros distintos: llaves distintas', $keyOf('client.update', $U) !== $keyOf('client.update', $U2) && $keyOf('client.update', $U) !== $keyOf('supplier.update', $U));
-$none = array_values(array_filter($codes, static fn ($c) => ! isset(ActionNoticeRules::COALESCE[$c]) && $keyOf($c, $U) !== null));
-$check('las demás peticiones no se agrupan (sin llave)', $none === [], implode(', ', $none));
-$check('Aprobaciones de cotización: una versión nueva de la política es otra notificación', $keyOf('settings.save', $U, ['policy_version' => 5]) !== $keyOf('settings.save', $U, ['policy_version' => 6])
-    && $keyOf('settings.save', $U, ['policy_version' => 5]) === $keyOf('settings.save', $U, ['policy_version' => 5]));
-$check('sin id del registro (respuesta incompleta): no se agrupa', ActionNoticeRules::sessionKey(ActionNoticeRules::match('POST', 'api/v1/catalogs/clients'), []) === null);
+$check('sin agrupación por registro: cada guardado notifica', ! defined(ActionNoticeRules::class . '::COALESCE') && ! method_exists(ActionNoticeRules::class, 'sessionKey'));
+$saves = array_values(array_filter($codes, static fn ($c) => preg_match('/\.(create|history|update|review_create|review_update|save)$/', $c)));
+$check('altas, ediciones y guardados con regla (31 códigos)', count($saves) === 31, implode(', ', $saves));
 $verMsg = [];
 foreach (ActionNoticeRules::all() as $r) {
-    if (isset(ActionNoticeRules::COALESCE[$r['code']])) {
+    if (in_array($r['code'], $saves, true)) {
         $t = ActionNoticeRules::text(['area' => $r['area'], 'code' => $r['code'], 'prefer' => 'none', 'ids' => [], 'role' => null, 'param' => 'x'], 'DOC-1',
             ['name' => 'N', 'legal_name' => 'N', 'code' => 'C-1'], ['code' => 'C-1', 'name' => 'N', 'version' => 7, 'tab' => 'email', 'saved' => true]);
         if (preg_match('/versi[oó]n|\bv7\b|\b7\b/u', $t['title'] . ' ' . $t['message'])) {
@@ -195,7 +163,7 @@ foreach (ActionNoticeRules::all() as $r) {
         }
     }
 }
-$check('agrupadas: ni el título ni el mensaje llevan la versión (no quedaría al día)', $verMsg === [], implode(' | ', $verMsg));
+$check('altas y ediciones: título y mensaje sin la versión interna', $verMsg === [], implode(' | ', $verMsg));
 
 printf("\nReglas de la campana en tiempo real: %d/%d PASS\n", $pass, $pass + $fail);
 exit($fail === 0 ? 0 : 1);

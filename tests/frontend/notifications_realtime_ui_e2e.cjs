@@ -3,11 +3,11 @@
 // "QA-CAMPANA-<RUN>" y la edita desde la interfaz (EDITAR → Guardar requisición).
 // Comprueba:
 // - una petición hecha fuera de la pestaña aparece por el pulso (cada 3 s) sin recargar, en esta pestaña y en otra sesión del mismo usuario;
-// - sin repetición (17 dic 2026): editar desde la interfaz la requisición recién registrada NO crea otra notificación (la petición
-//   responde con la del alta, coalesced); la campana muestra UNA sola, «Tu petición · Requisiciones y cambios», ligada y bajo «Hoy»,
-//   y la pantalla no guarda un aviso duplicado (ningún POST /api/v1/notifications);
+// - una por guardado (17 dic 2026): editar desde la interfaz la requisición recién registrada y pulsar «Guardar requisición» crea su
+//   propia notificación («… actualizada», «Tu petición · Requisiciones y cambios», ligada y bajo «Hoy») al instante, aquí y en la otra
+//   sesión, y la pantalla no guarda un aviso duplicado (ningún POST /api/v1/notifications);
 // - el enlace abre el módulo y la marca como leída;
-// - un formulario (Clientes, se guarda con «Guardar cliente») llega al instante y sus ediciones siguientes no suman notificaciones.
+// - un formulario (Clientes, se guarda con «Guardar cliente») llega al instante y cada «Guardar cliente» con cambios suma una notificación.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/notifications_realtime_ui_e2e.cjs
 const { chromium } = require('playwright');
 const { randomUUID } = require('crypto');
@@ -102,11 +102,13 @@ async function waitBadge(page, expected, ms) {
     const put = await saved;
     const t0 = Date.now();
     const nid = put.headers()['x-sf-notification'];
-    check('Guardar requisición: 200 y responde con la notificación del alta (coalesced, no crea otra)', put.status() === 200 && nid === seed.headers()['x-sf-notification']
-      && put.headers()['x-sf-notification-status'] === 'coalesced', `${put.status()} ${put.headers()['x-sf-notification-status']} ${Date.now() - t0} ms`);
+    check('Guardar requisición: 200 con su propia notificación (no la del alta)', put.status() === 200 && !!nid && nid !== seed.headers()['x-sf-notification']
+      && put.headers()['x-sf-notification-status'] === 'saved', `${put.status()} ${put.headers()['x-sf-notification-status']} ${Date.now() - t0} ms`);
+    const tUp = await waitBadge(page, a1 + 1, 2500);
+    check('la campana suma la edición al instante (≤ 2.5 s)', tUp >= 0, `${tUp} ms`);
     await page.getByText(/Requisición guardada\. Ya aparece en la matriz\./).waitFor({ timeout: 20000 });
     await page.waitForTimeout(3500); // más que un pulso
-    check('el contador no sube por la edición (aquí ni en la otra sesión)', await badge(page) === a1 && await badge(B.page) === b1, `${await badge(page)}/${a1} · ${await badge(B.page)}/${b1}`);
+    check('la otra sesión del mismo usuario también la suma (pulso)', await badge(B.page) === b1 + 1 && await badge(page) === a1 + 1, `${await badge(page)}/${a1} · ${await badge(B.page)}/${b1}`);
     check('sin aviso duplicado: la pantalla no guarda otro (ningún POST /api/v1/notifications)', bellPosts.length === posts0, bellPosts.slice(posts0).join(', '));
 
     await page.getByTestId('nb-button').click();
@@ -114,7 +116,7 @@ async function waitBadge(page, expected, ms) {
     const first = panel.getByTestId('nb-item').first();
     await first.waitFor();
     const firstText = flat(await first.innerText());
-    check('primera notificación: «Requisición … registrada» (la del alta; la edición no agregó otra)', firstText.includes(`Requisición ${FOLIO} registrada`), firstText.slice(0, 200));
+    check('primera notificación: «Requisición … actualizada» (la de la edición, arriba de la del alta)', firstText.includes(`Requisición ${FOLIO} actualizada`), firstText.slice(0, 200));
     check('origen «Tu petición · Requisiciones y cambios» (tipo action)', (await first.getAttribute('data-kind')) === 'action' && firstText.includes('Tu petición · Requisiciones y cambios'), firstText.slice(0, 200));
     check('ligada a la requisición (botón «Requisición FOLIO →»)', (await first.getByTestId('nb-entity').count()) === 1 && flat(await first.getByTestId('nb-entity').innerText()) === `Requisición ${FOLIO} →`);
     const dayLabel = flat(await panel.getByTestId('nb-day-label').first().textContent());
@@ -122,7 +124,7 @@ async function waitBadge(page, expected, ms) {
     const days = await panel.getByTestId('nb-day').evaluateAll(ds => ds.map(d => d.getAttribute('data-day')));
     check('encabezados de día únicos y en orden descendente', days.length >= 1 && new Set(days).size === days.length && days.every((d, i) => i === 0 || d <= days[i - 1]), days.join(', '));
     const forFolio = (await panel.getByTestId('nb-item').allInnerTexts()).filter(t => t.includes(FOLIO)).length;
-    check('una sola notificación para esa requisición (alta + edición)', forFolio === 1, String(forFolio));
+    check('dos notificaciones para esa requisición (alta y edición)', forFolio === 2, String(forFolio));
     check('sin aviso temporal duplicado: la campana ya lo tiene (ni «En esta sesión»)', await page.getByTestId('screen-toast').count() === 0 && await panel.getByTestId('nb-local').count() === 0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/campana_tiempo_real.png`, clip: await panel.boundingBox().then(b => ({ x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 })) });
 
@@ -156,8 +158,8 @@ async function waitBadge(page, expected, ms) {
     const cat2 = flat(await p2.getByTestId('nb-item').nth(1).innerText());
     check('«Categoría … eliminada» y debajo «… registrada», origen «Tu petición · Categorías»', cat1.includes(`Categoría ${res.code} eliminada`) && cat1.includes('Tu petición · Categorías')
       && cat2.includes(`Categoría ${res.code} registrada`), `${cat1.slice(0, 140)} || ${cat2.slice(0, 140)}`);
-    check('nota al pie: solo lo que guardas y los avisos de flujo; alta y ediciones seguidas cuentan como una', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
-      && flat(await p2.innerText()).includes('el alta y las ediciones seguidas de un mismo registro cuentan como una sola'));
+    check('nota al pie: solo lo que guardas y los avisos de flujo; cada «Guardar» que cambia algo es una notificación', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
+      && flat(await p2.innerText()).includes('cada «Guardar» que cambia algo es una notificación (un reintento o un guardado sin cambios no)'));
 
     // 5) Formulario real: Clientes → «Nuevo cliente» → «Guardar cliente». La campana lo muestra al instante, sin ligarlo al cliente
     //    (así el cliente sigue sin historial y «Eliminar» funciona).
@@ -185,18 +187,21 @@ async function waitBadge(page, expected, ms) {
     const cliText = flat(await cli1.innerText());
     check('«Cliente … registrado» con su razón social y origen «Tu petición · Clientes»', cliText.includes(`Cliente ${ccode} registrado`) && cliText.includes(cname) && cliText.includes('Tu petición · Clientes'), cliText.slice(0, 200));
     check('sin enlace al cliente (no cuenta como historial)', (await cli1.getByRole('button', { name: /→/ }).count()) === 0);
-    // Sin repetición: guardar varias veces seguidas el mismo cliente con «Guardar cliente» no suma notificaciones.
+    // Una por guardado: cada «Guardar cliente» con cambios suma una notificación «Cliente … actualizado» al instante.
     await page.keyboard.press('Escape').catch(() => {});
     const autoPuts = [];
     const onPut = r => { if (r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/catalogs/clients/${createdClient.id}`) autoPuts.push(r.headers()['x-sf-notification-status']); };
     page.on('response', onPut);
     const c3 = await badge(page);
+    const quick = [];
     const saveAgain = async (label, text) => {
       await page.getByLabel(label, { exact: true }).pressSequentially(text, { delay: 20 });
+      const before = await badge(page);
       await page.waitForTimeout(1800); // sin pulsar el botón no se guarda nada
       const put = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/catalogs/clients/${createdClient.id}`, { timeout: 15000 });
       await page.getByRole('button', { name: 'Guardar cliente' }).click();
       await put;
+      quick.push(await waitBadge(page, before + 1, 2500));
     };
     await saveAgain('Nombre comercial', 'Marca campana');
     await saveAgain('Teléfono', '833-000-1111');
@@ -204,8 +209,10 @@ async function waitBadge(page, expected, ms) {
     await page.waitForTimeout(3600);
     page.off('response', onPut);
     const cliList = await (await page.request.get(UI + '/api/v1/notifications?page=1&page_size=20')).json();
-    check('«Guardar cliente» 3 veces más: actualizaciones agrupadas en la del alta (coalesced) y el contador no sube', autoPuts.length === 3 && autoPuts.every(x => x === 'coalesced')
-      && await badge(page) === c3 && cliList.items.filter(x => x.title.includes(ccode)).length === 1, `${autoPuts.join(',')} badge ${await badge(page)}/${c3}`);
+    const upd = cliList.items.filter(x => x.title === `Cliente ${ccode} actualizado`).length;
+    check('«Guardar cliente» 3 veces más: 3 notificaciones «Cliente … actualizado», cada una al instante (≤ 2.5 s)', autoPuts.length === 3 && autoPuts.every(x => x === 'saved')
+      && quick.every(t => t >= 0) && await badge(page) === c3 + 3 && upd === 3 && cliList.items.filter(x => x.title.includes(ccode)).length === 4,
+      `${autoPuts.join(',')} ${quick.join('/')} ms badge ${await badge(page)}/${c3} actualizados=${upd}`);
     if (SHOTS) {
       await page.getByTestId('nb-button').click();
       await page.waitForTimeout(600);

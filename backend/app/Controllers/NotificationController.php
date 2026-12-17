@@ -162,8 +162,8 @@ final class NotificationController extends ReadOnlyModuleController
         $body = ['enabled' => false, 'code' => 'NOTIFY_WRITE_UNAVAILABLE', 'expected_grants' => NotificationWriteRepository::expectedGrants(), 'missing_grants' => [],
             'recipients' => 'self', 'limits' => ['per_minute' => NotificationWriteRepository::PER_MINUTE, 'per_day' => NotificationWriteRepository::PER_DAY],
             // Campana en tiempo real: peticiones que generan notificación propia al terminar bien, y frecuencia del pulso.
-            'actions' => ['areas' => array_values(ActionNoticeRules::AREAS), 'endpoints' => count(ActionNoticeRules::all()),
-                'coalesce' => ['codes' => count(ActionNoticeRules::COALESCE), 'minutes' => NotificationWriteRepository::COALESCE_MINUTES, 'per' => 'record', 'sliding' => true]],
+            // Una por guardado (17 dic 2026): cada petición que guarda algo notifica; sin cambios (saved = false) o reintento, no.
+            'actions' => ['areas' => array_values(ActionNoticeRules::AREAS), 'endpoints' => count(ActionNoticeRules::all()), 'per' => 'save'],
             // Solo eventos (17 dic 2026): la campana muestra las notificaciones de peticiones y de flujo; los avisos de pantalla ya no.
             'shows' => 'events', 'pulse_seconds' => 3];
         try {
