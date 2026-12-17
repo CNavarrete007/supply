@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ActionNoticeRules;
 use App\Libraries\ClientInput;
 use App\Libraries\NotificationConflict;
 use App\Libraries\NotificationReadRepository;
@@ -18,10 +19,13 @@ use Throwable;
  * Campana de notificaciones. Cualquier usuario interno activo con sesión trabaja SOLO con sus notificaciones (destinatario =
  * usuario en sesión):
  * - GET  /api/v1/notifications               lectura (cuenta API, SELECT).
+ * - GET  /api/v1/notifications/pulse         pulso ligero (total, no leídas, la más reciente) que la campana consulta cada 3 s.
  * - GET  /api/v1/notifications/write-status  diagnóstico de solo lectura de la cuenta de escritura (sin secretos).
  * - POST /api/v1/notifications               guarda un aviso propio (17 dic 2026, «Habilitar campana», «Solo a quien lo hizo»):
  *                                             JSON {title, message?, kind?}, CSRF e Idempotency-Key.
  * - POST /api/v1/notifications/read          marca como leídas las indicadas ({"ids": [...]}) o todas ({"all": true}), CSRF.
+ * Además (campana en tiempo real, 17 dic 2026) el filtro App\Filters\ActionNotice guarda una notificación propia (action.<área>)
+ * cuando una petición de las áreas de ActionNoticeRules termina bien.
  * Las escrituras usan la cuenta supplyflow_notifywrite_local (overlay compose.supply-notifywrite.yml); nunca crean notificaciones
  * para otra persona ni borran filas.
  */
@@ -40,6 +44,23 @@ final class NotificationController extends ReadOnlyModuleController
             return $this->respond(200, (new NotificationReadRepository())->mine((int) $this->actor['organization_id'], (int) $this->actor['id'], $f));
         } catch (Throwable) {
             log_message('error', 'SupplyFlow notifications unavailable.');
+            return $this->fail(503, 'NOTIFICATIONS_UNAVAILABLE', 'No se pudieron consultar las notificaciones.');
+        }
+    }
+
+    /** Pulso de la campana (campana en tiempo real, 17 dic 2026): una consulta mínima; la lista se pide solo si cambia. */
+    public function pulse(): ResponseInterface
+    {
+        try {
+            if ($denied = $this->guardUser()) {
+                return $denied;
+            }
+            if ($this->request->getGet() !== []) {
+                return $this->fail(422, 'INVALID_FILTER', 'Este recurso no acepta parámetros.');
+            }
+            return $this->respond(200, (new NotificationReadRepository())->pulse((int) $this->actor['organization_id'], (int) $this->actor['id']));
+        } catch (Throwable) {
+            log_message('error', 'SupplyFlow notifications pulse unavailable.');
             return $this->fail(503, 'NOTIFICATIONS_UNAVAILABLE', 'No se pudieron consultar las notificaciones.');
         }
     }
@@ -139,7 +160,9 @@ final class NotificationController extends ReadOnlyModuleController
             return $this->fail(422, 'INVALID_FILTER', 'Este recurso no acepta parámetros.');
         }
         $body = ['enabled' => false, 'code' => 'NOTIFY_WRITE_UNAVAILABLE', 'expected_grants' => NotificationWriteRepository::expectedGrants(), 'missing_grants' => [],
-            'recipients' => 'self', 'limits' => ['per_minute' => NotificationWriteRepository::PER_MINUTE, 'per_day' => NotificationWriteRepository::PER_DAY]];
+            'recipients' => 'self', 'limits' => ['per_minute' => NotificationWriteRepository::PER_MINUTE, 'per_day' => NotificationWriteRepository::PER_DAY],
+            // Campana en tiempo real: peticiones que generan notificación propia al terminar bien, y frecuencia del pulso.
+            'actions' => ['areas' => array_values(ActionNoticeRules::AREAS), 'endpoints' => count(ActionNoticeRules::all())], 'pulse_seconds' => 3];
         try {
             $missing = (new NotificationWriteRepository())->missingGrants();
             $body['missing_grants'] = $missing;

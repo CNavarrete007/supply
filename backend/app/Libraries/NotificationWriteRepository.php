@@ -36,6 +36,8 @@ final class NotificationWriteRepository
     public const PER_MINUTE = 30;
     public const PER_DAY = 2000;
     public const MAX_IDS = 100;
+    /** Tope de seguridad de notificaciones de peticiones (action.*) por persona y minuto; cada una corresponde a una escritura real. */
+    public const ACTION_PER_MINUTE = 120;
     private const ENDPOINT = 'notifications.create';
     private const ACCOUNT_REJECTED_ERRNO = [1044, 1045, 1698];
     private mysqli $db;
@@ -228,6 +230,32 @@ final class NotificationWriteRepository
             throw $e;
         }
         return $response + ['summary' => $this->summary($org, $actor)];
+    }
+
+    /**
+     * Campana en tiempo real (17 dic 2026): notificación PROPIA de una petición que terminó bien (tipo action.<área>, destinatario =
+     * remitente = quien la hizo, documento ligado opcional). La crea el filtro ActionNotice después de la escritura; no usa
+     * Idempotency-Key propia porque las repeticiones de la petición original (replayed) no llegan aquí. Tope de seguridad por persona.
+     * @return array{id:string,type:string,created_at:string}
+     */
+    public function createAction(int $org, int $actor, string $area, string $title, string $message, ?int $entityId): array
+    {
+        if (! preg_match('/^[a-z_]{1,40}$/D', $area)) {
+            throw new NotificationConflict('INVALID_AREA', 'Área de notificación no válida.', 422);
+        }
+        $type = 'action.' . $area;
+        $title = mb_substr(trim($title), 0, 255);
+        $message = mb_substr(trim($message), 0, 2000);
+        $recent = $this->one("SELECT COUNT(*) AS n FROM notifications WHERE organization_id=? AND recipient_user_id=? AND sender_user_id=? AND notification_type LIKE 'action.%'
+            AND created_at>=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 MINUTE)", [$org, $actor, $actor]) ?? [];
+        if ((int) ($recent['n'] ?? 0) >= self::ACTION_PER_MINUTE) {
+            throw new NotificationConflict('TOO_MANY_NOTICES', 'Se alcanzó el tope de notificaciones de peticiones por minuto.', 429);
+        }
+        $public = self::uuid();
+        $now = (string) ($this->one('SELECT UTC_TIMESTAMP(6) AS n')['n'] ?? gmdate('Y-m-d H:i:s.000000'));
+        $this->exec('INSERT INTO notifications (organization_id,public_id,recipient_user_id,sender_user_id,entity_id,notification_type,title,message,created_at,is_read) VALUES (?,?,?,?,?,?,?,?,?,0)',
+            [$org, $public, $actor, $actor, $entityId, $type, $title, $message === '' ? null : $message, $now]);
+        return ['id' => $public, 'type' => $type, 'created_at' => $now];
     }
 
     /**

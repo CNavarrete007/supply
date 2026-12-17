@@ -1,4 +1,4 @@
-# Campana · guardado en MariaDB (17 dic 2026)
+# Campana · guardado en MariaDB y tiempo real (17 dic 2026)
 
 Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a quien lo hizo»**.
 
@@ -18,16 +18,77 @@ navegador y se perdían al recargar. «Marcar leídas» tampoco se guardaba. Aho
 
 **Tiempo real.** La campana se actualiza:
 
-- al instante en la pestaña donde se guardó el aviso;
+- al instante en la pestaña donde se guardó el aviso o terminó la petición (cabecera `X-SF-Notification`);
 - en las demás pestañas abiertas del mismo navegador (`BroadcastChannel`);
 - al volver a la pestaña;
-- cada 15 segundos mientras la pestaña está visible.
+- cada 3 segundos mientras la pestaña está visible, con un pulso ligero (`GET /api/v1/notifications/pulse`) que solo recarga la
+  lista cuando algo cambió. Así llega también a otras ventanas o equipos de la misma persona.
+
+Ver «Campana en tiempo real: tus peticiones» más abajo.
 
 **Lo que se queda solo en la sesión** (sección «En esta sesión (no se guardan)»):
 
 - Avisos de **navegación**: cambiar de pestaña en Flujo del Proceso, Contratista y Gestión del Contratista, y «Continuar…» de la
   matriz de Requisiciones. Las pantallas los envían con `kind = 'navigation'`. Guardarlos solo llenaría la base de «Navegando a…».
 - Avisos que **no se pudieron guardar**: sin la cuenta, sin conexión o por el límite. Se marcan «No se guardó en MariaDB» con el motivo.
+
+## Campana en tiempo real: tus peticiones (17 dic 2026)
+
+Autorizado por el usuario: «Habilita la campana en tiempo real, en cuanto el usuario haga una petición, este notifique en tiempo real
+y se vaya guardando por fecha». Eligió destinatarios **«Solo a quien la hizo»** y estas áreas: **Requisiciones y cambios, Cotización
+al cliente, Órdenes de compra y Recepción, entrega y factura**.
+
+**Qué pasa.** Cuando una petición de esas áreas termina bien en el servidor (2xx), el filtro global `App\Filters\ActionNotice` guarda
+en `notifications` una notificación **para quien la hizo** y nadie más.
+
+- Destinatario = remitente = usuario en sesión. El tipo es `action.<área>` (`requisition`, `customer_quote`, `purchase_order`,
+  `reception`, `invoice`).
+- El título y el mensaje los arma el servidor con el folio real. Ejemplos: «Requisición REQ-… actualizada (versión 3)», «Factura
+  FAC-2026-0061 cancelada», «Registraste la recepción REC-… de la OC OC-… (62.5 % recibido).».
+- Queda **ligada al documento** (`entity_id`): el botón «Factura FAC-… →» de la campana abre su módulo.
+- Responde la cabecera `X-SF-Notification: <id>`. La campana la detecta y se actualiza en ese momento, sin esperar el pulso.
+
+**Cuándo no se guarda.**
+
+- Peticiones rechazadas (4xx/5xx) y repeticiones de una petición ya hecha (`replayed: true`, misma `Idempotency-Key`).
+- Consultas (GET) y cualquier otro módulo.
+- Si la cuenta `notifywrite` no está activa o algo falla, **la petición responde igual** y la cabecera
+  `X-SF-Notification-Status` dice `unavailable` o `error`. Entonces la pantalla guarda su propio aviso, como antes.
+
+**Sin duplicados.** Si una petición ya generó su notificación, el aviso verde/informativo que la pantalla muestra en los siguientes 8
+segundos no se guarda otra vez. Los avisos de error o advertencia sí se guardan siempre.
+
+**Por fecha.** La lista se agrupa por día local, del más reciente al más antiguo:
+
+- «Hoy», «Ayer» y luego la fecha completa, p. ej. «Lunes, 14 de octubre de 2026».
+- Las de las últimas 24 horas muestran tiempo relativo («hace 5 min»); las anteriores, la hora.
+- El origen dice «Tu petición · Requisiciones y cambios», «Aviso de tu sesión» o «De: <persona>» (flujo).
+
+**Peticiones que notifican (29).** `tests/action_notice_rules_test.php` comprueba contra `Routes.php` que cada ruta de escritura de
+estas áreas tenga su regla y que no sobre ninguna.
+
+| Área | Peticiones |
+|---|---|
+| Requisiciones y cambios (12) | Registrar, crear desde historial, editar y regularizar una requisición; registrar y editar un borrador; registrar una solicitud de cambio, decidirla (R3B), retirarla, registrar la conciliación comercial (R3C2), registrar una constancia de ejecución y revisarla (R3C3) |
+| Cotización al cliente (9) | Crear y editar el borrador; validar comprador; revisar; autorizar; devolver a borrador; emitir el PDF oficial; registrar el envío; registrar la decisión del cliente |
+| Órdenes de compra (2) | Registrar la solicitud de modificación; registrar la firma «Compró», «Preparó» o «Autorizó» |
+| Recepción, entrega y factura (6) | Registrar una recepción; registrar el formato de entrega firmado; registrar, editar, cancelar y eliminar (lógico) una factura |
+
+**Límites y cuenta.**
+
+- Tope de seguridad de 120 notificaciones de peticiones por minuto por persona. Si se rebasa, la petición se guarda igual y solo
+  se omite su notificación.
+- Usa los mismos **7 permisos** de `supplyflow_notifywrite_local` (INSERT en `notifications`). No hay migraciones ni permisos
+  nuevos, y no cambia ningún documento.
+- El vínculo y el folio se leen con la cuenta API (solo lectura).
+
+**Diagnóstico.**
+
+- `GET /api/v1/notifications/pulse` → `{"summary": {"total", "unread"}, "latest"}`: una consulta, solo de tus notificaciones.
+- `GET /api/v1/notifications/write-status` agrega `actions: {areas: [...], endpoints: 29}` y `pulse_seconds: 3`.
+
+**En la PC.** No requiere activación: la cuenta `notifywrite` ya está activa. Basta `git pull` y Ctrl+F5. La API toma el código PHP
+nuevo de la carpeta montada `backend/app`, sin recrearla.
 
 ## Reglas (el servidor es la autoridad)
 
@@ -64,9 +125,11 @@ navegador y se perdían al recargar. «Marcar leídas» tampoco se guardaba. Aho
 
 ### Sigue sin hacerse
 
-- Notificar a otras personas (se eligió «Solo a quien lo hizo»).
+- Notificar a otras personas (se eligió «Solo a quien lo hizo» / «Solo a quien la hizo»). Por ejemplo, avisar al autorizador o al
+  comprador; la única notificación a otra persona sigue siendo la de la solicitud de modificación de OC, que ya existía.
 - Borrar notificaciones o marcarlas como no leídas.
-- Avisos de documentos generados por el servidor, salvo la solicitud de modificación de OC que ya existía.
+- Notificaciones de peticiones de otras áreas (catálogos, usuarios, configuración, RFQ, cotización del proveedor, Gestión del
+  Contratista, Servicios Operativos).
 
 ## Cuenta SQL `supplyflow_notifywrite_local`
 
@@ -215,8 +278,11 @@ Las filas 01 a 06 deben dar 0.
 | `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Reportes → Exportar CSV, marcar leída/todas, otra pestaña, sin cuenta) | 26/26 |
 | `tests/notifywrite_contract_check.py` (estático) | 27/27 |
 | `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 11/11 |
-| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura) | 18/18 |
-| `tests/frontend/notifications_model.test.mjs` (unidades) | 6/6 |
+| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura) | 19/19 |
+| `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados y agrupación por fecha) | 9/9 |
+| `tests/action_notice_rules_test.php` (reglas contra `Routes.php`, textos y áreas) | 20/20 |
+| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, sin cuenta con `SF_API_NO_NOTIFY`) | 18/18 |
+| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, EDITAR → Guardar, «Hoy», sin duplicados) | 17/17 |
 | `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
 
 Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran

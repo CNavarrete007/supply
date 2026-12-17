@@ -51,9 +51,79 @@ export const isNavigationNotice = kind => kind === 'navigation';
 /** ¿Es un aviso propio guardado desde una pantalla? (tipo session.*) */
 export const isSessionNotice = n => typeof n?.type === 'string' && n.type.startsWith('session.');
 
-/** Color del punto de un aviso propio según su tipo. */
+/** ¿Es la notificación propia de una petición que guardó el servidor? (tipo action.<área>, campana en tiempo real, 17 dic 2026) */
+export const isActionNotice = n => typeof n?.type === 'string' && n.type.startsWith('action.');
+const AREAS = {
+  requisition: ['Requisiciones y cambios', 'Requisitions and changes'],
+  customer_quote: ['Cotización al cliente', 'Customer quote'],
+  purchase_order: ['Órdenes de compra', 'Purchase orders'],
+  reception: ['Recepción y entrega', 'Receipt and delivery'],
+  invoice: ['Factura', 'Invoice'],
+};
+/** Origen que muestra la campana: «Tu petición · área», «Aviso de tu sesión» o «De: remitente». */
+export function originText(n, es = true) {
+  if (isActionNotice(n)) {
+    const area = AREAS[n.type.slice(7)];
+    return `${es ? 'Tu petición' : 'Your request'}${area ? ` · ${area[es ? 0 : 1]}` : ''}`;
+  }
+  if (isSessionNotice(n)) return es ? 'Aviso de tu sesión' : 'Your session notice';
+  return n?.sender_name ? `${es ? 'De' : 'From'}: ${n.sender_name}` : '';
+}
+export const noticeOrigin = n => (isActionNotice(n) ? 'action' : isSessionNotice(n) ? 'session' : 'workflow');
+
+/** Color del punto de un aviso propio según su tipo (las peticiones guardadas, en verde). */
 const TONES = { success: 'bg-emerald-500', warning: 'bg-amber-500', error: 'bg-rose-500', info: 'bg-blue-500' };
-export const noticeTone = n => TONES[isSessionNotice(n) ? n.type.slice(8) : 'info'] || TONES.info;
+export const noticeTone = n => TONES[isSessionNotice(n) ? n.type.slice(8) : isActionNotice(n) ? 'success' : 'info'] || TONES.info;
+
+/**
+ * ¿Se omite guardar el aviso de la pantalla? Sí cuando es de éxito o informativo y el servidor acaba de guardar la notificación de la
+ * petición (así no se duplica); los errores y advertencias se guardan siempre.
+ */
+export const ACTION_DEDUPE_MS = 8000;
+export function coveredByAction(kind, lastActionAt, now = Date.now()) {
+  const k = noticeKind(kind);
+  return (k === 'success' || k === 'info') && lastActionAt > 0 && now - lastActionAt >= 0 && now - lastActionAt <= ACTION_DEDUPE_MS;
+}
+
+/** Fecha guardada en UTC (DATETIME sin zona) → Date. */
+export function parseUtc(value) {
+  if (!value) return null;
+  const d = new Date(String(value).replace(' ', 'T').replace(/(\.\d{3})\d+$/, '$1') + (/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? '' : 'Z'));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+const dayStamp = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Encabezado del día (hora local): «Hoy», «Ayer» o la fecha completa («lunes, 14 de octubre de 2026»). */
+export function dayLabel(value, es = true, now = new Date()) {
+  const d = parseUtc(value);
+  if (!d) return es ? 'Sin fecha' : 'No date';
+  const today = dayStamp(now);
+  const yesterday = dayStamp(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  if (dayStamp(d) === today) return es ? 'Hoy' : 'Today';
+  if (dayStamp(d) === yesterday) return es ? 'Ayer' : 'Yesterday';
+  const text = d.toLocaleDateString(es ? 'es-MX' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+/** Hora dentro del grupo del día: «hace N min/h» en las últimas 24 h; si no, solo la hora (la fecha ya está en el encabezado). */
+export function timeText(value, es = true, now = new Date()) {
+  const d = parseUtc(value);
+  if (!d) return value ? String(value) : '';
+  const min = Math.floor((now - d) / 60000);
+  if (min >= 0 && min < 1440) return whenText(value, es, now);
+  return d.toLocaleTimeString(es ? 'es-MX' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Agrupa por día (hora local) conservando el orden del servidor (más recientes primero). */
+export function groupByDay(items, es = true, now = new Date()) {
+  const groups = [];
+  for (const n of items || []) {
+    const d = parseUtc(n.created_at);
+    const key = d ? dayStamp(d) : 'none';
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) { g = { key, label: dayLabel(n.created_at, es, now), items: [] }; groups.push(g); }
+    g.items.push(n);
+  }
+  return groups;
+}
 
 /** Marca como leídas, en la lista ya cargada, las notificaciones indicadas (o todas) sin volver a consultar. */
 export function applyRead(items, ids, at = new Date().toISOString()) {

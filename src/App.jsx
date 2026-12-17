@@ -19,8 +19,11 @@ import { ReceptionModule as ReceptionDelivery } from './views/reception/Receptio
 import { InvoiceModule as Invoice } from './views/invoices/InvoiceModule';
 import { OperationalServices } from './views/OperationalServices';
 import { NotificationBell } from './views/notifications/NotificationBell';
-import { saveNotice } from './views/notifications/api';
-import { isNavigationNotice } from './views/notifications/model.mjs';
+import { installActionWatcher, lastActionNotice, saveNotice } from './views/notifications/api';
+import { coveredByAction, isNavigationNotice } from './views/notifications/model.mjs';
+
+// Campana en tiempo real (17 dic 2026): detecta en cualquier respuesta la notificación que el servidor guardó para una petición.
+installActionWatcher();
 import { GeneralMatrix } from './views/GeneralMatrix';
 import { Reports } from './views/Reports';
 import { UsersRoles } from './views/UsersRoles';
@@ -147,6 +150,8 @@ export default function App() {
   // (cuenta notifywrite sin activar, sin conexión, límite) quedan en «En esta sesión». Los de navegación nunca se guardan.
   const localSeq = React.useRef(0);
   const pushNotification = (title, desc, kind) => {
+    // La petición que acaba de terminar ya quedó en la campana como notificación del servidor (action.*): no se duplica.
+    if (!isNavigationNotice(kind) && coveredByAction(kind, lastActionNotice())) return;
     localSeq.current += 1;
     const id = `local-${Date.now()}-${localSeq.current}`;
     const navigation = isNavigationNotice(kind);

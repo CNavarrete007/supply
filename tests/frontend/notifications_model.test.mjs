@@ -1,7 +1,8 @@
 // Campana de notificaciones: presentación de GET /api/v1/notifications (node --test; datos sintéticos).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { entityModule, entityLabel, whenText, badgeCount, badgeText, noticeKind, isNavigationNotice, isSessionNotice, noticeTone, applyRead } from '../../src/views/notifications/model.mjs';
+import { entityModule, entityLabel, whenText, badgeCount, badgeText, noticeKind, isNavigationNotice, isSessionNotice, noticeTone, applyRead,
+  isActionNotice, originText, noticeOrigin, coveredByAction, ACTION_DEDUPE_MS, dayLabel, groupByDay, timeText } from '../../src/views/notifications/model.mjs';
 
 test('documento ligado → módulo de la barra lateral', () => {
   assert.equal(entityModule({ kind: 'purchase_order' }), 'purchase_orders');
@@ -60,4 +61,51 @@ test('marcar como leídas en la lista cargada: solo las indicadas o todas, sin t
   assert.deepEqual(all.map(n => n.is_read), [true, true, true]);
   assert.equal(all[2].read_at, 'x');
   assert.equal(items[0].is_read, false, 'no muta la lista original');
+});
+
+test('campana en tiempo real (17 dic 2026): origen «Tu petición» con su área y punto verde', () => {
+  const n = { type: 'action.purchase_order', sender_name: 'QA' };
+  assert.equal(isActionNotice(n), true);
+  assert.equal(isActionNotice({ type: 'session.info' }), false);
+  assert.equal(originText(n), 'Tu petición · Órdenes de compra');
+  assert.equal(originText({ type: 'action.reception' }, false), 'Your request · Receipt and delivery');
+  assert.equal(originText({ type: 'action.desconocida' }), 'Tu petición');
+  assert.equal(originText({ type: 'session.success' }), 'Aviso de tu sesión');
+  assert.equal(originText({ type: 'workflow', sender_name: 'AIME VEGA' }), 'De: AIME VEGA');
+  assert.equal(originText({ type: 'workflow', sender_name: null }), '');
+  assert.deepEqual([n, { type: 'session.info' }, { type: 'workflow' }].map(noticeOrigin), ['action', 'session', 'workflow']);
+  assert.equal(noticeTone(n), 'bg-emerald-500');
+});
+
+test('sin duplicados: el aviso de éxito de la pantalla se omite si el servidor acaba de guardar la petición', () => {
+  const now = 1_000_000;
+  assert.equal(coveredByAction('success', now - 500, now), true);
+  assert.equal(coveredByAction('info', now - ACTION_DEDUPE_MS, now), true);
+  assert.equal(coveredByAction('ok', now - 10, now), true);
+  assert.equal(coveredByAction('success', now - ACTION_DEDUPE_MS - 1, now), false, 'fuera de la ventana');
+  assert.equal(coveredByAction('success', 0, now), false, 'sin petición reciente');
+  assert.equal(coveredByAction('error', now - 10, now), false, 'los errores se guardan siempre');
+  assert.equal(coveredByAction('warning', now - 10, now), false, 'las advertencias se guardan siempre');
+  assert.equal(coveredByAction('success', now + 5000, now), false, 'reloj hacia atrás');
+});
+
+test('por fecha: encabezados Hoy / Ayer / fecha completa y orden conservado', () => {
+  const now = new Date(2026, 11, 17, 12, 0, 0); // 17 dic 2026, mediodía local
+  const utc = d => d.toISOString().replace('T', ' ').replace('Z', '000');
+  const today = utc(new Date(2026, 11, 17, 9, 30));
+  const today2 = utc(new Date(2026, 11, 17, 8, 0));
+  const yesterday = utc(new Date(2026, 11, 16, 18, 0));
+  const old = utc(new Date(2026, 9, 14, 9, 8));
+  assert.equal(dayLabel(today, true, now), 'Hoy');
+  assert.equal(dayLabel(yesterday, true, now), 'Ayer');
+  assert.equal(dayLabel(yesterday, false, now), 'Yesterday');
+  const label = dayLabel(old, true, now);
+  assert.match(label, /^[A-ZÁÉÍÓÚ]/, 'empieza con mayúscula');
+  assert.match(label, /14 de octubre de 2026/);
+  assert.equal(dayLabel(null), 'Sin fecha');
+  const groups = groupByDay([{ id: 1, created_at: today }, { id: 2, created_at: today2 }, { id: 3, created_at: yesterday }, { id: 4, created_at: old }, { id: 5, created_at: old }], true, now);
+  assert.deepEqual(groups.map(g => [g.label === 'Hoy' || g.label === 'Ayer' ? g.label : 'fecha', g.items.map(n => n.id)]), [['Hoy', [1, 2]], ['Ayer', [3]], ['fecha', [4, 5]]]);
+  assert.deepEqual(groupByDay([]), []);
+  assert.equal(timeText(today, true, now), 'hace 2 h');
+  assert.equal(timeText(old, true, now), new Date(2026, 9, 14, 9, 8).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }), 'solo la hora: la fecha ya está en el encabezado');
 });

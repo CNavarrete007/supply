@@ -56,8 +56,12 @@ async function login(page, email) {
     check('lista = primera página del usuario (título y mensaje reales)', items.length === all.items.length && all.items.every((x, k) => flat(items[k]).includes(x.title) && (!x.message || flat(items[k]).includes(flat(x.message)))));
     const readFlags = await T('nb-item').evaluateAll(els => els.map(e => e.dataset.read));
     check('no leídas resaltadas según is_read', JSON.stringify(readFlags) === JSON.stringify(all.items.map(x => (x.is_read ? '1' : '0'))));
-    check('remitente visible (los avisos propios dicen «Aviso de tu sesión»)', all.items.every((x, k) => (String(x.type || '').startsWith('session.')
-      ? flat(items[k]).includes('Aviso de tu sesión') : !x.sender_name || flat(items[k]).includes(`De: ${x.sender_name}`))));
+    check('remitente visible (avisos propios «Aviso de tu sesión», peticiones «Tu petición · área»)', all.items.every((x, k) => {
+      const type = String(x.type || ''), text = flat(items[k]);
+      if (type.startsWith('session.')) return text.includes('Aviso de tu sesión');
+      if (type.startsWith('action.')) return text.includes('Tu petición ·');
+      return !x.sender_name || text.includes(`De: ${x.sender_name}`);
+    }));
     const ws = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
     check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'se guardan en MariaDB' : 'no está habilitado en este equipo'));
     check('"Ver más" solo si hay más de una página', (await T('nb-more').count() > 0) === (all.total > all.items.length));

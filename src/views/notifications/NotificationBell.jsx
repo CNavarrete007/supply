@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getNotifications, getWriteStatus, markRead, onOtherTabs } from './api';
-import { applyRead, badgeCount, badgeText, entityLabel, entityModule, isSessionNotice, noticeTone, whenText } from './model.mjs';
+import { getNotifications, getPulse, getWriteStatus, markRead, onOtherTabs } from './api';
+import { applyRead, badgeCount, badgeText, entityLabel, entityModule, groupByDay, isSessionNotice, noticeOrigin, noticeTone, originText, timeText } from './model.mjs';
 
 const PAGE = 10;
-/** Consulta periódica mientras la pestaña está visible (además: al abrirla, al volver a la pestaña y al guardar un aviso). */
-const REFRESH_MS = 15000;
+/**
+ * Pulso mientras la pestaña está visible (campana en tiempo real, 17 dic 2026): una consulta mínima cada 3 s; la lista se vuelve a
+ * pedir solo cuando cambia. Además se refresca al instante al guardar un aviso o una petición, en las demás pestañas, al abrirla y
+ * al volver a la pestaña.
+ */
+const PULSE_MS = 3000;
 
 /**
  * Campana de notificaciones: lee de MariaDB las notificaciones del usuario en sesión (GET /api/v1/notifications). Desde el 17 dic
@@ -22,9 +26,10 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const wrap = useRef(null);
+  const pulse = useRef(null);
   const refresh = () => setTick(t => t + 1);
 
-  // Primera página (al montar, al cambiar el filtro, al abrir, al guardar un aviso y cada 15 s con la pestaña visible).
+  // Primera página (al montar, al cambiar el filtro, al abrir, al guardar un aviso o una petición y cuando cambia el pulso).
   useEffect(() => {
     const c = new AbortController();
     setState(s => ({ ...s, status: s.items.length ? s.status : 'loading', error: null }));
@@ -46,7 +51,20 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
   }, []);
 
   useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+    // Pulso cada 3 s con la pestaña visible: si cambió el total, las no leídas o la más reciente, se vuelve a pedir la lista.
+    let polling = false;
+    const id = setInterval(() => {
+      if (document.hidden || polling) return;
+      polling = true;
+      getPulse()
+        .then(p => {
+          const sig = `${p.summary?.total}|${p.summary?.unread}|${p.latest || ''}`;
+          if (pulse.current !== null && pulse.current !== sig) refresh();
+          pulse.current = sig;
+        })
+        .catch(() => { /* sin sesión o sin conexión: se reintenta en el siguiente pulso */ })
+        .finally(() => { polling = false; });
+    }, PULSE_MS);
     const visible = () => { if (!document.hidden) refresh(); };
     // Un aviso recién guardado aparece al instante con el resumen del servidor; luego se confirma con una consulta.
     const changed = e => {
@@ -197,43 +215,48 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
                 {filter === 'unread' ? (es ? 'No tienes notificaciones sin leer' : 'No unread notifications') : (es ? 'No hay notificaciones' : 'No notifications')}
               </p>
             )}
-            {state.items.map(n => (
-              <div
-                key={n.id}
-                data-testid="nb-item"
-                data-read={n.is_read ? '1' : '0'}
-                data-kind={isSessionNotice(n) ? 'session' : 'workflow'}
-                className={`p-2 rounded-xl border ${n.is_read ? 'bg-slate-50 border-slate-100 opacity-75' : 'bg-blue-50/50 border-blue-100'}`}
-              >
-                <div className="flex justify-between items-start gap-2">
-                  <p className="text-xs font-bold text-slate-800">
-                    {isSessionNotice(n)
-                      ? <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${noticeTone(n)} ${n.is_read ? 'opacity-40' : ''}`} />
-                      : !n.is_read && <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-600 mr-1.5 align-middle" />}
-                    {n.title}
-                  </p>
-                  <span className="text-[9px] text-slate-400 whitespace-nowrap">{whenText(n.created_at, es)}</span>
-                </div>
-                {n.message && <p className="text-[11px] text-slate-600 mt-0.5 whitespace-pre-line">{n.message}</p>}
-                <div className="flex items-center justify-between gap-2 mt-1">
-                  <span className="text-[10px] text-slate-400">
-                    {isSessionNotice(n) ? (es ? 'Aviso de tu sesión' : 'Your session notice') : n.sender_name ? `${es ? 'De' : 'From'}: ${n.sender_name}` : ''}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    {!n.is_read && write.enabled && (
-                      <button type="button" data-testid="nb-read" disabled={busy} onClick={() => read([n.id])} className="text-slate-500 hover:text-blue-600 hover:underline disabled:opacity-50 cursor-pointer whitespace-nowrap">
-                        <span className="text-[10px] font-bold">{es ? 'Marcar leída' : 'Mark read'}</span>
-                      </button>
-                    )}
-                    {n.entity && (entityModule(n.entity) ? (
-                      <button type="button" data-testid="nb-entity" onClick={() => go(n)} className="text-[10px] font-extrabold text-blue-600 hover:underline cursor-pointer whitespace-nowrap">
-                        <span className="text-[10px] font-extrabold">{entityLabel(n.entity, es)} →</span>
-                      </button>
-                    ) : (
-                      <span className="text-[10px] font-bold text-slate-500">{entityLabel(n.entity, es)}</span>
-                    ))}
-                  </span>
-                </div>
+            {groupByDay(state.items, es).map(g => (
+              <div key={g.key} data-testid="nb-day" data-day={g.key} className="space-y-2">
+                <span data-testid="nb-day-label" className="block pt-1 text-[10px] font-black uppercase tracking-wide text-slate-400">{g.label}</span>
+                {g.items.map(n => (
+                  <div
+                    key={n.id}
+                    data-testid="nb-item"
+                    data-read={n.is_read ? '1' : '0'}
+                    data-kind={noticeOrigin(n)}
+                    className={`p-2 rounded-xl border ${n.is_read ? 'bg-slate-50 border-slate-100 opacity-75' : 'bg-blue-50/50 border-blue-100'}`}
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <p className="text-xs font-bold text-slate-800">
+                        {isSessionNotice(n) || noticeOrigin(n) === 'action'
+                          ? <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${noticeTone(n)} ${n.is_read ? 'opacity-40' : ''}`} />
+                          : !n.is_read && <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-600 mr-1.5 align-middle" />}
+                        {n.title}
+                      </p>
+                      <span className="text-[9px] text-slate-400 whitespace-nowrap">{timeText(n.created_at, es)}</span>
+                    </div>
+                    {n.message && <p className="text-[11px] text-slate-600 mt-0.5 whitespace-pre-line">{n.message}</p>}
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mt-1">
+                      <span data-testid="nb-origin" className="text-[10px] text-slate-400 whitespace-nowrap">
+                        {originText(n, es)}
+                      </span>
+                      <span className="ml-auto flex items-center gap-2">
+                        {!n.is_read && write.enabled && (
+                          <button type="button" data-testid="nb-read" disabled={busy} onClick={() => read([n.id])} className="text-slate-500 hover:text-blue-600 hover:underline disabled:opacity-50 cursor-pointer whitespace-nowrap">
+                            <span className="text-[10px] font-bold">{es ? 'Marcar leída' : 'Mark read'}</span>
+                          </button>
+                        )}
+                        {n.entity && (entityModule(n.entity) ? (
+                          <button type="button" data-testid="nb-entity" onClick={() => go(n)} className="text-[10px] font-extrabold text-blue-600 hover:underline cursor-pointer whitespace-nowrap">
+                            <span className="text-[10px] font-extrabold">{entityLabel(n.entity, es)} →</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-bold text-slate-500">{entityLabel(n.entity, es)}</span>
+                        ))}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             ))}
             {state.items.length < state.total && (
@@ -264,8 +287,8 @@ export function NotificationBell({ language = 'es', local = [], onMarkLocalRead,
           <p data-testid="nb-note" className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-400 leading-snug">
             {write.enabled
               ? (es
-                ? 'Tus avisos y lo que marcas como leído se guardan en MariaDB. Solo tú ves tus notificaciones; se actualizan al momento y cada 15 segundos.'
-                : 'Your notices and what you mark as read are saved in MariaDB. Only you see your notifications; they update instantly and every 15 seconds.')
+                ? 'Cada petición que haces (requisiciones y cambios, cotización al cliente, OC, recepción, entrega y factura), tus avisos y lo que marcas como leído se guardan en MariaDB por fecha. Solo tú ves tus notificaciones; llegan al instante (se revisan cada 3 segundos).'
+                : 'Each request you make (requisitions and changes, customer quote, PO, receipt, delivery and invoice), your notices and what you mark as read are saved in MariaDB by date. Only you see your notifications; they arrive instantly (checked every 3 seconds).')
               : write.checked
                 ? (es
                   ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): los avisos quedan solo en esta sesión y no se pueden marcar como leídas.'

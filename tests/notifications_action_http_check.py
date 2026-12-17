@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Campana en tiempo real (17 dic 2026, «Solo a quien la hizo») · prueba HTTP + SQL del filtro ActionNotice y del pulso.
+Al terminar bien una petición de las áreas autorizadas (aquí: requisición nueva y su edición, Registro RF1), el servidor guarda una
+notificación PROPIA (action.requisition) ligada al documento y responde X-SF-Notification; la repetición (replayed) y las peticiones
+rechazadas no notifican; otra persona no la ve; GET /api/v1/notifications/pulse cambia al instante.
+SOLO sobre la base SINTÉTICA: exige SF_SYNTHETIC_WRITES=1, SF_ROOT_SQL_CMD y usuarios QA (@supplyflow.invalid). Crea una requisición
+sintética propia. Opcional: SF_API_NO_NOTIFY = otra API local SIN la cuenta notifywrite (la petición debe responder igual, sin
+notificación y con X-SF-Notification-Status: unavailable).
+Uso: SF_API=http://127.0.0.1:8090 SF_QA_PASSWORD=<clave> SF_SYNTHETIC_WRITES=1 SF_ROOT_SQL_CMD=<cmd> [SF_API_NO_NOTIFY=...]
+     python3 tests/notifications_action_http_check.py
+"""
+import http.cookiejar, json, os, re, subprocess, sys, urllib.error, urllib.request, uuid
+from datetime import date
+
+API = os.environ.get('SF_API', 'http://127.0.0.1:8090').rstrip('/'); USER = os.environ.get('SF_USER', 'qa.admin.a@supplyflow.invalid')
+OTHER = os.environ.get('SF_NONADMIN_USER', 'qa.buyer@supplyflow.invalid'); PASSWORD = os.environ.get('SF_QA_PASSWORD', ''); ROOT_SQL = os.environ.get('SF_ROOT_SQL_CMD', '')
+NO_NOTIFY = os.environ.get('SF_API_NO_NOTIFY', '').rstrip('/')
+LOCAL = r'^http://(127\.0\.0\.1|localhost)(:\d+)?$'
+if (not re.match(LOCAL, API) or (NO_NOTIFY and not re.match(LOCAL, NO_NOTIFY)) or not PASSWORD or os.environ.get('SF_SYNTHETIC_WRITES') != '1' or not ROOT_SQL
+        or not USER.endswith('@supplyflow.invalid') or not OTHER.endswith('@supplyflow.invalid')):
+    print('BLOCKED: solo API local con SF_QA_PASSWORD, SF_SYNTHETIC_WRITES=1, SF_ROOT_SQL_CMD y usuarios QA (base sintética).'); sys.exit(2)
+results = []; check = lambda n, ok, d='': results.append((n, bool(ok), d))
+RUN = uuid.uuid4().hex[:6]
+
+
+def sql(text):
+    out = subprocess.run(ROOT_SQL, shell=True, input=text, capture_output=True, text=True, timeout=60)
+    if out.returncode:
+        raise RuntimeError('SF_ROOT_SQL_CMD falló (sin mostrar credenciales).')
+    return [l.split('\t') for l in out.stdout.strip().splitlines()[1:] if l.strip()]
+
+
+class Session:
+    def __init__(self, base, email=None):
+        self.base = base
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.tok = ''
+        if email:
+            self.tok = self.get('/api/v1/auth/csrf')[1]['csrf_token']
+            self.call('POST', '/api/v1/auth/login', {'email': email, 'password': PASSWORD}, key=None)
+            self.tok = self.get('/api/v1/auth/csrf')[1]['csrf_token']
+
+    def get(self, path):
+        try:
+            r = self.op.open(self.base + path); return r.status, json.loads(r.read() or b'{}'), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b'{}'), dict(e.headers)
+
+    def call(self, method, path, body=None, key='new', ifm=None):
+        h = {'Content-Type': 'application/json'}
+        if self.tok: h['X-SF-CSRF'] = self.tok
+        if key: h['Idempotency-Key'] = str(uuid.uuid4()) if key == 'new' else key
+        if ifm is not None: h['If-Match'] = f'"{ifm}"'
+        data = None if body is None else json.dumps(body).encode()
+        try:
+            r = self.op.open(urllib.request.Request(self.base + path, data, h, method=method)); return r.status, json.loads(r.read() or b'{}'), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b'{}'), dict(e.headers)
+
+
+def requisition_body(op, run):
+    cat = op.get('/api/v1/recovery/catalogs')[1]
+    client = next(c for c in cat['clients'] if c['status'] == 'active' and c.get('code'))
+    cats = [c['name'] for c in cat['categories'] if c['active']]
+    folio = op.get(f"/api/v1/recovery/folio?client_id={client['id']}&date={date.today().isoformat()}&mode=formal")[1]['folio']
+    return {'folio': folio, 'client_id': client['id'], 'request_date': date.today().isoformat(), 'need_date': f'{date.today().year + 1}-03-01', 'project': f'PRY-CAMPANA-{run}',
+            'contract': 'CTO-QA', 'client_reference': f'CAMPANA-{run}', 'priority': 'normal', 'delivery_place': 'Almacén sintético', 'requester_name': 'Solicitante QA',
+            'requester_email': 'qa@cliente.invalid', 'budget': '', 'currency': 'MXN', 'description': f'Requisición sintética campana en tiempo real {run}', 'notes': None,
+            'source': {'type': 'Requisición formal del cliente', 'date': date.today().isoformat(), 'reference': None, 'notes': None, 'requirement': 'formal', 'due_date': None, 'owner': None},
+            'items': [{'id': None, 'description': f'Guantes sintéticos {run}', 'quantity': '10', 'unit': 'par', 'category': cats[0]},
+                      {'id': None, 'description': f'Casco sintético {run}', 'quantity': '2', 'unit': 'pza', 'category': cats[-1]}], 'document': None}
+
+
+hdr = lambda h, name: next((v for k, v in h.items() if k.lower() == name.lower()), None)
+anon = Session(API)
+st, body, _ = anon.get('/api/v1/notifications/pulse')
+check('pulso sin sesión: 401', st == 401 and body.get('error', {}).get('code') == 'NOT_AUTHENTICATED', st)
+
+a = Session(API, USER); b = Session(API, OTHER)
+st, ws, _ = a.get('/api/v1/notifications/write-status')
+check('write-status: guardado activo, 5 áreas y pulso de 3 s', st == 200 and ws.get('enabled') and len(ws.get('actions', {}).get('areas', [])) == 5 and ws.get('pulse_seconds') == 3,
+      json.dumps(ws.get('actions')))
+st, body, _ = a.get('/api/v1/notifications/pulse?x=1')
+check('pulso con parámetros: 422', st == 422, st)
+st, p0, _ = a.get('/api/v1/notifications/pulse'); _, q0, _ = b.get('/api/v1/notifications/pulse')
+check('pulso: total, no leídas y la más reciente', st == 200 and {'total', 'unread'} <= set(p0.get('summary', {})) and 'latest' in p0, json.dumps(p0))
+
+# 1) Requisición nueva → notificación propia ligada al documento, al instante.
+body = requisition_body(a, RUN); key = str(uuid.uuid4())
+st, req, h = a.call('POST', '/api/v1/recovery/requisitions', body, key=key)
+nid = hdr(h, 'X-SF-Notification')
+check('requisición nueva: 201 y cabecera X-SF-Notification', st == 201 and nid and hdr(h, 'X-SF-Notification-Status') == 'saved', f'{st} {hdr(h, "X-SF-Notification-Status")}')
+_, p1, _ = a.get('/api/v1/notifications/pulse')
+check('pulso cambia al instante (+1 total y +1 sin leer)', p1['summary']['total'] == p0['summary']['total'] + 1 and p1['summary']['unread'] == p0['summary']['unread'] + 1
+      and p1['latest'] != p0['latest'], json.dumps(p1))
+_, lst, _ = a.get('/api/v1/notifications?page=1&page_size=5')
+n = next((x for x in lst['items'] if x['id'] == nid), None)
+check('la notificación es la más reciente de la lista', lst['items'] and lst['items'][0]['id'] == nid)
+check('tipo action.requisition, título con el folio y mensaje', n and n['type'] == 'action.requisition' and n['title'] == f"Requisición {req['folio']} registrada"
+      and 'con 2 partidas' in (n['message'] or '') and not n['is_read'], json.dumps(n, ensure_ascii=False))
+check('ligada a la requisición (abre su módulo)', n and n['entity'] and n['entity']['kind'] == 'requisition' and n['entity']['id'] == req['id'] and n['entity']['folio'] == req['folio'],
+      json.dumps(n and n['entity']))
+row = sql(f"SELECT n.recipient_user_id=n.sender_user_id, u.normalized_login_email, n.notification_type FROM supplyflow_dev.notifications n JOIN supplyflow_dev.users u ON u.id=n.recipient_user_id WHERE n.public_id='{nid}';")
+check('MariaDB: destinatario = remitente = quien hizo la petición', row and row[0][0] == '1' and row[0][1] == USER and row[0][2] == 'action.requisition', row)
+
+# 2) Repetición y rechazo no notifican.
+st, rep, h = a.call('POST', '/api/v1/recovery/requisitions', body, key=key)
+_, p2, _ = a.get('/api/v1/notifications/pulse')
+check('reintento con la misma clave: 200 replayed, sin otra notificación', st == 200 and rep.get('replayed') is True and not hdr(h, 'X-SF-Notification')
+      and p2['summary']['total'] == p1['summary']['total'], f"{st} {p2['summary']}")
+bad = dict(requisition_body(a, RUN + 'x')); bad['items'] = []
+st, err, h = a.call('POST', '/api/v1/recovery/requisitions', bad)
+_, p3, _ = a.get('/api/v1/notifications/pulse')
+check('petición rechazada (4xx): sin notificación', 400 <= st < 500 and not hdr(h, 'X-SF-Notification') and p3['summary']['total'] == p1['summary']['total'], f'{st} {err.get("error", {}).get("code")}')
+st, _, h = a.call('POST', '/api/v1/recovery/requisitions', body, key=None)
+check('sin Idempotency-Key (422): sin notificación', st == 422 and not hdr(h, 'X-SF-Notification'), st)
+
+# 3) Edición (documento tomado de la ruta).
+edit = dict(body); edit['description'] = f'Requisición sintética campana editada {RUN}'
+st, upd, h = a.call('PUT', f"/api/v1/recovery/requisitions/{req['id']}", edit, ifm=req['version'])
+nid2 = hdr(h, 'X-SF-Notification')
+_, lst2, _ = a.get('/api/v1/notifications?page=1&page_size=5')
+n2 = next((x for x in lst2['items'] if x['id'] == nid2), None)
+check('edición: notificación «actualizada» con la versión y el documento', st == 200 and n2 and n2['title'] == f"Requisición {req['folio']} actualizada"
+      and f"(versión {upd.get('version')})" in (n2['message'] or '') and n2['entity'] and n2['entity']['id'] == req['id'], json.dumps(n2, ensure_ascii=False))
+
+# 4) Solo a quien la hizo.
+_, q1, _ = b.get('/api/v1/notifications/pulse'); _, lb, _ = b.get('/api/v1/notifications?page=1&page_size=50')
+check('otra persona: su pulso y su lista no cambian', q1['summary'] == q0['summary'] and q1['latest'] == q0['latest'] and all(x['id'] not in (nid, nid2) for x in lb['items']), json.dumps(q1))
+cnt = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE public_id IN ('{nid}','{nid2}') AND recipient_user_id<>sender_user_id;")
+check('MariaDB: ninguna notificación de petición para otra persona', cnt and cnt[0][0] == '0', cnt)
+
+# 5) Marcar leída la de la petición (misma cuenta notifywrite).
+st, mr, _ = a.call('POST', '/api/v1/notifications/read', {'ids': [nid]}, key=None)
+_, p4, _ = a.get('/api/v1/notifications/pulse')
+check('marcar leída la notificación de la petición', st == 200 and mr.get('updated') == 1 and p4['summary']['unread'] == p1['summary']['unread'] - 1 + 1, json.dumps(mr.get('summary')))
+
+# 6) Sin la cuenta notifywrite la petición responde igual (opcional, otra API local).
+if NO_NOTIFY:
+    c = Session(NO_NOTIFY, USER)
+    _, before, _ = c.get('/api/v1/notifications/pulse')
+    st, req3, h = c.call('POST', '/api/v1/recovery/requisitions', requisition_body(c, RUN + 'n'))
+    _, after, _ = c.get('/api/v1/notifications/pulse')
+    check('sin cuenta notifywrite: la petición se guarda (201) sin notificación', st == 201 and not hdr(h, 'X-SF-Notification') and hdr(h, 'X-SF-Notification-Status') == 'unavailable'
+          and after['summary']['total'] == before['summary']['total'], f"{st} {hdr(h, 'X-SF-Notification-Status')}")
+
+print()
+for name, ok, detail in results:
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + ('' if ok or detail == '' else f'  → {detail}'))
+passed = sum(1 for _, ok, _ in results if ok)
+print(f'\nCampana en tiempo real (HTTP): {passed}/{len(results)} PASS')
+sys.exit(0 if passed == len(results) else 1)
