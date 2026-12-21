@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShoppingBag, TrendingUp, Plus, RefreshCw, CheckCircle, ChevronRight, Target, Loader2, AlertCircle, ArrowRight, FileText } from 'lucide-react';
+import { ShoppingBag, TrendingUp, Plus, CheckCircle, ChevronRight, Target, Loader2, AlertCircle, ArrowRight } from 'lucide-react';
 import { analyticsOverview, analyticsReport } from '../analyticsApi';
-import { matrixClients } from '../matrixApi';
 import { listCatalog } from '../catalogApi';
 import { request as recoveryRequest } from './recovery/api';
 import { regKpis } from './recovery/model.mjs';
@@ -17,9 +16,14 @@ import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './clients/form.mj
 // Regla: nunca datos de demostración. Si una métrica no tiene fuente en la API, la tarjeta conserva su
 // diseño y muestra "Pendiente de integración" (hoy solo el estatus de pago: el esquema no registra pagos).
 // Indicadores ampliados de analytics/overview (23 nov 2026): servicios, Service-to-Cash, Service Fee, proveedores con
-// mayor actividad, abastecimiento por lotes, recompra, enmiendas de OC y facturación (mismos filtros de periodo y cliente).
+// mayor actividad, abastecimiento por lotes, recompra, enmiendas de OC y facturación.
+// 21 dic 2026 (pedido del usuario): sin las etiquetas «Centro de control inteligente» y «Fuente: MariaDB · Solo consulta», sin el
+// botón «Reportes» del encabezado y sin la barra de filtros (cliente y periodo): el Dashboard muestra siempre todos los clientes y
+// todas las fechas. El análisis por cliente o periodo sigue en Reportes y en la Matriz General.
 
 const DASH = '—';
+// Alcance fijo del Dashboard: todos los clientes, sin fecha inicial ni final (mismos parámetros que antes sin filtrar).
+const ALL_SCOPE = Object.freeze({ from: '', to: '', client: 'all' });
 const formatCount = (value) => new Intl.NumberFormat('es-MX').format(Number(value) || 0);
 const formatAmount = (value, currency, language) => {
   const n = Number(value);
@@ -86,8 +90,6 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const t = (es, en) => (isEn ? en : es);
   const day = localToday();
 
-  const [clients, setClients] = useState([]);
-  const [filters, setFilters] = useState({ from: '', to: '', client: 'all' });
   const [data, setData] = useState(null);
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -97,28 +99,19 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const [cats, setCats] = useState({ clients: null, suppliers: null });
   const [chg, setChg] = useState({ loading: true, error: '', list: null, queue: null });
   const [currency, setCurrency] = useState('');
-  const dateInvalid = Boolean(filters.from && filters.to && filters.from > filters.to);
 
+  // Núcleo: resumen de todos los clientes y fechas (analítica). Igual que antes: si falla, la página muestra el error.
   useEffect(() => {
-    const c = new AbortController();
-    matrixClients(c.signal).then(result => { if (!c.signal.aborted) setClients(result.items || []); })
-      .catch(() => { if (!c.signal.aborted) setClients([]); });
-    return () => c.abort();
-  }, []);
-
-  // Núcleo: resumen por filtro (analítica). Igual que antes: si falla, la página muestra el error.
-  useEffect(() => {
-    if (dateInvalid) { setData(null); setRecent([]); setError(t('El rango de fechas es inválido.', 'Invalid date range.')); setLoading(false); return; }
     const c = new AbortController();
     setLoading(true); setData(null); setError('');
     Promise.all([
-      analyticsOverview(filters, c.signal),
-      analyticsReport({ ...filters, has: 'all', q: '', page: 1, page_size: 5 }, c.signal),
+      analyticsOverview(ALL_SCOPE, c.signal),
+      analyticsReport({ ...ALL_SCOPE, has: 'all', q: '', page: 1, page_size: 5 }, c.signal),
     ]).then(([overview, report]) => { if (!c.signal.aborted) { setData(overview); setRecent(report.items || []); } })
       .catch(e => { if (!c.signal.aborted) setError(e.message || t('Error al consultar la API.', 'API request failed.')); })
       .finally(() => { if (!c.signal.aborted) setLoading(false); });
     return () => c.abort();
-  }, [filters.from, filters.to, filters.client, refresh, dateInvalid]);
+  }, [refresh]);
 
   // Fuentes complementarias (solo GET). Cada una informa su propio estado sin bloquear el resto.
   useEffect(() => {
@@ -142,7 +135,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
 
   const summary = data?.summary || {};
   const total = Number(summary.total) || 0;
-  const rows = useMemo(() => scopeRows(ops.rows, filters), [ops.rows, filters.client, filters.from, filters.to]);
+  const rows = useMemo(() => scopeRows(ops.rows, ALL_SCOPE), [ops.rows]);
   const status = useMemo(() => processStatus(rows, day), [rows, day]);
   const stages = useMemo(() => stageDistribution(rows), [rows]);
   const prio = useMemo(() => priorityDistribution(rows), [rows]);
@@ -172,8 +165,6 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const maxMonth = Math.max(1, ...(data?.monthly || []).map(row => Number(row.requisitions) || 0));
   const maxStage = Math.max(1, ...stages.counts);
   const topStage = stages.counts.reduce((best, n, i) => (n > best.n ? { n, i } : best), { n: 0, i: -1 });
-  const selectedClientName = clients.find(c => c.id === filters.client)?.name;
-  const scopeLabel = filters.client === 'all' ? t('Todos los clientes', 'All clients') : selectedClientName || t('Cliente seleccionado', 'Selected client');
   const stageName = i => (i >= 0 ? (isEn ? P2P_STAGES[i][1] : P2P_STAGES[i][0]) : DASH);
   const opsReady = !ops.loading && !ops.error;
   const v = (value, ready = opsReady) => (ready ? formatCount(value) : DASH);
@@ -195,38 +186,22 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
       <div className="absolute -top-24 -right-24 w-96 h-96 bg-white/10 rounded-full blur-3xl pointer-events-none" />
       <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
         <div className="space-y-4 max-w-2xl">
-          <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-blue-100 backdrop-blur-md border border-white/10"><span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />{t('Centro de control inteligente', 'Smart Control Center')}</span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-blue-100 border border-white/10">{t('Fuente: MariaDB · Solo consulta', 'Source: MariaDB · Read only')}</span>
-          </div>
           <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white">{t('Grupo Gerez · Control integral de compras y servicios', 'Grupo Gerez · Comprehensive Procurement & Services Control')}</h1>
           <p className="text-xs md:text-sm text-blue-100 font-medium leading-relaxed">{t('Administra la operación desde la solicitud hasta el cierre con flujo guiado, estrategia por partida, lotes paralelos, múltiples proveedores, órdenes de compra, recepción, entrega y factura.', 'Manage operations from request to closure with guided workflow, line-item strategy, parallel batches, multiple suppliers, purchase orders, receipts, delivery, and invoices.')}</p>
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button onClick={() => onNavigate('requisition')} className="px-4 py-2 bg-white text-blue-900 font-extrabold text-xs rounded-xl shadow-md hover:bg-blue-50 transition-all duration-300 flex items-center gap-2 hover:scale-105 cursor-pointer"><Plus className="w-4 h-4 text-blue-600" />{t('Nueva solicitud', 'New Request')}</button>
             <button onClick={() => onNavigate('quotes')} className="px-4 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold text-xs rounded-xl backdrop-blur-md transition-all duration-300 flex items-center gap-2 cursor-pointer"><span className="text-sm">📊</span>{t('Cotizaciones / Service Fee', 'Quotes / Service Fee')}</button>
             <button onClick={() => onNavigate('general_matrix')} className="px-4 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold text-xs rounded-xl backdrop-blur-md transition-all duration-300 flex items-center gap-2 cursor-pointer"><span className="text-sm">🧭</span>{t('Trazabilidad integral', 'Comprehensive Traceability')}</button>
-            <button onClick={() => onNavigate('reports')} className="px-4 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold text-xs rounded-xl backdrop-blur-md transition-all duration-300 flex items-center gap-2 cursor-pointer"><FileText className="w-4 h-4" />{t('Reportes', 'Reports')}</button>
           </div>
         </div>
         <div className="w-full lg:w-80 bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 shrink-0 space-y-2">
           <h3 className="text-xs font-extrabold text-white tracking-wide">{t('Lectura ejecutiva en tiempo real', 'Real-time Executive Overview')}</h3>
           <p className="text-[11px] text-blue-100 leading-relaxed font-medium"><strong className="text-white font-bold">{v(status.open)}</strong> {t('compra(s) abierta(s)', 'open purchase(s)')} · <strong className="text-white font-bold">{svc ? formatCount(svc.open) : DASH}</strong> {t('servicio(s) activo(s)', 'active service(s)')} · <strong className="text-white font-bold">{v(status.overdue)}</strong> {t('vencido(s)', 'overdue')}.</p>
           <p className="text-[10px] text-blue-200/90 font-medium pt-1 border-t border-white/10">{t('Mayor concentración P2P:', 'Highest P2P concentration:')} <strong className="text-white">{opsReady && topStage.i >= 0 ? `${stageName(topStage.i)} (${formatCount(topStage.n)})` : DASH}</strong></p>
-          <p className="text-[10px] text-blue-200/90 font-medium">{t('Alcance:', 'Scope:')} <strong className="text-white break-words">{scopeLabel}</strong> · {filters.from || t('sin fecha inicial', 'no start date')} — {filters.to || t('sin fecha final', 'no end date')}</p>
         </div>
       </div>
     </div>
 
-    {/* Filtros (funcionalidad existente: cliente y periodo por fecha de solicitud) */}
-    <section className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm">
-      <div className="flex flex-col lg:flex-row lg:items-end gap-3">
-        <div className="flex-1"><label className="block text-[11px] font-bold text-slate-600 mb-1.5" htmlFor="dash-client">{t('Cliente', 'Client')}</label><select id="dash-client" value={filters.client} onChange={e => setFilters(old => ({ ...old, client: e.target.value }))} className="w-full border border-slate-200 p-2.5 rounded-xl text-sm bg-white"><option value="all">{t('Todos los clientes', 'All clients')}</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-        <div className="w-full lg:w-44"><label className="block text-[11px] font-bold text-slate-600 mb-1.5" htmlFor="dash-from">{t('Desde (fecha de solicitud)', 'From (request date)')}</label><input id="dash-from" type="date" value={filters.from} onChange={e => setFilters(old => ({ ...old, from: e.target.value }))} className="w-full border border-slate-200 p-2.5 rounded-xl text-sm" /></div>
-        <div className="w-full lg:w-44"><label className="block text-[11px] font-bold text-slate-600 mb-1.5" htmlFor="dash-to">{t('Hasta', 'To')}</label><input id="dash-to" type="date" value={filters.to} onChange={e => setFilters(old => ({ ...old, to: e.target.value }))} className="w-full border border-slate-200 p-2.5 rounded-xl text-sm" /></div>
-        <button onClick={() => setRefresh(n => n + 1)} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"><RefreshCw size={15} />{t('Actualizar', 'Refresh')}</button>
-        <button onClick={() => setFilters({ from: '', to: '', client: 'all' })} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer">{t('Limpiar', 'Clear')}</button>
-      </div>
-    </section>
 
     {loading && <div className="flex items-center justify-center gap-2 bg-white rounded-2xl p-10 text-slate-600"><Loader2 className="animate-spin" size={20} />{t('Consultando datos reales...', 'Loading actual records...')}</div>}
     {!loading && error && <div role="alert" className="flex items-center gap-2 border border-rose-200 bg-rose-50 text-rose-800 p-4 rounded-xl"><AlertCircle size={19} />{error}</div>}
@@ -375,8 +350,8 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
                 <div className="w-full bg-slate-50 rounded-2xl h-36 flex items-end justify-center p-1"><div className={`w-full bg-gradient-to-t ${color} rounded-xl transition-all duration-500`} style={{ height: `${x?.amount ? Math.max(4, x.amount * 100 / max) : 0}%` }} /></div>
                 <span className="text-[9px] font-bold text-slate-600 mt-2 text-center w-full truncate" title={label}>{label}</span></div>)}
             </div>;
-          })() : <Pending tall text={t('Sin importes registrados para este filtro.', 'No recorded amounts for these filters.')} />}
-          <p className="text-[10px] text-amber-700 mt-2">{t('Valores históricos sin conciliación financiera completa; no son ahorros, pagos ni ingresos. Service Fee: última versión de cada cotización al cliente. Facturación: facturas no canceladas de las requisiciones del filtro.', 'Historical amounts not fully reconciled; not savings, payments or revenue. Service Fee: latest version of each client quote. Invoicing: non-cancelled invoices of the filtered requisitions.')}</p>
+          })() : <Pending tall text={t('Sin importes registrados.', 'No recorded amounts.')} />}
+          <p className="text-[10px] text-amber-700 mt-2">{t('Valores históricos sin conciliación financiera completa; no son ahorros, pagos ni ingresos. Service Fee: última versión de cada cotización al cliente. Facturación: facturas no canceladas de las requisiciones.', 'Historical amounts not fully reconciled; not savings, payments or revenue. Service Fee: latest version of each client quote. Invoicing: non-cancelled invoices of the requisitions.')}</p>
         </Panel>
         <Panel accent="from-blue-500 to-indigo-600" title={t('Proveedores con mayor actividad', 'Most active suppliers')} subtitle={t('Participación por RFQ, ofertas y adjudicaciones', 'Participation via RFQ, bids, and awards')} icon="🏆" iconBg="bg-amber-50 text-amber-600">
           {sup.length ? <div data-testid="dash-suppliers" className="space-y-2.5">
@@ -385,7 +360,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
               <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 items-center text-[11px] px-1"><span className="font-bold text-slate-700 truncate" title={x.name}>{x.name}</span><span className="tabular-nums w-7 text-right">{formatCount(x.rfqs)}</span><span className="tabular-nums w-9 text-right">{formatCount(x.quotes)}</span><span className="tabular-nums w-9 text-right font-black text-slate-900">{formatCount(x.awards)}</span></div>
               <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full" style={{ width: `${supplierScore(x) * 100 / max}%` }} /></div>
             </div>; })}
-          </div> : <Pending tall text={t('Sin RFQ, ofertas ni adjudicaciones para este filtro.', 'No RFQs, offers or awards for these filters.')} />}
+          </div> : <Pending tall text={t('Sin RFQ, ofertas ni adjudicaciones.', 'No RFQs, offers or awards.')} />}
           <p className="text-[10px] text-slate-400 mt-2">{t(`${formatCount(data.supplier_activity?.active_suppliers)} proveedor(es) con actividad · ${formatCount(data.catalogs?.suppliers)} registrados en el catálogo.`, `${formatCount(data.supplier_activity?.active_suppliers)} active supplier(s) · ${formatCount(data.catalogs?.suppliers)} registered in the catalog.`)}</p>
         </Panel>
       </div>
@@ -543,7 +518,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
           {cur ? (() => { const max = Math.max(1, m.quotes?.amount || 0, m.po?.amount || 0); return <div className="pt-4 pb-2 flex items-end justify-center gap-8 w-full">
             <VBar value={m.quotes ? formatAmount(m.quotes.amount, cur, activeLang) : DASH} label={t('Cotización cliente', 'Client quote')} percent={(m.quotes?.amount || 0) * 100 / max} color="bg-purple-600" sub={cur} />
             <VBar value={m.po ? formatAmount(m.po.amount, cur, activeLang) : DASH} label={t('Órdenes de compra', 'Purchase orders')} percent={(m.po?.amount || 0) * 100 / max} color="bg-orange-500" sub={cur} />
-          </div>; })() : <Pending tall text={t('Sin importes registrados para este filtro.', 'No recorded amounts for these filters.')} />}
+          </div>; })() : <Pending tall text={t('Sin importes registrados.', 'No recorded amounts.')} />}
         </Panel>
         <Panel accent="from-rose-500 to-purple-600" title={t('Estatus de facturación', 'Billing status')} subtitle={t('Situación actual de las facturas registradas en el sistema.', 'Current status of invoices recorded in the system.')} icon="🏺" iconBg="bg-rose-50 text-rose-500">
           {Number(summary.with_invoice) ? <div className="space-y-3"><MiniStat value={formatCount(summary.with_invoice)} label={t('Requisiciones con factura vinculada', 'Requisitions with linked invoice')} /><Pending text={t('El estatus de pago de cada factura está pendiente de integración.', 'Per-invoice payment status is pending integration.')} /></div>
@@ -554,7 +529,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
             <span className="text-[10px] font-black text-slate-800 mb-1">{row.requisitions}</span>
             <div className="w-full bg-slate-50 rounded-xl h-32 flex items-end p-1"><div className="w-full bg-gradient-to-t from-blue-600 to-indigo-500 rounded-lg" style={{ height: `${Math.max(4, Number(row.requisitions) * 100 / maxMonth)}%` }} /></div>
             <span className="text-[9px] font-bold text-slate-500 mt-1 tabular-nums">{row.period}</span></div>)}</div>
-            : <Pending text={t('No hay fechas para este filtro.', 'No dated records for these filters.')} />}
+            : <Pending text={t('No hay registros con fecha.', 'No dated records.')} />}
         </Panel>
       </div>
 
@@ -596,9 +571,9 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         <SourceState state={chg} t={t} />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {[[t('Rutas de precio al cliente', 'Customer pricing paths'), t('Tratamiento configurado por partida en requisiciones desde historial.', 'Configured treatment per line in history-based requisitions.'),
-              rep ? <RankList testid="dash-price-routes" items={modeItems(rep.price_modes, PRICE_MODES)} empty={t('Sin partidas desde historial en este filtro.', 'No history-based items for these filters.')} /> : <Pending text={DASH} />],
+              rep ? <RankList testid="dash-price-routes" items={modeItems(rep.price_modes, PRICE_MODES)} empty={t('Sin partidas desde historial.', 'No history-based items.')} /> : <Pending text={DASH} />],
             [t('Rutas de abastecimiento', 'Supply routes'), t('Proveedor histórico, validación o nueva cotización.', 'Historical supplier, validation, or new quote.'),
-              rep ? <RankList testid="dash-supply-routes" items={modeItems(rep.sourcing_modes, SOURCING_MODES)} empty={t('Sin partidas desde historial en este filtro.', 'No history-based items for these filters.')} color="bg-gradient-to-r from-amber-400 to-orange-500" /> : <Pending text={DASH} />],
+              rep ? <RankList testid="dash-supply-routes" items={modeItems(rep.sourcing_modes, SOURCING_MODES)} empty={t('Sin partidas desde historial.', 'No history-based items.')} color="bg-gradient-to-r from-amber-400 to-orange-500" /> : <Pending text={DASH} />],
             [t('Políticas de clientes', 'Customer policies'), t('Configuración general que sirve como valor por defecto.', 'General configuration used as the default value.'),
               rep?.client_policies ? <RankList testid="dash-client-policies" items={[...policyItems(rep.client_policies.sales, SALES_POLICIES, t('Venta', 'Sales')), ...policyItems(rep.client_policies.sourcing, SOURCING_POLICIES, t('Abasto', 'Sourcing'))]} empty={t('Sin clientes.', 'No clients.')} color="bg-gradient-to-r from-purple-500 to-pink-500" /> : <Pending text={DASH} />]].map(([title, sub, body]) =>
             <div key={title} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 flex flex-col justify-between"><div><h4 className="text-sm font-black text-slate-900">{title}</h4><p className="text-[10px] text-slate-400 font-medium">{sub}</p></div><div className="mt-4">{body}</div></div>)}
@@ -619,9 +594,9 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
           <p className="text-xs text-slate-400 font-medium mt-0.5">{t('Separa las responsabilidades de las requisiciones de las funciones propias de las Órdenes de Compra.', 'Separate requisition responsibilities from Purchase Order functions.')}</p></div></div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {[['📝', 'border-l-blue-500', t('Requisiciones / Gestión del Contratista', 'Requisitions / Contractor Management'), t('El comprador/responsable se toma de la validación interna vinculada a cada requisición.', 'The buyer is taken from the internal validation linked to each requisition.'),
-              <RankList testid="dash-req-buyers" items={(data.buyers?.items || []).map(x => ({ label: x.name || t('Sin comprador asignado', 'No buyer assigned'), n: x.requisitions, sub: t(`${formatCount(x.with_po)} con OC`, `${formatCount(x.with_po)} with PO`) }))} empty={t('Sin requisiciones validadas en este filtro.', 'No validated requisitions for these filters.')} />],
+              <RankList testid="dash-req-buyers" items={(data.buyers?.items || []).map(x => ({ label: x.name || t('Sin comprador asignado', 'No buyer assigned'), n: x.requisitions, sub: t(`${formatCount(x.with_po)} con OC`, `${formatCount(x.with_po)} with PO`) }))} empty={t('Sin requisiciones validadas.', 'No validated requisitions.')} />],
             ['🛒', 'border-l-purple-500', t('Órdenes de Compra', 'Purchase Orders'), t('Comprador, Preparó/Revisó y Autorizó se leen de cada OC emitida.', 'Buyer, Prepared/Reviewed and Authorized are read from each issued PO.'),
-              <RankList testid="dash-po-buyers" items={personItems(data.po_roles?.buyer, 'orders')} empty={t('Sin OC en este filtro.', 'No POs for these filters.')} color="bg-gradient-to-r from-purple-500 to-indigo-600" />]].map(([emoji, border, title, sub, body]) =>
+              <RankList testid="dash-po-buyers" items={personItems(data.po_roles?.buyer, 'orders')} empty={t('Sin OC.', 'No POs.')} color="bg-gradient-to-r from-purple-500 to-indigo-600" />]].map(([emoji, border, title, sub, body]) =>
             <div key={title} className="space-y-3"><div className={`bg-white rounded-2xl border-l-4 ${border} border border-slate-100 p-4 shadow-sm flex items-center gap-3`}><span className="text-xl p-2 bg-slate-50 rounded-xl">{emoji}</span><div><h4 className="text-sm font-black text-slate-900">{title}</h4><p className="text-[10px] text-slate-400 font-medium">{sub}</p></div></div><div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">{body}</div></div>)}
         </div>
       </div></div>
@@ -634,14 +609,14 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
           <span className="self-start sm:self-auto px-3.5 py-1 rounded-full bg-amber-100/80 text-amber-800 font-black text-xs border border-amber-200/60">{formatCount(poDocs)} OC</span></div>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {[[t('Comprador de la OC', 'PO Buyer'), '🛒', 'bg-blue-50 text-blue-600', 'buyer'], [t('Preparó / Revisó', 'Prepared / Reviewed'), '✏️', 'bg-amber-50 text-amber-600', 'preparer'], [t('Autorizó', 'Authorized'), '✅', 'bg-emerald-50 text-emerald-600', 'authorizer']].map(([title, emoji, tone, key]) =>
-            <div key={title} className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6"><div className="flex items-center justify-between mb-4"><h4 className="text-sm font-black text-slate-900">{title}</h4><span className={`p-2 ${tone} rounded-xl text-xs`}>{emoji}</span></div><RankList testid={`dash-po-${key}`} items={personItems(data.po_roles?.[key], 'orders')} empty={t('Sin OC en este filtro.', 'No POs for these filters.')} /></div>)}
+            <div key={title} className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6"><div className="flex items-center justify-between mb-4"><h4 className="text-sm font-black text-slate-900">{title}</h4><span className={`p-2 ${tone} rounded-xl text-xs`}>{emoji}</span></div><RankList testid={`dash-po-${key}`} items={personItems(data.po_roles?.[key], 'orders')} empty={t('Sin OC.', 'No POs.')} /></div>)}
         </div>
       </div></div>
 
-      {/* Últimas requisiciones del filtro (funcionalidad existente) */}
+      {/* Últimas requisiciones (funcionalidad existente) */}
       <section className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 to-indigo-600" />
-        <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-black text-slate-900">{t('Últimas requisiciones del filtro', 'Recent requisitions in scope')}</h2><p className="text-xs text-slate-500">{t('Registros reales, según fecha de solicitud.', 'Real records sorted by request date.')}</p></div>
+        <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-black text-slate-900">{t('Últimas requisiciones', 'Recent requisitions')}</h2><p className="text-xs text-slate-500">{t('Registros reales, según fecha de solicitud.', 'Real records sorted by request date.')}</p></div>
           <button onClick={() => onNavigate('general_matrix')} className="text-xs font-bold text-blue-700 flex gap-1 items-center hover:underline">{t('Ver Matriz', 'View Matrix')}<ArrowRight size={15} /></button></div>
         <div className="overflow-x-auto mt-4"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">{t('Folio', 'Folio')}</th><th className="p-3">{t('Cliente', 'Client')}</th><th className="p-3">{t('Solicitud', 'Date')}</th><th className="p-3">{t('OC', 'PO')}</th></tr></thead>
           <tbody>{recent.map(r => <tr key={r.id} className="border-b border-slate-100"><td className="p-3 font-bold text-slate-800">{r.folio}</td><td className="p-3 text-slate-700">{r.client_name}</td><td className="p-3 text-slate-600">{r.request_date || DASH}</td><td className="p-3 tabular-nums">{r.purchase_order_count}</td></tr>)}

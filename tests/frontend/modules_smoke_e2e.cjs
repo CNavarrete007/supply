@@ -51,8 +51,9 @@ const MODULES = [
   // Factura: la matriz muestra primero "Facturas por cliente" (diseño del 18 nov 2026): se verifica un cliente real.
   { label: 'Factura', endpoints: ['invoices\\?'],
     expect: async r => (await r('/api/v1/invoices?page=1&page_size=1')).summary?.client_cards?.items?.[0]?.name },
-  // Dashboard is the landing page: visit it last so it remounts and its requests are observed.
-  { label: 'Inicio y Dashboard', endpoints: ['analytics/overview', 'analytics/requisitions\\?', 'matrix/clients', 'recovery/matrix$', 'catalogs/clients\\?page=1&page_size=1', 'catalogs/suppliers\\?page=1&page_size=1', 'recovery/changes$', 'recovery/changes/review-queue'],
+  // Dashboard is the landing page: visit it last so it remounts and its requests are observed. Since 21 Dec 2026 it has no
+  // client/date filter, so it no longer loads matrix/clients.
+  { label: 'Inicio y Dashboard', endpoints: ['analytics/overview', 'analytics/requisitions\\?', 'recovery/matrix$', 'catalogs/clients\\?page=1&page_size=1', 'catalogs/suppliers\\?page=1&page_size=1', 'recovery/changes$', 'recovery/changes/review-queue'],
     expect: async r => (await r('/api/v1/analytics/overview')).top_clients?.[0]?.name },
 ];
 

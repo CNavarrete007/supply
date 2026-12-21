@@ -20,9 +20,9 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
   const context = await browser.newContext({ viewport: { width: 1440, height: 1200 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const page = await context.newPage();
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
-  const writes = [];
+  const writes = []; const dashPaths = [];
   await context.route('**/api/**', route => {
-    const r = route.request();
+    const r = route.request(); dashPaths.push(new URL(r.url()).pathname);
     if (r.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(r.url())) return route.continue();
     writes.push(`${r.method()} ${new URL(r.url()).pathname}`); return route.abort('blockedbyclient');
   });
@@ -37,6 +37,8 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     await page.locator('button[type=submit]').click();
     const resp = await first;
     const o = await resp.json();
+    const q = new URL(resp.url()).searchParams;
+    check('sin filtros: el Dashboard consulta todos los clientes y todas las fechas', (q.get('client') || 'all') === 'all' && !q.get('from') && !q.get('to'), resp.url());
     check('el Dashboard consulta analytics/overview (200) con los bloques ampliados', resp.status() === 200 && ['services', 'service_fee', 'sourcing', 'supplier_activity', 'repeat', 'po_amendments', 'buyers', 'po_roles', 'invoices'].every(k => k in o));
     await T('dash-services').waitFor({ timeout: 20000 });
     const body = flat(await page.locator('main').innerText());
@@ -68,7 +70,7 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     if (sup.length) {
       const st = flat(await T('dash-suppliers').innerText());
       check('proveedores con mayor actividad: nombre, RFQ, ofertas y adjudicadas', sup.every(s => st.includes(`${s.name} ${fc(s.rfqs)} ${fc(s.quotes)} ${fc(s.awards)}`)), st.slice(0, 300));
-    } else check('proveedores con mayor actividad: estado vacío', body.includes('Sin RFQ, ofertas ni adjudicaciones para este filtro.'));
+    } else check('proveedores con mayor actividad: estado vacío', body.includes('Sin RFQ, ofertas ni adjudicaciones.'));
     const ds = flat(await T('dash-services').innerText());
     check('panel Servicios Operativos: servicios, abiertos, ejecutados y facturados', ds.startsWith(`${fc(sv.total)} Servicios ${fc(sv.open)} Abiertos ${fc(sv.executed)} Ejecutados ${fc(sv.invoiced)} Facturados`), ds);
     const s2c = flat(await T('dash-s2c').innerText());
@@ -85,7 +87,7 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
       const pr = flat(await T('dash-price-routes').innerText());
       check('rutas de precio al cliente por tratamiento', rp.price_modes.every(m => pr.includes(fc(m.n))) && /Precio fijo|Nuevo precio|Validar precio/.test(pr), pr);
       check('rutas de abastecimiento por tratamiento', /Reutilizar|Validar costo|Recotizar proveedor/.test(flat(await T('dash-supply-routes').innerText())));
-    } else check('rutas: estado vacío sin partidas desde historial', body.includes('Sin partidas desde historial en este filtro.'));
+    } else check('rutas: estado vacío sin partidas desde historial', body.includes('Sin partidas desde historial.'));
     const pol = flat(await T('dash-client-policies').innerText());
     check('políticas de clientes de venta y abasto', pol.includes('Venta ·') && pol.includes('Abasto ·') && rp.client_policies.sales.every(x => pol.includes(fc(x.n))), pol.slice(0, 300));
 
@@ -93,7 +95,7 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     if (o.buyers.items.length) {
       const bt = flat(await T('dash-req-buyers').innerText());
       check('compradores de requisiciones (validación interna): nombre, requisiciones y con OC', o.buyers.items.every(x => bt.includes(`${x.name || 'Sin comprador asignado'} ${fc(x.requisitions)} ${fc(x.with_po)} con OC`)), bt);
-    } else check('compradores de requisiciones: estado vacío', body.includes('Sin requisiciones validadas en este filtro.'));
+    } else check('compradores de requisiciones: estado vacío', body.includes('Sin requisiciones validadas.'));
     for (const [k, id] of [['buyer', 'dash-po-buyer'], ['preparer', 'dash-po-preparer'], ['authorizer', 'dash-po-authorizer']]) {
       const list = o.po_roles[k];
       if (!list.length) { check(`funciones de OC · ${k}: estado vacío`, true); continue; }
@@ -102,16 +104,21 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     }
     if (SHOTS) { await page.screenshot({ path: `${SHOTS}/main-dash-top.png` }); }
 
-    // ---- Filtro de cliente ----
-    const cl = await (await page.request.get(UI + '/api/v1/services/matrix?page=1&page_size=1&client=all&buyer=all')).json();
-    const c0 = cl.summary.clients[0];
-    if (c0) {
-      const filt = page.waitForResponse(r => r.url().includes('/api/v1/analytics/overview') && r.url().includes(c0.id));
-      await page.locator('select').filter({ has: page.locator(`option[value="${c0.id}"]`) }).first().selectOption(c0.id);
-      const oc = await (await filt).json();
-      await page.waitForFunction(n => (document.querySelector('[data-testid=dash-services]')?.innerText || '').trim().startsWith(n), fc(oc.services.total));
-      check('filtro de cliente: los indicadores ampliados se recalculan en el servidor', oc.services.total === c0.services && flat(await T('dash-services').innerText()).startsWith(`${fc(oc.services.total)} Servicios`));
-    }
+    // ---- Encabezado y filtros retirados (21 dic 2026, pedido del usuario) ----
+    const hero = flat(await page.locator('main h1').first().locator('xpath=ancestor::div[contains(@class,"rounded-3xl")][1]').innerText());
+    check('encabezado sin «Centro de control inteligente» ni «Fuente: MariaDB · Solo consulta»', hero.includes('Control integral de compras y servicios')
+      && !hero.includes('Centro de control inteligente') && !hero.includes('Fuente: MariaDB') && !hero.includes('Alcance:'), hero.slice(0, 200));
+    check('encabezado sin el botón «Reportes» (se conservan Nueva solicitud, Cotizaciones y Trazabilidad)', !/\bReportes\b/.test(hero)
+      && ['Nueva solicitud', 'Cotizaciones / Service Fee', 'Trazabilidad integral'].every(x => hero.includes(x)), hero.slice(0, 300));
+    check('sin la barra de filtros (Cliente, Desde, Hasta, Limpiar)', await page.locator('#dash-client, #dash-from, #dash-to').count() === 0
+      && await page.locator('main').getByRole('button', { name: /^Limpiar$/ }).count() === 0 && !body.includes('Desde (fecha de solicitud)'));
+    check('los textos vacíos ya no mencionan «este filtro»', !/(para|en) este filtro|requisiciones del filtro/.test(body));
+    check('«Actualizar» del abastecimiento sigue consultando la analítica', await (async () => {
+      const again = page.waitForResponse(r => r.url().includes('/api/v1/analytics/overview'), { timeout: 15000 }).then(r => r.status(), () => 0);
+      await page.locator('main').getByRole('button', { name: /Actualizar/ }).first().click();
+      return await again === 200;
+    })());
+    check('el navegador no consulta el catálogo de clientes del filtro', !dashPaths.some(x => x.startsWith('/api/v1/matrix/clients')), dashPaths.filter(x => x.includes('clients')).join(', '));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     check('teléfono (390 px): sin desplazamiento horizontal de la página', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
