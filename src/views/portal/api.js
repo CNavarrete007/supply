@@ -23,33 +23,63 @@ export const clientLogoUrl = client => `/api/v1/catalogs/clients/${seg(client)}/
 
 // ---- Acceso del cliente ----
 export const PORTAL_PATH = '/portal';
-// Pestaña del portal abierta DESDE EL SISTEMA (módulo «Portal del Cliente»): /portal?origen=sistema. Se recuerda en esa pestaña
-// (sessionStorage, solo una marca sin datos del cliente) y la dirección se limpia para que quede /portal. Al «Cerrar sesión» esa
-// pestaña regresa al inicio del sistema (SYSTEM_HOME; 17 dic 2026, pedido del usuario). Un cliente que entra directo a /portal
-// no tiene la marca y se queda en su pantalla de acceso (no se le manda al acceso interno).
+// Origen de la pestaña del portal (se recuerda en esa pestaña con sessionStorage, solo una marca sin datos del cliente, y la
+// dirección se limpia para que quede /portal). Al «Cerrar sesión» la pestaña regresa a donde empezó:
+//  - /portal?origen=sistema: abierta desde el módulo interno «Portal del Cliente» → inicio del sistema (SYSTEM_HOME; 17 dic 2026).
+//  - /portal?origen=login: el cliente entró desde la pestaña «Portal del cliente» de la pantalla de inicio de sesión del sistema →
+//    regresa a esa pantalla con la pestaña del cliente abierta (LOGIN_CLIENT_PATH; 21 dic 2026, pedido del usuario).
+// Un cliente que entra directo a /portal no tiene marca y se queda en su pantalla de acceso (no se le manda al acceso interno).
 const ORIGIN_PARAM = 'origen';
 const ORIGIN_SYSTEM = 'sistema';
+const ORIGIN_LOGIN = 'login';
+const ORIGINS = [ORIGIN_SYSTEM, ORIGIN_LOGIN];
 const ORIGIN_KEY = 'sf_portal_origin';
 export const PORTAL_FROM_SYSTEM_PATH = `${PORTAL_PATH}?${ORIGIN_PARAM}=${ORIGIN_SYSTEM}`;
+export const PORTAL_FROM_LOGIN_PATH = `${PORTAL_PATH}?${ORIGIN_PARAM}=${ORIGIN_LOGIN}`;
 export const SYSTEM_HOME = '/';
+// Pantalla de inicio de sesión con la pestaña «Portal del cliente» abierta y el aviso «Cerraste tu sesión del portal».
+const LOGIN_TAB_PARAM = 'acceso';
+const LOGIN_TAB_CLIENT = 'cliente';
+export const LOGIN_CLIENT_PATH = `${SYSTEM_HOME}?${LOGIN_TAB_PARAM}=${LOGIN_TAB_CLIENT}`;
+/** Origen de esta pestaña del portal: 'sistema' | 'login' | null (entró directo). */
 export function takeSystemOrigin() {
-  let fromSystem = false;
+  let origin = null;
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get(ORIGIN_PARAM) === ORIGIN_SYSTEM) {
-      fromSystem = true;
-      try { window.sessionStorage.setItem(ORIGIN_KEY, ORIGIN_SYSTEM); } catch { /* sin almacenamiento: vale para esta carga */ }
+    const asked = params.get(ORIGIN_PARAM);
+    if (ORIGINS.includes(asked)) {
+      origin = asked;
+      try { window.sessionStorage.setItem(ORIGIN_KEY, asked); } catch { /* sin almacenamiento: vale para esta carga */ }
+    } else {
+      const kept = window.sessionStorage.getItem(ORIGIN_KEY);
+      origin = ORIGINS.includes(kept) ? kept : null;
+    }
+    if (params.has(ORIGIN_PARAM)) {
       params.delete(ORIGIN_PARAM);
       const query = params.toString();
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
-    } else {
-      fromSystem = window.sessionStorage.getItem(ORIGIN_KEY) === ORIGIN_SYSTEM;
     }
   } catch { /* navegador sin acceso a la dirección o al almacenamiento */ }
-  return fromSystem;
+  return origin;
 }
+/** A dónde regresa la pestaña al cerrar la sesión del cliente según su origen (null = se queda en /portal). */
+export const portalReturnPath = origin => (origin === ORIGIN_LOGIN ? LOGIN_CLIENT_PATH : origin === ORIGIN_SYSTEM ? SYSTEM_HOME : null);
 export function forgetSystemOrigin() {
   try { window.sessionStorage.removeItem(ORIGIN_KEY); } catch { /* */ }
+}
+/** Pantalla de inicio de sesión: ¿llegó del cierre de sesión del portal (/?acceso=cliente)? Solo lee la dirección. */
+export const loginOpensClientTab = () => {
+  try { return new URLSearchParams(window.location.search).get(LOGIN_TAB_PARAM) === LOGIN_TAB_CLIENT; } catch { return false; }
+};
+/** Quita «?acceso=cliente» de la dirección (sin recargar ni agregar historial). */
+export function clearLoginTabParam() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has(LOGIN_TAB_PARAM)) return;
+    params.delete(LOGIN_TAB_PARAM);
+    const query = params.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  } catch { /* */ }
 }
 async function csrf() {
   const response = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });

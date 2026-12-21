@@ -3,8 +3,10 @@
 // SINTÉTICAS (SF_SYNTHETIC_WRITES=1: genera una clave del portal para un cliente sintético y, al terminar, la deja como estaba).
 // - Sin sesión interna: la pestaña «Portal del cliente» de «/» ya no muestra ningún alert(); una clave incorrecta responde 401 con el
 //   mensaje genérico del servidor en la pantalla, la clave se borra del campo y no se sale de «/».
-// - Con la clave correcta (POST /api/v1/portal/client/login) la misma pestaña pasa a /portal con la vista del cliente (cookie sf_portal),
-//   sin sesión interna; «Cerrar sesión» cierra la sesión del cliente y lo deja en su pantalla de acceso de /portal.
+// - Con la clave correcta (POST /api/v1/portal/client/login) la misma pestaña pasa a /portal?origen=login (la dirección queda /portal)
+//   con la vista del cliente (cookie sf_portal), sin sesión interna; aun después de recargar, «Cerrar sesión» cierra la sesión del
+//   cliente y REGRESA a la pantalla de inicio de sesión con la pestaña «Portal del cliente» abierta y «Cerraste tu sesión del portal»
+//   (21 dic 2026, pedido del usuario). Quien entra directo a /portal se sigue quedando en su pantalla de acceso.
 // Solo se permiten: inicio/cierre de sesión interno del administrador, acceso/cierre del cliente y generar/deshabilitar la clave del
 // cliente sintético elegido. Cualquier otra escritura se aborta y se reporta.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/login_client_portal_ui_e2e.cjs
@@ -105,18 +107,51 @@ const ALLOWED = [
     await page.waitForURL(u => new URL(u).pathname === '/portal', { timeout: 15000 });
     await T('client-portal').waitFor({ timeout: 20000 });
     check('la misma pestaña pasa a /portal con la vista del cliente', (await T('cp-session-client').innerText()).includes(chosen.code));
+    check('la dirección queda /portal (sin «?origen») y la pestaña recuerda que vino del inicio de sesión', new URL(page.url()).search === ''
+      && await page.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === 'login', page.url());
     const me = await (await page.request.get(UI + '/api/v1/portal/client/me')).json();
     check('la sesión del portal es la del cliente elegido (/portal/client/me)', me?.client?.code === chosen.code, JSON.stringify(me?.client || {}).slice(0, 160));
     check('sin sesión interna: el acceso del cliente no abre el sistema', (await page.request.get(UI + '/api/v1/auth/me')).status() === 401);
     check('la clave correcta solo viajó en el inicio de sesión y no está en consola', bodies.filter(b => b.includes(k.body.key)).length === 1 && !consoleLines.some(l => l.includes(k.body.key)));
     await shot('3_portal');
 
+    await page.reload();
+    await T('client-portal').waitFor({ timeout: 20000 });
+    check('al recargar /portal sigue la vista del cliente', new URL(page.url()).pathname === '/portal');
+
     const out = page.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
     await T('cp-exit').click();
     check('«Cerrar sesión» cierra la sesión del cliente (200)', (await out).status() === 200);
-    await T('portal-login').waitFor({ timeout: 15000 });
-    check('el cliente se queda en su pantalla de acceso de /portal (no el acceso interno)', new URL(page.url()).pathname === '/portal' && await page.locator('input[type=email]').count() === 0
-      && (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+    await page.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
+    await T('login-client-signed-out').waitFor({ timeout: 15000 });
+    check('regresa a la pantalla de inicio de sesión con la pestaña «Portal del cliente» abierta', await T('login-client-number').count() === 1
+      && (await T('login-client-signed-out').innerText()).includes('Cerraste tu sesión del portal'));
+    check('la dirección queda «/» (sin «?acceso») y se olvida el origen', new URL(page.url()).search === ''
+      && await page.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === null, page.url());
+    check('sin sesión del portal ni interna después de cerrar', (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401
+      && (await page.request.get(UI + '/api/v1/auth/me')).status() === 401);
+    await shot('4_regreso_login');
+    await T('login-client-number').fill('x');
+    check('el aviso «Cerraste tu sesión» se conserva hasta el siguiente intento', await T('login-client-signed-out').count() === 1);
+    await T('login-tab-client').click();
+
+    // ---- Quien entra directo a /portal (pestaña nueva, sin marca) se queda en su pantalla de acceso ----
+    const direct = await context.newPage();
+    direct.on('pageerror', e => jsErrors.push(String(e)));
+    direct.on('dialog', d => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+    await direct.goto(UI + '/portal');
+    await direct.getByTestId('portal-submit').waitFor({ timeout: 20000 });
+    await direct.getByTestId('portal-client').fill(chosen.code); await direct.getByTestId('portal-key').fill(k.body.key);
+    await direct.getByTestId('portal-submit').click();
+    await direct.getByTestId('client-portal').waitFor({ timeout: 20000 });
+    const out2 = direct.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
+    await direct.getByTestId('cp-exit').click();
+    check('directo a /portal: «Cerrar sesión» (200)', (await out2).status() === 200);
+    await direct.getByTestId('portal-login').waitFor({ timeout: 15000 });
+    await direct.waitForTimeout(800);
+    check('directo a /portal: se queda en su pantalla de acceso (no va al inicio de sesión del sistema)', new URL(direct.url()).pathname === '/portal'
+      && await direct.locator('input[type=email]').count() === 0, direct.url());
+    await direct.close();
 
     // ---- Inglés y móvil ----
     await page.goto(UI + '/');

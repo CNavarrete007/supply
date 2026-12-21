@@ -11,11 +11,13 @@
 //   cliente». Si el navegador bloquea la pestaña nueva, el botón (un enlace normal) la abre. Al volver al módulo se comprueba si la
 //   sesión sigue activa (p. ej., el cliente la cerró en la otra pestaña).
 // - La pestaña que abre el módulo es /portal?origen=sistema (17 dic 2026, pedido del usuario): su «Cerrar sesión» cierra la sesión del
-//   cliente y regresa al inicio del sistema (/). Quien entra directo a /portal (el cliente) se queda en la pantalla de acceso.
+//   cliente y regresa al inicio del sistema (/). Si el cliente entró desde la pestaña «Portal del cliente» de la pantalla de inicio
+//   de sesión del sistema (/portal?origen=login; 21 dic 2026, pedido del usuario), regresa a esa pantalla (/?acceso=cliente).
+//   Quien entra directo a /portal (el cliente) se queda en la pantalla de acceso.
 import React, { useEffect, useState } from 'react';
 import { Lock, KeyRound, Info, LogIn, ExternalLink, LogOut, CheckCircle2 } from 'lucide-react';
 import ClientPortal from '../ClientPortal';
-import { clientSession, clientLogin, clientLogout, PORTAL_FROM_SYSTEM_PATH, SYSTEM_HOME, forgetSystemOrigin } from './api';
+import { clientSession, clientLogin, clientLogout, PORTAL_FROM_SYSTEM_PATH, portalReturnPath, forgetSystemOrigin } from './api';
 
 // Abre /portal en otra pestaña. Sin «noopener» en window.open para saber si el navegador la bloqueó (con «noopener» siempre
 // devuelve null); se corta el vínculo con esta pestaña en cuanto se abre.
@@ -52,6 +54,7 @@ const TEXT = {
     openTab: 'Abrir portal en otra pestaña',
     signOutClient: 'Cerrar sesión del cliente',
     leaving: 'Sesión cerrada. Regresando al inicio del sistema…',
+    leavingLogin: 'Sesión cerrada. Regresando al inicio de sesión…',
     otherTabEnded: 'La sesión del cliente ya no está activa (se cerró en la otra pestaña o terminó).',
   },
   en: {
@@ -79,11 +82,13 @@ const TEXT = {
     openTab: 'Open portal in another tab',
     signOutClient: 'Sign out client',
     leaving: 'Signed out. Returning to the system home…',
+    leavingLogin: 'Signed out. Returning to the sign-in page…',
     otherTabEnded: 'The client session is no longer active (it was closed in the other tab or ended).',
   },
 };
 
-export default function ClientPortalAccess({ lang: initialLang = 'es', embedded = false, fromSystem = false }) {
+// fromSystem: origen de la pestaña ('sistema' | 'login' | null; ver takeSystemOrigin en ./api).
+export default function ClientPortalAccess({ lang: initialLang = 'es', embedded = false, fromSystem = null }) {
   const [lang, setLang] = useState(initialLang === 'en' ? 'en' : 'es');
   const t = TEXT[lang];
   const [state, setState] = useState({ status: 'checking', client: null }); // checking | signed-out | signed-in | leaving
@@ -144,11 +149,13 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
   const signOut = async () => {
     try {
       await clientLogout();
-      // Pestaña abierta desde el sistema: con la sesión del cliente ya cerrada en el servidor, regresa al inicio del sistema.
-      if (fromSystem && !embedded) {
+      // Pestaña abierta desde el sistema (módulo o pantalla de inicio de sesión): con la sesión del cliente ya cerrada en el
+      // servidor, regresa a donde empezó.
+      const back = embedded ? null : portalReturnPath(fromSystem);
+      if (back) {
         forgetSystemOrigin();
         setState({ status: 'leaving', client: null });
-        window.location.replace(SYSTEM_HOME);
+        window.location.replace(back);
         return;
       }
       setMessage({ tone: 'info', text: t.signedOut });
@@ -183,7 +190,7 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
       {state.status === 'checking' ? (
         <p role="status" data-testid="portal-checking" className="text-sm text-slate-500">{t.checking}</p>
       ) : state.status === 'leaving' ? (
-        <p role="status" data-testid="portal-leaving" className="text-sm text-slate-500">{t.leaving}</p>
+        <p role="status" data-testid="portal-leaving" className="text-sm text-slate-500">{fromSystem === 'login' ? t.leavingLogin : t.leaving}</p>
       ) : handoff ? (
         <div data-testid="portal-handoff" className="text-left space-y-4">
           <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex items-start gap-3">

@@ -9,8 +9,9 @@ import './index.css';
 // independiente de la sesión interna). Cualquier otra ruta es la aplicación interna.
 const isClientPortal = /^\/portal\/?$/.test(window.location.pathname);
 if (isClientPortal) document.title = 'Portal del Cliente · Grupo Gerez';
-// Pestaña abierta desde el sistema (/portal?origen=sistema): al cerrar sesión regresa al inicio del sistema.
-const portalFromSystem = isClientPortal && takeSystemOrigin();
+// Pestaña abierta desde el sistema: /portal?origen=sistema (módulo «Portal del Cliente») regresa al inicio del sistema y
+// /portal?origen=login (pantalla de inicio de sesión) regresa a esa pantalla al cerrar sesión. Directo a /portal: se queda.
+const portalFromSystem = isClientPortal ? takeSystemOrigin() : null;
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

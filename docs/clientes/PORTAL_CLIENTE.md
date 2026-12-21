@@ -40,8 +40,12 @@ Ahora funciona así, de extremo a extremo:
      «Consultar mi estatus» usa el mismo inicio de sesión real (`POST /api/v1/portal/client/login` con CSRF): con la clave
      correcta, la misma pestaña pasa a `/portal` con la vista del cliente, sin sesión interna del sistema. Un error (clave
      incorrecta, 5 intentos, portal no disponible) se muestra en la pantalla con el mensaje del servidor. La clave se borra del
-     campo en cada intento y nunca se guarda en el navegador. Al «Cerrar sesión», el cliente se queda en su pantalla de acceso
-     de `/portal`.
+     campo en cada intento y nunca se guarda en el navegador.
+   - **Al «Cerrar sesión», regresa a la pantalla de inicio de sesión del sistema** (21 dic 2026, pedido del usuario): la
+     pestaña entra como `/portal?origen=login` (la marca se guarda solo en esa pestaña y la dirección queda `/portal`; también
+     vale después de recargar) y, cerrada la sesión del cliente en el servidor, va a `/?acceso=cliente`. Ahí se abre la
+     pestaña «Portal del cliente» con el aviso «Cerraste tu sesión del portal» y la dirección queda `/`. La dirección se
+     reemplaza, así que «Atrás» no vuelve al portal.
 6. **Pestaña interna «Portal del Cliente»:**
    - Muestra **solo el acceso del cliente**. Los avisos «Dirección para tus clientes» y «Vista previa interna» se quitaron a
      pedido del usuario (17 dic 2026). La dirección `/portal` aparece en Clientes al generar la clave.
@@ -56,8 +60,8 @@ Ahora funciona así, de extremo a extremo:
      vuelve al portal. Si el cierre falla (sin conexión), la pestaña no se va y muestra el error.
    - Al volver al módulo se comprueba si la sesión sigue activa. Si el cliente la cerró en la otra pestaña, regresa al
      formulario.
-   - En la dirección pública `/portal` (el cliente entra directo) la vista del cliente se abre en esa misma página y
-     «Cerrar sesión» lo deja en su pantalla de acceso: nunca se le manda al acceso interno del sistema.
+   - En la dirección pública `/portal` (el cliente entra directo, sin venir del sistema) la vista del cliente se abre en esa
+     misma página y «Cerrar sesión» lo deja en su pantalla de acceso: nunca se le manda al acceso interno del sistema.
 
 Los clientes importados de Excel y los creados en la ficha quedan con el portal **deshabilitado**. La clave se genera solo
 desde el panel, nunca en la importación.
@@ -188,7 +192,7 @@ existe el secreto. También lo hacen `SupplyFlow-Activate-Settings.ps1` y `Suppl
 | `tests/client_portal_access_http_check.py` (generar, regenerar, deshabilitar, idempotencia, Master Admin, login correcto e incorrecto, límite de intentos, alcance por cliente, cookies, cierre de sesiones; **solo base desechable**) | 59/59 |
 | `tests/client_portal_http_check.py` (endpoints de la vista previa interna, sin botón desde el 17 dic) | 14/14 |
 | `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil, «Cerrar sesión» que regresa al inicio del sistema) | 80/80 |
-| `tests/frontend/login_client_portal_ui_e2e.cjs` (pantalla de inicio `/`, pestaña «Portal del cliente»: sin `alert()`, clave incorrecta → 401 con el mensaje en pantalla y la clave borrada, clave correcta → `/portal` en la misma pestaña sin sesión interna, «Cerrar sesión» se queda en `/portal`, inglés, celular; **solo base desechable**) | 22/22 |
+| `tests/frontend/login_client_portal_ui_e2e.cjs` (pantalla de inicio `/`, pestaña «Portal del cliente»: sin `alert()`, clave incorrecta → 401 con el mensaje en pantalla y la clave borrada, clave correcta → `/portal` en la misma pestaña sin sesión interna, recarga, «Cerrar sesión» regresa a la pantalla de inicio con la pestaña del cliente y el aviso, entrada directa a `/portal` que se queda en su acceso, inglés, celular; **solo base desechable**) | 29/29 |
 | `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés, celular y regreso al inicio del sistema al cerrar sesión; **solo base desechable**) | 31/31 |
 
 ## Corrección incluida: límite de intentos del acceso interno
