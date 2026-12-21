@@ -32,6 +32,7 @@ import { getSession, endSession } from './apiAuth';
 import { filterMenu, firstAllowedTab, tabAllowed, readOnlyTab, unconfigured } from './roleAccess.mjs';
 import { SessionUserBadge } from './views/usersRoles/SessionUserBadge';
 import { confirmDiscard } from './views/catalog/unsavedGuard.mjs';
+import { loginOpensClientTab } from './views/portal/api';
 
 
 export default function App() {
@@ -187,7 +188,8 @@ export default function App() {
   };
 
   // 1. SI NO ESTÁ AUTENTICADO -> LOGIN
-  if (isAuthenticated === null) { return <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">Comprobando sesión segura...</div>; }
+  // Al volver del cierre de sesión del portal (/?acceso=cliente) solo el fondo oscuro, sin texto, hasta mostrar el inicio de sesión.
+  if (isAuthenticated === null) { return <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">{loginOpensClientTab() ? <span className="sr-only">Comprobando sesión segura...</span> : 'Comprobando sesión segura...'}</div>; }
   if (!isAuthenticated) {
     return <Login onLoginSuccess={handleLoginSuccess} lang={language} />;
   }

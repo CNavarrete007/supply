@@ -46,6 +46,10 @@ Ahora funciona así, de extremo a extremo:
      vale después de recargar) y, cerrada la sesión del cliente en el servidor, va a `/?acceso=cliente`. Ahí se abre la
      pestaña «Portal del cliente» con el aviso «Cerraste tu sesión del portal» y la dirección queda `/`. La dirección se
      reemplaza, así que «Atrás» no vuelve al portal.
+   - **Mientras se va no aparece la tarjeta del portal** (21 dic 2026, pedido del usuario): al cerrar sesión, la pestaña
+     muestra solo el fondo oscuro de la pantalla de inicio, sin «Regresando al inicio de sesión…» (el aviso queda solo para
+     lectores de pantalla). En `/?acceso=cliente` la comprobación de sesión del sistema tampoco muestra «Comprobando sesión
+     segura...». Lo mismo vale para la pestaña abierta desde el módulo interno al regresar al inicio del sistema.
 6. **Pestaña interna «Portal del Cliente»:**
    - Muestra **solo el acceso del cliente**. Los avisos «Dirección para tus clientes» y «Vista previa interna» se quitaron a
      pedido del usuario (17 dic 2026). La dirección `/portal` aparece en Clientes al generar la clave.
@@ -192,7 +196,7 @@ existe el secreto. También lo hacen `SupplyFlow-Activate-Settings.ps1` y `Suppl
 | `tests/client_portal_access_http_check.py` (generar, regenerar, deshabilitar, idempotencia, Master Admin, login correcto e incorrecto, límite de intentos, alcance por cliente, cookies, cierre de sesiones; **solo base desechable**) | 59/59 |
 | `tests/client_portal_http_check.py` (endpoints de la vista previa interna, sin botón desde el 17 dic) | 14/14 |
 | `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil, «Cerrar sesión» que regresa al inicio del sistema) | 80/80 |
-| `tests/frontend/login_client_portal_ui_e2e.cjs` (pantalla de inicio `/`, pestaña «Portal del cliente»: sin `alert()`, clave incorrecta → 401 con el mensaje en pantalla y la clave borrada, clave correcta → `/portal` en la misma pestaña sin sesión interna, recarga, «Cerrar sesión» regresa a la pantalla de inicio con la pestaña del cliente y el aviso, entrada directa a `/portal` que se queda en su acceso, inglés, celular; **solo base desechable**) | 29/29 |
+| `tests/frontend/login_client_portal_ui_e2e.cjs` (pantalla de inicio `/`, pestaña «Portal del cliente»: sin `alert()`, clave incorrecta → 401 con el mensaje en pantalla y la clave borrada, clave correcta → `/portal` en la misma pestaña sin sesión interna, recarga, «Cerrar sesión» regresa a la pantalla de inicio con la pestaña del cliente y el aviso —sin dibujar la tarjeta del portal ni textos de carga en el camino, comprobado con un observador en cada documento—, entrada directa a `/portal` que se queda en su acceso, inglés, celular; **solo base desechable**) | 32/32 |
 | `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés, celular y regreso al inicio del sistema al cerrar sesión; **solo base desechable**) | 31/31 |
 
 ## Corrección incluida: límite de intentos del acceso interno

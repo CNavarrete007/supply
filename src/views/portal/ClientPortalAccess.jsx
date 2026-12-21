@@ -165,6 +165,15 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
   };
   const sessionEnded = () => { setState({ status: 'signed-out', client: null }); setMessage({ tone: 'info', text: t.expired }); };
 
+  // Cerrada la sesión, la pestaña se va al sistema o al inicio de sesión: mientras carga se muestra solo el fondo oscuro de esas
+  // pantallas, sin la tarjeta del portal (21 dic 2026, pedido del usuario). El aviso queda para lectores de pantalla.
+  if (state.status === 'leaving') {
+    return (
+      <div data-testid="portal-leaving" role="status" className="min-h-screen bg-slate-950">
+        <span className="sr-only">{fromSystem === 'login' ? t.leavingLogin : t.leaving}</span>
+      </div>
+    );
+  }
   if (state.status === 'signed-in' && !embedded) {
     return <ClientPortal mode="client" lang={lang} onExit={signOut} onSessionEnd={sessionEnded} />;
   }
@@ -189,8 +198,6 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
 
       {state.status === 'checking' ? (
         <p role="status" data-testid="portal-checking" className="text-sm text-slate-500">{t.checking}</p>
-      ) : state.status === 'leaving' ? (
-        <p role="status" data-testid="portal-leaving" className="text-sm text-slate-500">{fromSystem === 'login' ? t.leavingLogin : t.leaving}</p>
       ) : handoff ? (
         <div data-testid="portal-handoff" className="text-left space-y-4">
           <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex items-start gap-3">

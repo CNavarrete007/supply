@@ -6,7 +6,9 @@
 // - Con la clave correcta (POST /api/v1/portal/client/login) la misma pestaña pasa a /portal?origen=login (la dirección queda /portal)
 //   con la vista del cliente (cookie sf_portal), sin sesión interna; aun después de recargar, «Cerrar sesión» cierra la sesión del
 //   cliente y REGRESA a la pantalla de inicio de sesión con la pestaña «Portal del cliente» abierta y «Cerraste tu sesión del portal»
-//   (21 dic 2026, pedido del usuario). Quien entra directo a /portal se sigue quedando en su pantalla de acceso.
+//   (21 dic 2026, pedido del usuario). Mientras se va, NO aparece la tarjeta del portal («Regresando al inicio de sesión…») ni el
+//   texto «Comprobando sesión segura...»: solo el fondo oscuro de la pantalla de inicio (observado en cada documento de la pestaña).
+//   Quien entra directo a /portal se sigue quedando en su pantalla de acceso.
 // Solo se permiten: inicio/cierre de sesión interno del administrador, acceso/cierre del cliente y generar/deshabilitar la clave del
 // cliente sintético elegido. Cualquier otra escritura se aborta y se reporta.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/login_client_portal_ui_e2e.cjs
@@ -59,6 +61,24 @@ const ALLOWED = [
   page.on('pageerror', e => jsErrors.push(String(e)));
   page.on('console', m => consoleLines.push(m.text()));
   page.on('dialog', d => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+  // Observador de la transición al cerrar sesión: cada documento de la pestaña informa lo que se llega a dibujar.
+  let watching = false; const seen = { card: [], leaving: [], checking: [] };
+  await page.exposeFunction('sfSeen', (what, v) => { if (watching && seen[what]) seen[what].push(v); });
+  await page.addInitScript(() => {
+    const report = (w, v) => { try { if (window.sfSeen) window.sfSeen(w, v); } catch { /* */ } };
+    const scan = () => {
+      if (!document.body) return;
+      if (document.querySelector('[data-testid="portal-login"]')) report('card', location.pathname + location.search);
+      const lv = document.querySelector('[data-testid="portal-leaving"]');
+      // fondo | elementos fuera del aviso para lectores de pantalla | texto del aviso (oculto a la vista)
+      if (lv) report('leaving', `${getComputedStyle(lv).backgroundColor}|${[...lv.children].filter(el => !el.classList.contains('sr-only')).length}|${lv.querySelector('.sr-only')?.textContent || ''}`);
+      const visible = [...document.body.querySelectorAll('*')].some(el => el.childElementCount === 0 && !el.classList.contains('sr-only')
+        && /Comprobando sesión segura|Regresando al inicio/.test(el.textContent || ''));
+      if (visible) report('checking', location.pathname + location.search);
+    };
+    new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
+    document.addEventListener('DOMContentLoaded', scan);
+  });
   const T = id => page.getByTestId(id);
   const shot = async n => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `login_portal_${n}.png`) }); };
   let chosen = null; let wasEnabled = true;
@@ -120,10 +140,17 @@ const ALLOWED = [
     check('al recargar /portal sigue la vista del cliente', new URL(page.url()).pathname === '/portal');
 
     const out = page.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
+    watching = true;
     await T('cp-exit').click();
     check('«Cerrar sesión» cierra la sesión del cliente (200)', (await out).status() === 200);
     await page.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
     await T('login-client-signed-out').waitFor({ timeout: 15000 });
+    await page.waitForTimeout(300);
+    watching = false;
+    check('al cerrar no aparece la tarjeta del portal («Regresando…»)', seen.card.length === 0, seen.card.join(', '));
+    check('al cerrar no aparece el texto «Comprobando sesión segura...» ni «Regresando…»', seen.checking.length === 0, seen.checking.join(', '));
+    check('mientras se va: solo el fondo oscuro (slate-950) y el aviso solo para lectores de pantalla', seen.leaving.length > 0
+      && seen.leaving.every(v => /^(rgb\(2, 6, 23\)|oklch\(0\.129 0\.042 264\.695\))\|0\|Sesión cerrada\. Regresando al inicio de sesión…$/.test(v)), seen.leaving.slice(0, 2).join(' ; '));
     check('regresa a la pantalla de inicio de sesión con la pestaña «Portal del cliente» abierta', await T('login-client-number').count() === 1
       && (await T('login-client-signed-out').innerText()).includes('Cerraste tu sesión del portal'));
     check('la dirección queda «/» (sin «?acceso») y se olvida el origen', new URL(page.url()).search === ''
