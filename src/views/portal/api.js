@@ -25,7 +25,9 @@ export const clientLogoUrl = client => `/api/v1/catalogs/clients/${seg(client)}/
 export const PORTAL_PATH = '/portal';
 // Origen de la pestaña del portal (se recuerda en esa pestaña con sessionStorage, solo una marca sin datos del cliente, y la
 // dirección se limpia para que quede /portal). Al «Cerrar sesión» la pestaña regresa a donde empezó:
-//  - /portal?origen=sistema: abierta desde el módulo interno «Portal del Cliente» → inicio del sistema (SYSTEM_HOME; 17 dic 2026).
+//  - /portal?origen=sistema: abierta desde el módulo interno «Portal del Cliente» → la pestaña se CIERRA y el navegador vuelve a la
+//    pestaña del sistema que la abrió, cuyo módulo regresa al formulario (21 dic 2026, pedido del usuario: «no me devuelve a la
+//    pestaña del sistema, si no abre otra pestaña»). Si el navegador no deja cerrarla, va al inicio del sistema (SYSTEM_HOME).
 //  - /portal?origen=login: el cliente entró desde la pestaña «Portal del cliente» de la pantalla de inicio de sesión del sistema →
 //    regresa a esa pantalla con la pestaña del cliente abierta (LOGIN_CLIENT_PATH; 21 dic 2026, pedido del usuario).
 // Un cliente que entra directo a /portal no tiene marca y se queda en su pantalla de acceso (no se le manda al acceso interno).
@@ -66,6 +68,32 @@ export function takeSystemOrigin() {
 export const portalReturnPath = origin => (origin === ORIGIN_LOGIN ? LOGIN_CLIENT_PATH : origin === ORIGIN_SYSTEM ? SYSTEM_HOME : null);
 export function forgetSystemOrigin() {
   try { window.sessionStorage.removeItem(ORIGIN_KEY); } catch { /* */ }
+}
+/** ¿La pestaña del portal se abrió desde el módulo interno? (al cerrar sesión se cierra en vez de navegar). */
+export const portalClosesOnSignOut = origin => origin === ORIGIN_SYSTEM;
+// Aviso entre pestañas del mismo navegador (BroadcastChannel, mismo origen): «se cerró la sesión del cliente». Solo lleva el tipo
+// de aviso y la pestaña que lo manda, ningún dato del cliente ni de la sesión. Lo escucha el módulo interno para volver al
+// formulario en cuanto la pestaña del portal cierra la sesión (sin esperar a que el usuario regrese a la pestaña).
+const SESSION_CHANNEL = 'sf-portal-session';
+const SIGNED_OUT = 'signed-out';
+const TAB_ID = Math.random().toString(36).slice(2);
+function openChannel() {
+  try { return typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : null; } catch { return null; }
+}
+export function announcePortalSignedOut() {
+  const channel = openChannel();
+  if (!channel) return;
+  try { channel.postMessage({ type: SIGNED_OUT, from: TAB_ID }); } catch { /* */ } finally { try { channel.close(); } catch { /* */ } }
+}
+/** Llama a callback cuando OTRA pestaña cierra la sesión del cliente. Devuelve la función para dejar de escuchar. */
+export function onPortalSignedOut(callback) {
+  const channel = openChannel();
+  if (!channel) return () => {};
+  channel.onmessage = event => {
+    const data = event?.data;
+    if (data && data.type === SIGNED_OUT && data.from !== TAB_ID) callback();
+  };
+  return () => { try { channel.close(); } catch { /* */ } };
 }
 /** Pantalla de inicio de sesión: ¿llegó del cierre de sesión del portal (/?acceso=cliente)? Solo lee la dirección. */
 export const loginOpensClientTab = () => {

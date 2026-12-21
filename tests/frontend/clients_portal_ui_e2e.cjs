@@ -207,23 +207,23 @@ const ALLOWED = [
     check('la clave no queda en el módulo', await T(page, 'portal-key').count() === 0 && !(await page.content()).includes(k5.body.key));
     check('«Abrir portal en otra pestaña» es un enlace a /portal (abierto desde el sistema) en pestaña nueva', await T(page, 'portal-handoff-open').getAttribute('href') === '/portal?origen=sistema' && await T(page, 'portal-handoff-open').getAttribute('target') === '_blank');
     await shot(page, '5_pestana_interna_abierta');
-    // «Cerrar sesión» en la pestaña abierta desde el sistema: cierra la sesión del cliente y la pestaña regresa al inicio del sistema.
+    // «Cerrar sesión» en la pestaña abierta desde el sistema (21 dic 2026): cierra la sesión del cliente, la pestaña SE CIERRA (el
+    // navegador vuelve a la pestaña del sistema) y el módulo regresa al formulario al instante, sin esperar a que se vuelva a él.
     const tabOut = tab.waitForResponse(r => /\/portal\/client\/logout$/.test(r.url()));
+    const tabClosed = tab.waitForEvent('close', { timeout: 15000 }).then(() => true, () => false);
+    const pagesOpen = context.pages().length;
+    const sysRequests = []; const onSysRequest = r => { if (r.frame()?.page() !== page) sysRequests.push(r.url()); };
+    context.on('request', onSysRequest);
     await T(tab, 'cp-exit').click();
     check('cerrar sesión en la otra pestaña → logout 200', (await tabOut).status() === 200);
-    await tab.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
-    const homeBtn = tab.locator('aside nav button').filter({ hasText: /Inicio y Dashboard$/ }).first();
-    await homeBtn.waitFor({ timeout: 20000 });
-    check('la pestaña regresa al inicio del sistema (/, «Inicio y Dashboard» activo)', new URL(tab.url()).pathname === '/' && new URL(tab.url()).search === ''
-      && /bg-\[#1a3868\]/.test(await homeBtn.getAttribute('class') || '') && await T(tab, 'client-portal').count() === 0 && await T(tab, 'portal-login').count() === 0, tab.url());
-    check('sin sesión del cliente (401) y sin la marca de la pestaña', (await tab.request.get(UI + '/api/v1/portal/client/session')).status() === 401
-      && await tab.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === null);
-    check('«Atrás» no regresa al portal (la dirección se reemplazó)', await tab.evaluate(() => history.length) === 1);
-    await shot(tab, '5_pestana_regresa_al_inicio');
-    await tab.close();
-    await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await T(page, 'portal-access-message').filter({ hasText: 'ya no está activa' }).waitFor({ timeout: 10000 });
-    check('al volver al módulo: sesión terminada y regresa al formulario', await T(page, 'portal-handoff').count() === 0 && await T(page, 'portal-submit').isVisible());
+    check('la pestaña del portal se cierra sola (no se queda abierta como otra pestaña del sistema)', await tabClosed && tab.isClosed() && context.pages().length === pagesOpen - 1);
+    context.off('request', onSysRequest);
+    check('la pestaña no navegó al sistema antes de cerrarse (sin cargar «/» ni /auth/me)', !sysRequests.some(u => /\/api\/v1\/auth\/me|:\d+\/(\?|$)/.test(u)), sysRequests.join(', '));
+    await T(page, 'portal-access-message').filter({ hasText: 'Se cerró la sesión del cliente en la pestaña del portal' }).waitFor({ timeout: 10000 });
+    check('el módulo (pestaña original) regresa al formulario sin evento «focus»', await T(page, 'portal-handoff').count() === 0 && await T(page, 'portal-submit').isVisible()
+      && await page.locator('nav button').filter({ hasText: /Portal del Cliente$/ }).count() > 0);
+    check('sin sesión del cliente (401)', (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+    await shot(page, '5_modulo_tras_cerrar_la_pestana');
     // Navegador que bloquea la pestaña nueva: se avisa y el enlace la abre.
     await page.evaluate(() => { window.open = () => null; });
     await T(page, 'portal-client').fill('QA01'); await T(page, 'portal-key').fill(k5.body.key);
@@ -237,12 +237,42 @@ const ALLOWED = [
     const tab2 = await tabEv2; tab2.on('pageerror', e => jsErrors.push(String(e)));
     await T(tab2, 'client-portal').waitFor({ timeout: 20000 });
     check('el botón abre el portal del cliente en otra pestaña', (await T(tab2, 'cp-session-client').innerText()).includes('QA01'));
-    await tab2.close(); await page.bringToFront();
+    // La pestaña abierta con el enlace también se cierra sola al «Cerrar sesión» y el módulo vuelve al formulario.
+    const tab2Closed = tab2.waitForEvent('close', { timeout: 15000 }).then(() => true, () => false);
+    await T(tab2, 'cp-exit').click();
+    check('la pestaña abierta con el enlace también se cierra sola al cerrar sesión', await tab2Closed && tab2.isClosed());
+    await T(page, 'portal-access-message').filter({ hasText: 'Se cerró la sesión del cliente en la pestaña del portal' }).waitFor({ timeout: 10000 });
+    check('y el módulo regresa al formulario', await T(page, 'portal-handoff').count() === 0 && await T(page, 'portal-submit').isVisible());
+    await page.bringToFront();
+    await T(page, 'portal-client').fill('QA01'); await T(page, 'portal-key').fill(k5.body.key);
+    const inLogin3 = page.waitForResponse(r => /\/portal\/client\/login$/.test(r.url()));
+    await T(page, 'portal-submit').click();
+    check('tercer acceso 200', (await inLogin3).status() === 200);
+    await T(page, 'portal-handoff-signout').waitFor();
     const hOut = page.waitForResponse(r => /\/portal\/client\/logout$/.test(r.url()));
     await T(page, 'portal-handoff-signout').click();
     check('«Cerrar sesión del cliente» desde el módulo → logout 200', (await hOut).status() === 200);
     await T(page, 'portal-access-message').filter({ hasText: 'Cerraste tu sesión' }).waitFor();
     check('después de cerrar: sin sesión del cliente (401)', (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+    // Respaldo: si el navegador no deja cerrar la pestaña (p. ej., se pegó la dirección en una pestaña con historial), va al
+    // inicio del sistema como antes.
+    const k5b = await adminWrite('POST', `/api/v1/catalogs/clients/${qa1.id}/portal/key`, {});
+    const fb = await context.newPage(); fb.on('pageerror', e => jsErrors.push(String(e)));
+    await fb.goto(UI + '/?view=dashboard'); await fb.locator('aside nav button').first().waitFor({ timeout: 20000 });
+    const fbIn = await fb.evaluate(async key => {
+      const c = await (await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' })).json();
+      const r = await fetch('/api/v1/portal/client/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-SF-CSRF': c.csrf_token }, body: JSON.stringify({ client: 'QA01', key }) });
+      return r.status;
+    }, k5b.body.key);
+    await fb.goto(UI + '/portal?origen=sistema'); await T(fb, 'client-portal').waitFor({ timeout: 20000 });
+    check('respaldo: pestaña con historial (el navegador no la deja cerrar) abierta en el portal', fbIn === 200 && await fb.evaluate(() => history.length) > 1, String(fbIn));
+    await T(fb, 'cp-exit').click();
+    await fb.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
+    const fbHome = fb.locator('aside nav button').filter({ hasText: /Inicio y Dashboard$/ }).first();
+    await fbHome.waitFor({ timeout: 20000 });
+    check('respaldo: la pestaña va al inicio del sistema («Inicio y Dashboard» activo) y sin la marca', !fb.isClosed() && new URL(fb.url()).pathname === '/'
+      && /bg-\[#1a3868\]/.test(await fbHome.getAttribute('class') || '') && await fb.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === null, fb.url());
+    await fb.close(); await page.bringToFront();
     const d5 = await adminWrite('POST', `/api/v1/catalogs/clients/${qa1.id}/portal/disable`, { reason: 'Fin de la prueba de la pestaña interna' });
     check('portal de QA01 deshabilitado de nuevo al terminar', d5.status === 200, String(d5.status));
     await page.reload(); await page.locator('nav button').filter({ hasText: /Portal del Cliente$/ }).first().waitFor({ timeout: 15000 });

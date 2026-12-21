@@ -10,14 +10,23 @@
 //   sesión recién creada) y el módulo muestra «abierto en otra pestaña» con «Abrir portal en otra pestaña» y «Cerrar sesión del
 //   cliente». Si el navegador bloquea la pestaña nueva, el botón (un enlace normal) la abre. Al volver al módulo se comprueba si la
 //   sesión sigue activa (p. ej., el cliente la cerró en la otra pestaña).
-// - La pestaña que abre el módulo es /portal?origen=sistema (17 dic 2026, pedido del usuario): su «Cerrar sesión» cierra la sesión del
-//   cliente y regresa al inicio del sistema (/). Si el cliente entró desde la pestaña «Portal del cliente» de la pantalla de inicio
+// - La pestaña que abre el módulo es /portal?origen=sistema: su «Cerrar sesión» cierra la sesión del cliente y la pestaña SE CIERRA,
+//   así el navegador vuelve a la pestaña del sistema que la abrió; el módulo se entera al instante (aviso entre pestañas) y regresa
+//   al formulario (21 dic 2026, pedido del usuario). Si el navegador no deja cerrarla, va al inicio del sistema (/), como antes.
+//   Al abrir el módulo, mientras se comprueba la sesión, no se muestra la tarjeta (21 dic 2026). Si el cliente entró desde la
+//   pestaña «Portal del cliente» de la pantalla de inicio
 //   de sesión del sistema (/portal?origen=login; 21 dic 2026, pedido del usuario), regresa a esa pantalla (/?acceso=cliente).
 //   Quien entra directo a /portal (el cliente) se queda en la pantalla de acceso.
 import React, { useEffect, useState } from 'react';
 import { Lock, KeyRound, Info, LogIn, ExternalLink, LogOut, CheckCircle2 } from 'lucide-react';
 import ClientPortal from '../ClientPortal';
-import { clientSession, clientLogin, clientLogout, PORTAL_FROM_SYSTEM_PATH, portalReturnPath, forgetSystemOrigin } from './api';
+import {
+  clientSession, clientLogin, clientLogout, PORTAL_FROM_SYSTEM_PATH, portalReturnPath, forgetSystemOrigin, portalClosesOnSignOut,
+  announcePortalSignedOut, onPortalSignedOut,
+} from './api';
+
+// Tiempo para que el navegador cierre la pestaña antes de usar el respaldo (ir al inicio del sistema).
+const CLOSE_FALLBACK_MS = 400;
 
 // Abre /portal en otra pestaña. Sin «noopener» en window.open para saber si el navegador la bloqueó (con «noopener» siempre
 // devuelve null); se corta el vínculo con esta pestaña en cuanto se abre.
@@ -53,9 +62,10 @@ const TEXT = {
     handoffBlocked: 'El navegador bloqueó la pestaña nueva. Usa «Abrir portal en otra pestaña».',
     openTab: 'Abrir portal en otra pestaña',
     signOutClient: 'Cerrar sesión del cliente',
-    leaving: 'Sesión cerrada. Regresando al inicio del sistema…',
+    leaving: 'Sesión cerrada. Regresando al sistema…',
     leavingLogin: 'Sesión cerrada. Regresando al inicio de sesión…',
     otherTabEnded: 'La sesión del cliente ya no está activa (se cerró en la otra pestaña o terminó).',
+    tabSignedOut: 'Se cerró la sesión del cliente en la pestaña del portal.',
   },
   en: {
     title: 'Customer Tracking Portal',
@@ -81,9 +91,10 @@ const TEXT = {
     handoffBlocked: 'The browser blocked the new tab. Use «Open portal in another tab».',
     openTab: 'Open portal in another tab',
     signOutClient: 'Sign out client',
-    leaving: 'Signed out. Returning to the system home…',
+    leaving: 'Signed out. Returning to the system…',
     leavingLogin: 'Signed out. Returning to the sign-in page…',
     otherTabEnded: 'The client session is no longer active (it was closed in the other tab or ended).',
+    tabSignedOut: 'The client session was signed out in the portal tab.',
   },
 };
 
@@ -127,6 +138,16 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
     return () => { window.removeEventListener('focus', recheck); document.removeEventListener('visibilitychange', recheck); };
   }, [handoff, t.otherTabEnded]);
 
+  // Módulo interno: la pestaña del portal avisa en cuanto cierra la sesión del cliente → de vuelta al formulario sin esperar.
+  useEffect(() => {
+    if (!embedded) return undefined;
+    return onPortalSignedOut(() => {
+      setState(prev => (prev.status === 'signed-in' || prev.status === 'checking' ? { status: 'signed-out', client: null } : prev));
+      setOpened(null);
+      setMessage({ tone: 'info', text: TEXT[lang].tabSignedOut });
+    });
+  }, [embedded, lang]);
+
   const submit = async e => {
     e.preventDefault();
     if (busy) return;
@@ -149,12 +170,19 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
   const signOut = async () => {
     try {
       await clientLogout();
+      announcePortalSignedOut();
       // Pestaña abierta desde el sistema (módulo o pantalla de inicio de sesión): con la sesión del cliente ya cerrada en el
-      // servidor, regresa a donde empezó.
+      // servidor, regresa a donde empezó. Desde el módulo, la pestaña se cierra (el navegador vuelve a la del sistema); si el
+      // navegador no lo permite, va al inicio del sistema.
       const back = embedded ? null : portalReturnPath(fromSystem);
       if (back) {
         forgetSystemOrigin();
         setState({ status: 'leaving', client: null });
+        if (portalClosesOnSignOut(fromSystem)) {
+          try { window.close(); } catch { /* el navegador no la deja cerrar: respaldo abajo */ }
+          window.setTimeout(() => { if (!window.closed) window.location.replace(back); }, CLOSE_FALLBACK_MS);
+          return;
+        }
         window.location.replace(back);
         return;
       }
@@ -175,6 +203,14 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
     return (
       <div data-testid={leaving ? 'portal-leaving' : 'portal-arriving'} role="status" className="min-h-screen bg-slate-950">
         <span className="sr-only">{leaving ? (fromSystem === 'login' ? t.leavingLogin : t.leaving) : t.checking}</span>
+      </div>
+    );
+  }
+  // Módulo interno: mientras se comprueba la sesión, solo el espacio de la pestaña (sin la tarjeta; 21 dic 2026, pedido del usuario).
+  if (state.status === 'checking' && embedded) {
+    return (
+      <div data-testid="portal-module-checking" role="status" className="w-full min-h-[calc(100vh-5rem)]">
+        <span className="sr-only">{t.checking}</span>
       </div>
     );
   }

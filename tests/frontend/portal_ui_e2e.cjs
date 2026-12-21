@@ -34,6 +34,16 @@ const ALLOWED = [
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 2200 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   const page = await context.newPage();
+  // Transición al abrir el módulo: anota si llegó a verse la tarjeta del portal con «Comprobando sesión segura...» (antes de
+  // 21 dic 2026 aparecía un momento) y si se usó el espacio vacío de la comprobación.
+  await page.addInitScript(() => {
+    window.__sfModule = { cardChecking: 0, blankChecking: 0 };
+    const look = () => {
+      if (document.querySelector('[data-testid="portal-login"] [data-testid="portal-checking"]')) window.__sfModule.cardChecking += 1;
+      if (document.querySelector('[data-testid="portal-module-checking"]')) window.__sfModule.blankChecking += 1;
+    };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+  });
   const jsErrors = []; page.on('pageerror', e => jsErrors.push(String(e)));
   const consoleLines = []; page.on('console', m => consoleLines.push(m.text()));
   const blocked = []; const bodies = []; const tabPaths = [];
@@ -66,6 +76,9 @@ const ALLOWED = [
     await page.locator('nav button').filter({ hasText: /Portal del Cliente$/ }).click();
     await T(page, 'portal-access-badge').waitFor();
     await T(page, 'portal-submit').waitFor();
+    const seenModule = await page.evaluate(() => window.__sfModule);
+    check('al abrir el módulo no aparece la tarjeta del portal mientras se comprueba la sesión (solo el espacio vacío)', seenModule.cardChecking === 0 && seenModule.blankChecking > 0
+      && await T(page, 'portal-module-checking').count() === 0, JSON.stringify(seenModule));
     check('módulo: insignia «Acceso seguro de clientes» y sin aviso genérico', (await T(page, 'portal-access-badge').innerText()).includes('Acceso seguro') && !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
     check('módulo: sin los avisos «Dirección para tus clientes» ni «Vista previa interna»', await T(page, 'portal-public-address').count() === 0 && await T(page, 'portal-preview-open').count() === 0
       && !/Dirección para tus clientes|Vista previa interna|Abrir vista previa/.test(await page.locator('main').innerText()));
@@ -164,15 +177,17 @@ const ALLOWED = [
     await tab.setViewportSize({ width: 390, height: 900 });
     check('móvil: la vista del cliente sin desbordamiento horizontal', await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     const out = tab.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
+    const tabClosed = tab.waitForEvent('close', { timeout: 15000 }).then(() => true, () => false);
+    const pagesOpen = context.pages().length;
     await T(tab, 'cp-exit').click();
     check('«Sign out» en la pestaña del cliente cierra la sesión (200)', (await out).status() === 200);
-    await tab.waitForURL(u => new URL(u).pathname === '/', { timeout: 15000 });
-    await tab.locator('aside nav button').first().waitFor({ timeout: 20000 });
-    check('la pestaña abierta desde el sistema regresa al inicio del sistema (/)', new URL(tab.url()).pathname === '/' && await T(tab, 'client-portal').count() === 0
-      && (await tab.request.get(UI + '/api/v1/portal/client/session')).status() === 401, tab.url());
-    await page.setViewportSize({ width: 390, height: 900 });
-    await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    check('la pestaña abierta desde el sistema se cierra sola (no se queda como otra pestaña del sistema)', await tabClosed && tab.isClosed() && context.pages().length === pagesOpen - 1);
+    check('sin sesión del cliente después de cerrar (401)', (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+    // Sin evento «focus»: el módulo se entera por el aviso entre pestañas y regresa al formulario.
     await T(page, 'portal-submit').waitFor({ timeout: 10000 });
+    check('el módulo regresa al formulario al instante con «Se cerró la sesión del cliente…»', await T(page, 'portal-handoff').count() === 0
+      && (await T(page, 'portal-access-message').innerText()).includes('Se cerró la sesión del cliente en la pestaña del portal'));
+    await page.setViewportSize({ width: 390, height: 900 });
     check('móvil: el módulo vuelve al acceso y sin desbordamiento horizontal', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   } catch (err) {
     check('ejecución sin excepciones', false, String(err).slice(0, 400));

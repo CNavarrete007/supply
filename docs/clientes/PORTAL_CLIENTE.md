@@ -49,7 +49,7 @@ Ahora funciona así, de extremo a extremo:
    - **Mientras se va no aparece la tarjeta del portal** (21 dic 2026, pedido del usuario): al cerrar sesión, la pestaña
      muestra solo el fondo oscuro de la pantalla de inicio, sin «Regresando al inicio de sesión…» (el aviso queda solo para
      lectores de pantalla). En `/?acceso=cliente` la comprobación de sesión del sistema tampoco muestra «Comprobando sesión
-     segura...». Lo mismo vale para la pestaña abierta desde el módulo interno al regresar al inicio del sistema.
+     segura...». Lo mismo vale para la pestaña abierta desde el módulo interno mientras se cierra.
    - **Al entrar tampoco aparece la tarjeta del portal** (21 dic 2026, pedido del usuario): una pestaña que viene del sistema
      (inicio de sesión o módulo interno), mientras comprueba la sesión del portal —también al recargar—, muestra solo el fondo
      oscuro y después la vista del cliente, sin la tarjeta «Portal de seguimiento del cliente» ni «Comprobando sesión
@@ -57,17 +57,27 @@ Ahora funciona así, de extremo a extremo:
 6. **Pestaña interna «Portal del Cliente»:**
    - Muestra **solo el acceso del cliente**. Los avisos «Dirección para tus clientes» y «Vista previa interna» se quitaron a
      pedido del usuario (17 dic 2026). La dirección `/portal` aparece en Clientes al generar la clave.
+   - **Al abrir el módulo no aparece un momento la tarjeta del portal** (21 dic 2026, pedido del usuario): mientras se
+     comprueba si hay una sesión del cliente, el módulo deja su espacio vacío («Comprobando sesión segura...» queda solo para
+     lectores de pantalla) y después muestra el formulario o «abierto en otra pestaña».
    - **Al ingresar número y clave, el portal se abre en otra pestaña del navegador** (`/portal`) y no dentro del módulo
      (17 dic 2026, pedido del usuario). El módulo muestra «Portal del cliente abierto en otra pestaña» con el cliente, y dos
      botones: **Abrir portal en otra pestaña** y **Cerrar sesión del cliente**.
    - Si el navegador bloquea la pestaña nueva, el módulo lo avisa y el botón la abre.
    - La pestaña que abre el módulo es `/portal?origen=sistema`; al cargar, la marca se guarda solo en esa pestaña
      (`sessionStorage`, sin datos del cliente) y la dirección queda `/portal`.
-   - **«Cerrar sesión» en esa pestaña cierra la sesión del cliente en el servidor y la pestaña regresa al inicio del
-     sistema** (`/`, «Inicio y Dashboard»; 17 dic 2026, pedido del usuario). La dirección se reemplaza, así que «Atrás» no
-     vuelve al portal. Si el cierre falla (sin conexión), la pestaña no se va y muestra el error.
-   - Al volver al módulo se comprueba si la sesión sigue activa. Si el cliente la cerró en la otra pestaña, regresa al
-     formulario.
+   - **«Cerrar sesión» en esa pestaña cierra la sesión del cliente en el servidor y la pestaña SE CIERRA** (21 dic 2026,
+     pedido del usuario: «al cerrar no me devuelve a la pestaña del sistema, si no abre otra pestaña y se mantiene ahí»). El
+     navegador vuelve a la pestaña del sistema que la abrió y el módulo regresa **al instante** al formulario con el aviso
+     «Se cerró la sesión del cliente en la pestaña del portal.»: la pestaña del portal avisa a las demás pestañas del mismo
+     navegador con `BroadcastChannel` (`sf-portal-session`; solo el tipo de aviso, sin datos del cliente ni de la sesión).
+     Vale también para la pestaña abierta con el botón «Abrir portal en otra pestaña». Mientras se cierra solo se ve el fondo
+     oscuro.
+   - **Respaldo:** si el navegador no deja cerrar la pestaña (p. ej., alguien pegó `/portal?origen=sistema` en una pestaña
+     que ya tenía historial), a los 0.4 s va al inicio del sistema (`/`, «Inicio y Dashboard»), como antes. Si el cierre de
+     sesión falla (sin conexión), la pestaña no se cierra ni se va y muestra el error.
+   - Al volver al módulo también se comprueba si la sesión sigue activa (p. ej., terminó por tiempo). Si ya no lo está,
+     regresa al formulario.
    - En la dirección pública `/portal` (el cliente entra directo, sin venir del sistema) la vista del cliente se abre en esa
      misma página y «Cerrar sesión» lo deja en su pantalla de acceso: nunca se le manda al acceso interno del sistema.
 
@@ -199,9 +209,9 @@ existe el secreto. También lo hacen `SupplyFlow-Activate-Settings.ps1` y `Suppl
 | `tests/portal_contract_check.py` (permisos PHP = `provision.py`, columnas usadas, sin DELETE, Argon2id sin vencimiento, overlay, rutas, script y arranque; estático) | 28/28 |
 | `tests/client_portal_access_http_check.py` (generar, regenerar, deshabilitar, idempotencia, Master Admin, login correcto e incorrecto, límite de intentos, alcance por cliente, cookies, cierre de sesiones; **solo base desechable**) | 59/59 |
 | `tests/client_portal_http_check.py` (endpoints de la vista previa interna, sin botón desde el 17 dic) | 14/14 |
-| `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil, «Cerrar sesión» que regresa al inicio del sistema) | 80/80 |
+| `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil, «Cerrar sesión» que cierra la pestaña del portal —también la abierta con el enlace— y regresa el módulo al formulario sin evento «focus», respaldo al inicio del sistema si el navegador no deja cerrarla) | 85/85 |
 | `tests/frontend/login_client_portal_ui_e2e.cjs` (pantalla de inicio `/`, pestaña «Portal del cliente»: sin `alert()`, clave incorrecta → 401 con el mensaje en pantalla y la clave borrada, clave correcta → `/portal` en la misma pestaña sin sesión interna, recarga, «Cerrar sesión» regresa a la pantalla de inicio con la pestaña del cliente y el aviso —sin dibujar la tarjeta del portal ni textos de carga en el camino, al entrar, al recargar ni al salir, comprobado con un observador en cada documento—, entrada directa a `/portal` que se queda en su acceso, inglés, celular; **solo base desechable**) | 35/35 |
-| `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés, celular y regreso al inicio del sistema al cerrar sesión; **solo base desechable**) | 31/31 |
+| `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés, celular; al abrir el módulo no aparece la tarjeta mientras se comprueba la sesión —observador—; «Cerrar sesión» cierra la pestaña y el módulo vuelve al formulario al instante; **solo base desechable**) | 34/34 |
 
 ## Corrección incluida: límite de intentos del acceso interno
 
