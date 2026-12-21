@@ -1,0 +1,146 @@
+// Pantalla de inicio de sesión · pestaña «Portal del cliente» con el acceso REAL (21 dic 2026: reemplaza el alert() antiguo
+// «El portal de clientes aún no tiene autenticación en esta versión local») · E2E de interfaz (Chromium) contra Vite + API + MariaDB
+// SINTÉTICAS (SF_SYNTHETIC_WRITES=1: genera una clave del portal para un cliente sintético y, al terminar, la deja como estaba).
+// - Sin sesión interna: la pestaña «Portal del cliente» de «/» ya no muestra ningún alert(); una clave incorrecta responde 401 con el
+//   mensaje genérico del servidor en la pantalla, la clave se borra del campo y no se sale de «/».
+// - Con la clave correcta (POST /api/v1/portal/client/login) la misma pestaña pasa a /portal con la vista del cliente (cookie sf_portal),
+//   sin sesión interna; «Cerrar sesión» cierra la sesión del cliente y lo deja en su pantalla de acceso de /portal.
+// Solo se permiten: inicio/cierre de sesión interno del administrador, acceso/cierre del cliente y generar/deshabilitar la clave del
+// cliente sintético elegido. Cualquier otra escritura se aborta y se reporta.
+// Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/login_client_portal_ui_e2e.cjs
+const { chromium } = require('playwright');
+const { stubBell } = require('./_bell_stub.cjs');
+const path = require('path');
+const crypto = require('crypto');
+
+const UI = (process.env.SF_UI || 'http://127.0.0.1:5173').replace(/\/$/, '');
+const PASSWORD = process.env.SF_QA_PASSWORD || '';
+const SHOTS = process.env.SF_SHOTS || '';
+if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(UI) || !PASSWORD || process.env.SF_SYNTHETIC_WRITES !== '1') {
+  console.error('BLOCKED: solo UI local con base sintética, SF_QA_PASSWORD y SF_SYNTHETIC_WRITES=1.'); process.exit(2);
+}
+const results = [];
+const check = (name, ok, detail = '') => results.push([name, !!ok, detail]);
+const WRONG_KEY = 'clave-sintetica-login-QA';
+const ALLOWED = [
+  ['POST', /^\/api\/v1\/auth\/(login|logout)$/],
+  ['POST', /^\/api\/v1\/portal\/client\/(login|logout)$/],
+  ['POST', /^\/api\/v1\/catalogs\/clients\/[0-9a-f-]{36}\/portal\/(key|disable)$/],
+];
+
+(async () => {
+  const browser = await chromium.launch();
+  const blocked = []; const bodies = []; const jsErrors = []; const consoleLines = []; const dialogs = [];
+  const guard = async ctx => {
+    await ctx.route('**/api/**', route => {
+      const r = route.request(); const p = new URL(r.url()).pathname;
+      if (r.postData()) bodies.push(r.postData());
+      if (r.method() === 'GET' || ALLOWED.some(([m, re]) => m === r.method() && re.test(p))) return route.continue();
+      blocked.push(`${r.method()} ${p}`); return route.abort('blockedbyclient');
+    });
+    await stubBell(ctx);
+  };
+  // Administrador (contexto propio): elige un cliente sintético activo y le genera la clave.
+  const admin = await browser.newContext();
+  await guard(admin);
+  const ap = await admin.newPage();
+  const api = async p => (await ap.request.get(UI + p)).json();
+  const adminWrite = async (p, data) => {
+    const csrf = (await (await ap.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
+    const r = await ap.request.post(UI + p, { headers: { 'Content-Type': 'application/json', 'X-SF-CSRF': csrf, 'Idempotency-Key': crypto.randomUUID() }, data });
+    return { status: r.status(), body: await r.json().catch(() => ({})) };
+  };
+  // Cliente: navegador sin sesión interna.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+  await guard(context);
+  const page = await context.newPage();
+  page.on('pageerror', e => jsErrors.push(String(e)));
+  page.on('console', m => consoleLines.push(m.text()));
+  page.on('dialog', d => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+  const T = id => page.getByTestId(id);
+  const shot = async n => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `login_portal_${n}.png`) }); };
+  let chosen = null; let wasEnabled = true;
+  try {
+    await ap.goto(UI + '/');
+    await ap.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');
+    await ap.locator('input[type=password]').fill(PASSWORD);
+    await ap.locator('button[type=submit]').click();
+    await ap.locator('nav button').first().waitFor({ timeout: 20000 });
+    const list = await api('/api/v1/portal/preview/clients');
+    for (const c of list.items || []) {
+      const detail = await api(`/api/v1/catalogs/clients/${c.id}`);
+      if (detail.item?.status === 'active') { chosen = c; break; }
+    }
+    check('hay un cliente sintético activo', !!chosen);
+    wasEnabled = !!(await api(`/api/v1/catalogs/clients/${chosen.id}/portal`)).item?.portal_enabled;
+    const k = await adminWrite(`/api/v1/catalogs/clients/${chosen.id}/portal/key`, {});
+    check('clave del portal generada para el cliente sintético (201)', k.status === 201 && /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(k.body.key || ''), String(k.status));
+
+    // ---- Pantalla de inicio de sesión, pestaña «Portal del cliente» ----
+    await page.goto(UI + '/');
+    await T('login-tab-client').click();
+    await T('login-client-submit').waitFor();
+    check('pestaña «Portal del cliente» con número, clave y botón', await T('login-client-number').count() === 1 && await T('login-client-key').count() === 1
+      && (await T('login-client-submit').innerText()).includes('Consultar mi estatus'));
+    check('sin sesión interna ni del portal al empezar', (await page.request.get(UI + '/api/v1/auth/me')).status() === 401
+      && (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+    await shot('1_pestana');
+
+    await T('login-client-number').fill(chosen.code);
+    await T('login-client-key').fill(WRONG_KEY);
+    const bad = page.waitForResponse(r => /\/api\/v1\/portal\/client\/login$/.test(r.url()));
+    await T('login-client-submit').click();
+    check('clave incorrecta → 401 en POST /api/v1/portal/client/login', (await bad).status() === 401);
+    await T('login-client-error').waitFor();
+    check('mensaje genérico del servidor en la pantalla (sin alert())', (await T('login-client-error').innerText()).includes('Número de cliente o clave incorrectos') && dialogs.length === 0, dialogs.join(' | '));
+    check('la clave se borra del campo y se queda en «/»', await T('login-client-key').inputValue() === '' && new URL(page.url()).pathname === '/');
+    check('la clave incorrecta solo viaja en el inicio de sesión y no aparece en consola', bodies.filter(b => b.includes(WRONG_KEY)).length === 1 && !consoleLines.some(l => l.includes(WRONG_KEY)));
+    await shot('2_clave_incorrecta');
+
+    await T('login-client-key').fill(k.body.key);
+    check('al escribir de nuevo se quita el mensaje de error', await T('login-client-error').count() === 0);
+    const good = page.waitForResponse(r => /\/api\/v1\/portal\/client\/login$/.test(r.url()));
+    await T('login-client-submit').click();
+    check('clave correcta → 200', (await good).status() === 200);
+    await page.waitForURL(u => new URL(u).pathname === '/portal', { timeout: 15000 });
+    await T('client-portal').waitFor({ timeout: 20000 });
+    check('la misma pestaña pasa a /portal con la vista del cliente', (await T('cp-session-client').innerText()).includes(chosen.code));
+    const me = await (await page.request.get(UI + '/api/v1/portal/client/me')).json();
+    check('la sesión del portal es la del cliente elegido (/portal/client/me)', me?.client?.code === chosen.code, JSON.stringify(me?.client || {}).slice(0, 160));
+    check('sin sesión interna: el acceso del cliente no abre el sistema', (await page.request.get(UI + '/api/v1/auth/me')).status() === 401);
+    check('la clave correcta solo viajó en el inicio de sesión y no está en consola', bodies.filter(b => b.includes(k.body.key)).length === 1 && !consoleLines.some(l => l.includes(k.body.key)));
+    await shot('3_portal');
+
+    const out = page.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
+    await T('cp-exit').click();
+    check('«Cerrar sesión» cierra la sesión del cliente (200)', (await out).status() === 200);
+    await T('portal-login').waitFor({ timeout: 15000 });
+    check('el cliente se queda en su pantalla de acceso de /portal (no el acceso interno)', new URL(page.url()).pathname === '/portal' && await page.locator('input[type=email]').count() === 0
+      && (await page.request.get(UI + '/api/v1/portal/client/session')).status() === 401);
+
+    // ---- Inglés y móvil ----
+    await page.goto(UI + '/');
+    await page.getByRole('button', { name: /English/ }).click();
+    await T('login-tab-client').click();
+    check('inglés: «Check My Status»', (await T('login-client-submit').innerText()).includes('Check My Status'));
+    await page.setViewportSize({ width: 390, height: 900 });
+    check('móvil: la pantalla de acceso sin desbordamiento horizontal', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    check('ningún alert() en todo el flujo', dialogs.length === 0, dialogs.join(' | '));
+  } catch (err) {
+    check('ejecución sin excepciones', false, String(err).slice(0, 400));
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'login_portal_zz_error.png') }).catch(() => {});
+  } finally {
+    if (chosen && !wasEnabled) {
+      const d = await adminWrite(`/api/v1/catalogs/clients/${chosen.id}/portal/disable`, { reason: 'Fin de la prueba UI del acceso del cliente' }).catch(() => ({ status: 0 }));
+      check('el portal del cliente sintético vuelve a quedar deshabilitado', d.status === 200, String(d.status));
+    }
+    check('ninguna otra escritura a la API', blocked.length === 0, blocked.join(', '));
+    check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 400));
+    await browser.close();
+  }
+  const w = Math.max(...results.map(x => x[0].length));
+  for (const [nm, ok, dd] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${nm.padEnd(w)}  ${ok ? '' : dd}`);
+  const failed = results.filter(x => !x[1]).length;
+  console.log(`\nAcceso del cliente desde la pantalla de inicio (UI): ${results.length - failed}/${results.length} PASS`);
+  process.exit(failed ? 1 : 0);
+})();

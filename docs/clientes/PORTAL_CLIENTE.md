@@ -35,6 +35,13 @@ Ahora funciona así, de extremo a extremo:
    - Botón «Cerrar sesión».
    - La vista se adapta a celular y tableta (17 dic 2026): cabecera, métricas, etapas y documentos se acomodan sin desplazamiento
      horizontal.
+   - **También desde la pantalla de inicio de sesión del sistema** (`/`, pestaña «Portal del cliente»; 21 dic 2026). Antes esa
+     pestaña mostraba un `alert()` antiguo: «El portal de clientes aún no tiene autenticación en esta versión local». Ahora
+     «Consultar mi estatus» usa el mismo inicio de sesión real (`POST /api/v1/portal/client/login` con CSRF): con la clave
+     correcta, la misma pestaña pasa a `/portal` con la vista del cliente, sin sesión interna del sistema. Un error (clave
+     incorrecta, 5 intentos, portal no disponible) se muestra en la pantalla con el mensaje del servidor. La clave se borra del
+     campo en cada intento y nunca se guarda en el navegador. Al «Cerrar sesión», el cliente se queda en su pantalla de acceso
+     de `/portal`.
 6. **Pestaña interna «Portal del Cliente»:**
    - Muestra **solo el acceso del cliente**. Los avisos «Dirección para tus clientes» y «Vista previa interna» se quitaron a
      pedido del usuario (17 dic 2026). La dirección `/portal` aparece en Clientes al generar la clave.
@@ -181,6 +188,7 @@ existe el secreto. También lo hacen `SupplyFlow-Activate-Settings.ps1` y `Suppl
 | `tests/client_portal_access_http_check.py` (generar, regenerar, deshabilitar, idempotencia, Master Admin, login correcto e incorrecto, límite de intentos, alcance por cliente, cookies, cierre de sesiones; **solo base desechable**) | 59/59 |
 | `tests/client_portal_http_check.py` (endpoints de la vista previa interna, sin botón desde el 17 dic) | 14/14 |
 | `tests/frontend/clients_portal_ui_e2e.cjs` (panel, clave mostrada una vez, `/portal`, regenerar cierra la sesión, deshabilitar, pestaña interna que abre el portal en otra pestaña —también con la pestaña bloqueada—, eliminación e importación, móvil, «Cerrar sesión» que regresa al inicio del sistema) | 80/80 |
+| `tests/frontend/login_client_portal_ui_e2e.cjs` (pantalla de inicio `/`, pestaña «Portal del cliente»: sin `alert()`, clave incorrecta → 401 con el mensaje en pantalla y la clave borrada, clave correcta → `/portal` en la misma pestaña sin sesión interna, «Cerrar sesión» se queda en `/portal`, inglés, celular; **solo base desechable**) | 22/22 |
 | `tests/frontend/portal_ui_e2e.cjs` (módulo sin avisos, acceso fallido, acceso correcto que abre la pestaña del cliente y vista del cliente comparada con el servidor: métricas, etapas, documentos, fotografías, firma, inglés, celular y regreso al inicio del sistema al cerrar sesión; **solo base desechable**) | 31/31 |
 
 ## Corrección incluida: límite de intentos del acceso interno
