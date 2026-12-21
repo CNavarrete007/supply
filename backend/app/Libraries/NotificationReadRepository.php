@@ -14,12 +14,36 @@ use RuntimeException;
  * y marcar como leídas lo hace NotificationWriteRepository (cuenta notifywrite); aquí no se escribe nada.
  *
  * Solo eventos (17 dic 2026): los avisos de pantalla guardados antes (session.*) ya no se muestran ni se cuentan; las filas siguen
- * en MariaDB (no se borra nada). Ver VISIBLE.
+ * en MariaDB (no se borra nada). Ver visible().
+ *
+ * Solo registrar, actualizar y eliminar (21 dic 2026): las notificaciones nuevas llevan su tipo (action.<área>.<create|update|delete>);
+ * de las anteriores (action.<área>) solo se muestran y cuentan las de registrar, actualizar y eliminar, reconocidas por el título
+ * (ActionNoticeRules::LEGACY_*). Las de acciones de flujo siguen en MariaDB pero no se muestran. Cada elemento trae «kind».
  */
 final class NotificationReadRepository
 {
-    /** Condición SQL de las notificaciones que muestra y cuenta la campana (lista, pulso y resúmenes deben usar la misma). */
-    public const VISIBLE = "notification_type NOT LIKE 'session.%'";
+    /**
+     * Condición SQL de las notificaciones que muestra y cuenta la campana (lista, pulso y resúmenes deben usar la misma). $a = alias de
+     * la tabla notifications con punto («n.») cuando la consulta une otras tablas.
+     */
+    public static function visible(string $a = ''): string
+    {
+        return "{$a}notification_type NOT LIKE 'session.%' AND ({$a}notification_type NOT LIKE 'action.%' OR {$a}notification_type LIKE 'action.%.%'"
+            . " OR ({$a}title REGEXP '" . ActionNoticeRules::LEGACY_CRUD_REGEXP . "' AND {$a}title NOT REGEXP '" . ActionNoticeRules::LEGACY_SILENT_REGEXP . "'))";
+    }
+
+    /** Tipo de la notificación para la campana: create | update | delete (las de acción) o null (avisos de flujo). */
+    public static function kindOf(string $type, string $title): ?string
+    {
+        if (! str_starts_with($type, 'action.')) {
+            return null;
+        }
+        $parts = explode('.', $type);
+        if (count($parts) >= 3) {
+            return array_key_exists($parts[2], ActionNoticeRules::KINDS) ? $parts[2] : null;
+        }
+        return ActionNoticeRules::legacyKind($title);
+    }
 
     /** Documento ligado a una notificación de petición (action.*) → tabla con su folio (campana en tiempo real, 17 dic 2026). */
     private const FOLIO_TABLES = [
@@ -53,7 +77,7 @@ final class NotificationReadRepository
      */
     public function pulse(int $org, int $user): array
     {
-        $c = $this->rows('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread,MAX(created_at) AS latest FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . self::VISIBLE, [$org, $user])[0] ?? [];
+        $c = $this->rows('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread,MAX(created_at) AS latest FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . self::visible(), [$org, $user])[0] ?? [];
         return ['summary' => ['total' => (int) ($c['total'] ?? 0), 'unread' => (int) ($c['unread'] ?? 0)], 'latest' => $c['latest'] ?? null];
     }
 
@@ -99,7 +123,7 @@ final class NotificationReadRepository
     /** @param array{status:string,page:int,page_size:int} $f */
     public function mine(int $org, int $user, array $f): array
     {
-        $where = 'n.organization_id=? AND n.recipient_user_id=? AND n.' . self::VISIBLE;
+        $where = 'n.organization_id=? AND n.recipient_user_id=? AND ' . self::visible('n.');
         $binds = [$org, $user];
         $counts = $this->rows("SELECT COUNT(*) AS total,COALESCE(SUM(n.is_read=0),0) AS unread FROM notifications n WHERE {$where}", $binds)[0] ?? [];
         if ($f['status'] === 'unread') {
@@ -123,7 +147,7 @@ final class NotificationReadRepository
             $binds
         );
         $out = array_map(static fn ($x) => [
-            'id' => $x['id'], 'type' => $x['type'], 'title' => $x['title'], 'message' => $x['message'], 'created_at' => $x['created_at'],
+            'id' => $x['id'], 'type' => $x['type'], 'kind' => self::kindOf((string) $x['type'], (string) $x['title']), 'title' => $x['title'], 'message' => $x['message'], 'created_at' => $x['created_at'],
             'is_read' => (bool) $x['is_read'], 'read_at' => $x['read_at'], 'sender_name' => $x['sender_name'],
             'entity' => $x['entity_kind'] === null ? null : ['kind' => $x['entity_kind'], 'id' => $x['entity_id'], 'folio' => $x['entity_folio']],
         ], $items);

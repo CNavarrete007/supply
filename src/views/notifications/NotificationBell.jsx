@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getNotifications, getPulse, getWriteStatus, markRead, onOtherTabs } from './api';
-import { applyRead, badgeCount, badgeText, entityLabel, entityModule, groupByDay, isSessionNotice, noticeOrigin, noticeTone, originText, timeText } from './model.mjs';
+import { actionKind, actionKindClass, actionKindLabel, applyRead, badgeCount, badgeText, entityLabel, entityModule, groupByDay, isSessionNotice, noticeOrigin, noticeTone, originText, timeText } from './model.mjs';
 
 const PAGE = 10;
 /**
@@ -17,6 +17,10 @@ const PULSE_MS = 3000;
  * Solo lo necesario (17 dic 2026): muestra únicamente eventos guardados por el servidor — lo que guardaste, diste de alta o eliminaste
  * (action.*) y los avisos de flujo dirigidos a ti. Los mensajes de las pantallas son avisos temporales en la esquina (ScreenToasts) y
  * cambiar de pestaña o tarjeta no notifica nada.
+ *
+ * Solo registrar, actualizar y eliminar (21 dic 2026, pedido del usuario): cada notificación de una petición lleva su tipo (Registro,
+ * Actualización o Eliminación) y su módulo; autorizar, revisar, emitir, enviar, decidir, cancelar, la clave del portal, bloquear o
+ * activar usuarios y cambiar la contraseña ya no notifican (siguen mostrando su aviso temporal en la esquina).
  */
 export function NotificationBell({ language = 'es', onNavigate }) {
   const es = language === 'es';
@@ -229,6 +233,7 @@ export function NotificationBell({ language = 'es', onNavigate }) {
                     data-testid="nb-item"
                     data-read={n.is_read ? '1' : '0'}
                     data-kind={noticeOrigin(n)}
+                    data-action={actionKind(n) || ''}
                     className={`p-2 rounded-xl border ${n.is_read ? 'bg-slate-50 border-slate-100 opacity-75' : 'bg-blue-50/50 border-blue-100'}`}
                   >
                     <div className="flex justify-between items-start gap-2">
@@ -236,6 +241,11 @@ export function NotificationBell({ language = 'es', onNavigate }) {
                         {isSessionNotice(n) || noticeOrigin(n) === 'action'
                           ? <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${noticeTone(n)} ${n.is_read ? 'opacity-40' : ''}`} />
                           : !n.is_read && <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-600 mr-1.5 align-middle" />}
+                        {actionKind(n) && (
+                          <span data-testid="nb-kind" className={`inline-block mr-1.5 px-1.5 py-px rounded-md border text-[9px] font-extrabold uppercase tracking-wide align-middle ${actionKindClass(n)}`}>
+                            {actionKindLabel(n, es)}
+                          </span>
+                        )}
                         {n.title}
                       </p>
                       <span className="text-[9px] text-slate-400 whitespace-nowrap">{timeText(n.created_at, es)}</span>
@@ -275,8 +285,8 @@ export function NotificationBell({ language = 'es', onNavigate }) {
           <p data-testid="nb-note" className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-400 leading-snug">
             {write.enabled
               ? (es
-                ? 'Solo se notifica lo que guardas, das de alta o eliminas en MariaDB y los avisos de flujo dirigidos a ti; cada «Guardar» que cambia algo es una notificación (un reintento o un guardado sin cambios no). Cambiar de pestaña no notifica. Solo tú ves tus notificaciones; llegan al instante.'
-                : 'Only what you save, create or delete in MariaDB and workflow notices addressed to you are notified; each «Save» that changes something is one notification (a retry or a save without changes is not). Switching tabs does not notify. Only you see your notifications; they arrive instantly.')
+                ? 'Solo se notifica al registrar, actualizar o eliminar en cada módulo (cada «Guardar» que cambia algo es una notificación) y los avisos de flujo dirigidos a ti. Autorizar, revisar, emitir, enviar, cancelar, la clave del portal, bloquear o activar usuarios, cambiar tu contraseña y cambiar de pestaña no notifican; un reintento o un guardado sin cambios tampoco. Solo tú ves tus notificaciones; llegan al instante.'
+                : 'Only registering, updating or deleting in each module is notified (every “Save” that changes something is one notification), plus workflow notices addressed to you. Authorizing, reviewing, issuing, sending, cancelling, the portal key, blocking or activating users, changing your password and switching tabs are not; a retry or a save without changes is not either. Only you see your notifications; they arrive instantly.')
               : write.checked
                 ? (es
                   ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): tus peticiones no generan notificación y no se pueden marcar como leídas.'

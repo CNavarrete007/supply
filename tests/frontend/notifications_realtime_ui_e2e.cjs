@@ -117,6 +117,7 @@ async function waitBadge(page, expected, ms) {
     await first.waitFor();
     const firstText = flat(await first.innerText());
     check('primera notificación: «Requisición … actualizada» (la de la edición, arriba de la del alta)', firstText.includes(`Requisición ${FOLIO} actualizada`), firstText.slice(0, 200));
+    check('etiqueta «Actualización» en la edición', (await first.getAttribute('data-action')) === 'update' && (await first.getByTestId('nb-kind').textContent()) === 'Actualización');
     check('origen «Tu petición · Requisiciones y cambios» (tipo action)', (await first.getAttribute('data-kind')) === 'action' && firstText.includes('Tu petición · Requisiciones y cambios'), firstText.slice(0, 200));
     check('ligada a la requisición (botón «Requisición FOLIO →»)', (await first.getByTestId('nb-entity').count()) === 1 && flat(await first.getByTestId('nb-entity').innerText()) === `Requisición ${FOLIO} →`);
     const dayLabel = flat(await panel.getByTestId('nb-day-label').first().textContent());
@@ -158,8 +159,10 @@ async function waitBadge(page, expected, ms) {
     const cat2 = flat(await p2.getByTestId('nb-item').nth(1).innerText());
     check('«Categoría … eliminada» y debajo «… registrada», origen «Tu petición · Categorías»', cat1.includes(`Categoría ${res.code} eliminada`) && cat1.includes('Tu petición · Categorías')
       && cat2.includes(`Categoría ${res.code} registrada`), `${cat1.slice(0, 140)} || ${cat2.slice(0, 140)}`);
-    check('nota al pie: solo lo que guardas y los avisos de flujo; cada «Guardar» que cambia algo es una notificación', flat(await p2.innerText()).includes('Solo se notifica lo que guardas, das de alta o eliminas')
-      && flat(await p2.innerText()).includes('cada «Guardar» que cambia algo es una notificación (un reintento o un guardado sin cambios no)'));
+    check('etiquetas «Eliminación» y «Registro»', (await p2.getByTestId('nb-item').first().getByTestId('nb-kind').textContent()) === 'Eliminación'
+      && (await p2.getByTestId('nb-item').nth(1).getByTestId('nb-kind').textContent()) === 'Registro');
+    check('nota al pie: solo registrar, actualizar o eliminar y los avisos de flujo; cada «Guardar» que cambia algo es una notificación', flat(await p2.innerText()).includes('Solo se notifica al registrar, actualizar o eliminar en cada módulo')
+      && flat(await p2.innerText()).includes('cada «Guardar» que cambia algo es una notificación') && flat(await p2.innerText()).includes('un reintento o un guardado sin cambios tampoco'));
 
     // 5) Formulario real: Clientes → «Nuevo cliente» → «Guardar cliente». La campana lo muestra al instante, sin ligarlo al cliente
     //    (así el cliente sigue sin historial y «Eliminar» funciona).

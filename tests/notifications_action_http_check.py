@@ -7,6 +7,9 @@ cliente (alta, clave del portal sin exponerla y eliminación sin historial) y ca
 Sin repetición (17 dic 2026): el alta y las ediciones seguidas de un mismo registro son UNA notificación por sesión de captura (pausas
 < 10 min), aunque se lea o se guarden otros registros en medio; vencida la sesión (se simula con SQL en la base sintética), la
 siguiente edición notifica «actualizado». Un guardado sin cambios (Configuración, saved = false) no notifica.
+Solo registrar, actualizar y eliminar (21 dic 2026, «Dejan de notificar»): el tipo es action.<área>.<create|update|delete> con su
+etiqueta (Registro / Actualización / Eliminación); la clave del portal y el cambio de contraseña ya NO notifican
+(X-SF-Notification-Status: skipped) y las notificaciones antiguas de esas acciones se ocultan sin borrarse.
 SOLO sobre la base SINTÉTICA: exige SF_SYNTHETIC_WRITES=1, SF_ROOT_SQL_CMD y usuarios QA (@supplyflow.invalid). Crea una requisición
 sintética propia. Opcional: SF_API_NO_NOTIFY = otra API local SIN la cuenta notifywrite (la petición debe responder igual, sin
 notificación y con X-SF-Notification-Status: unavailable).
@@ -91,6 +94,8 @@ st, ws, _ = a.get('/api/v1/notifications/write-status')
 check('write-status: guardado activo, 16 áreas, 63 peticiones, solo eventos, una por guardado (sin agrupación) y pulso de 3 s', st == 200 and ws.get('enabled')
       and len(ws.get('actions', {}).get('areas', [])) == 16 and ws.get('actions', {}).get('endpoints') == 63 and ws.get('shows') == 'events'
       and ws.get('actions', {}).get('per') == 'save' and 'coalesce' not in ws.get('actions', {}) and ws.get('pulse_seconds') == 3, json.dumps(ws.get('actions'), ensure_ascii=False))
+check('write-status: solo registrar, actualizar y eliminar (16 acciones de flujo no notifican)', ws.get('actions', {}).get('kinds') == ['create', 'update', 'delete']
+      and ws.get('actions', {}).get('silent') == 16, json.dumps(ws.get('actions'), ensure_ascii=False))
 me = sql(f"SELECT id FROM supplyflow_dev.users WHERE normalized_login_email='{USER}';")[0][0]
 
 st, body, _ = a.get('/api/v1/notifications/pulse?x=1')
@@ -109,12 +114,12 @@ check('pulso cambia al instante (+1 total y +1 sin leer)', p1['summary']['total'
 _, lst, _ = a.get('/api/v1/notifications?page=1&page_size=5')
 n = next((x for x in lst['items'] if x['id'] == nid), None)
 check('la notificación es la más reciente de la lista', lst['items'] and lst['items'][0]['id'] == nid)
-check('tipo action.requisition, título con el folio y mensaje', n and n['type'] == 'action.requisition' and n['title'] == f"Requisición {req['folio']} registrada"
+check('tipo action.requisition.create («Registro»), título con el folio y mensaje', n and n['type'] == 'action.requisition.create' and n.get('kind') == 'create' and n['title'] == f"Requisición {req['folio']} registrada"
       and 'con 2 partidas' in (n['message'] or '') and not n['is_read'], json.dumps(n, ensure_ascii=False))
 check('ligada a la requisición (abre su módulo)', n and n['entity'] and n['entity']['kind'] == 'requisition' and n['entity']['id'] == req['id'] and n['entity']['folio'] == req['folio'],
       json.dumps(n and n['entity']))
 row = sql(f"SELECT n.recipient_user_id=n.sender_user_id, u.normalized_login_email, n.notification_type FROM supplyflow_dev.notifications n JOIN supplyflow_dev.users u ON u.id=n.recipient_user_id WHERE n.public_id='{nid}';")
-check('MariaDB: destinatario = remitente = quien hizo la petición', row and row[0][0] == '1' and row[0][1] == USER and row[0][2] == 'action.requisition', row)
+check('MariaDB: destinatario = remitente = quien hizo la petición', row and row[0][0] == '1' and row[0][1] == USER and row[0][2] == 'action.requisition.create', row)
 
 # 2) Repetición y rechazo no notifican.
 st, rep, h = a.call('POST', '/api/v1/recovery/requisitions', body, key=key)
@@ -137,7 +142,7 @@ _, p2b, _ = a.get('/api/v1/notifications/pulse')
 rows = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={me} AND title LIKE 'Requisición {req['folio']} %';")[0][0]
 check('alta + edición seguida: dos notificaciones (la edición notifica «actualizada», ligada a la requisición)', st == 200 and hdr(h, 'X-SF-Notification-Status') == 'saved'
       and nid2 and nid2 != nid and rows == '2' and p2b['summary']['total'] == p1['summary']['total'] + 1 and p2b['summary']['unread'] == p1['summary']['unread'] + 1
-      and n2 and n2['title'] == f"Requisición {req['folio']} actualizada" and n2['message'] == f"Guardaste cambios en la requisición {req['folio']}."
+      and n2 and n2['type'] == 'action.requisition.update' and n2.get('kind') == 'update' and n2['title'] == f"Requisición {req['folio']} actualizada" and n2['message'] == f"Guardaste cambios en la requisición {req['folio']}."
       and n2['entity'] and n2['entity']['id'] == req['id'], f"{st} {hdr(h, 'X-SF-Notification-Status')} filas={rows} {p2b['summary']} {json.dumps(n2, ensure_ascii=False)}")
 
 # 4) Solo a quien la hizo.
@@ -171,30 +176,34 @@ if NO_NOTIFY:
 
 st, cat, h = a.call('POST', '/api/v1/catalogs/categories', {'name': f'Campana sintética {RUN}', 'description': 'Categoría sintética de la campana', 'status': 'active'})
 nc = latest_for(a, hdr(h, 'X-SF-Notification'))
-check('categoría nueva: notificación «Categoría … registrada» (sin documento ligado)', st == 201 and nc and nc['type'] == 'action.category'
+check('categoría nueva: notificación «Categoría … registrada» (sin documento ligado)', st == 201 and nc and nc['type'] == 'action.category.create'
       and nc['title'] == f"Categoría {cat['code']} registrada" and nc['entity'] is None, json.dumps(nc, ensure_ascii=False))
 if st == 201:
     st, _, h = a.call('DELETE', f"/api/v1/catalogs/categories/{cat['code']}", None, ifm=cat['version'])
     nd = latest_for(a, hdr(h, 'X-SF-Notification'))
-    check('categoría eliminada: notificación propia', st == 200 and nd and nd['title'] == f"Categoría {cat['code']} eliminada", json.dumps(nd, ensure_ascii=False))
+    check('categoría eliminada: notificación propia de tipo «Eliminación»', st == 200 and nd and nd['type'] == 'action.category.delete' and nd.get('kind') == 'delete'
+          and nd['title'] == f"Categoría {cat['code']} eliminada", json.dumps(nd, ensure_ascii=False))
 
 code = f'QA-CAMP-{RUN}'.upper()
 cbody = {'code': code, 'name': f'Cliente Campana Sintético {RUN}', 'brand_name': 'Campana QA', 'tax_id': 'XAXX010101000', 'project': 'PRY-CAMPANA', 'contract_reference': 'CTO-CAMPANA',
          'phone': '', 'contacts': ['Contacto Campana QA'], 'emails': ['campana@qa.invalid'], 'status': 'active', 'address': '', 'terms': '', 'notes': 'Cliente sintético de la campana', 'repeat_policy': {}}
 st, cl, h = a.call('POST', '/api/v1/catalogs/clients', cbody)
 ncl = latest_for(a, hdr(h, 'X-SF-Notification'))
-check('cliente nuevo: «Cliente … registrado» con número y razón social, sin ligarse al registro', st == 201 and ncl and ncl['type'] == 'action.client'
+check('cliente nuevo: «Cliente … registrado» con número y razón social, sin ligarse al registro', st == 201 and ncl and ncl['type'] == 'action.client.create'
       and ncl['title'] == f'Cliente {code} registrado' and ncl['message'] == f"Registraste el cliente {code} · {cbody['name']}." and ncl['entity'] is None,
       json.dumps(ncl, ensure_ascii=False))
 if st == 201:
     st, pk, h = a.call('POST', f"/api/v1/catalogs/clients/{cl['id']}/portal/key", {})
     secret = pk.get('key') or ''
-    npk = latest_for(a, hdr(h, 'X-SF-Notification'))
     leak = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title LIKE '%{secret}%' OR message LIKE '%{secret}%';") if secret else [['?']]
-    check('clave del portal: notificación propia SIN la clave (ni en MariaDB)', st == 201 and len(secret) >= 12 and npk and npk['title'] == f'Portal del cliente {code}: clave generada'
-          and secret not in json.dumps(npk) and leak[0][0] == '0', f"{st} {leak} {json.dumps(npk, ensure_ascii=False)}")
+    pk_rows = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={me} AND title LIKE 'Portal del cliente {code}%';")[0][0]
+    check('clave del portal (acción de flujo): 201 sin notificación (skipped) y la clave nunca se guarda', st == 201 and len(secret) >= 12 and not hdr(h, 'X-SF-Notification')
+          and hdr(h, 'X-SF-Notification-Status') == 'skipped' and leak[0][0] == '0' and pk_rows == '0', f"{st} {hdr(h, 'X-SF-Notification-Status')} {leak} filas={pk_rows}")
+    st, _, h = a.call('POST', f"/api/v1/catalogs/clients/{cl['id']}/portal/disable", {})
+    check('deshabilitar el portal (acción de flujo): 200 sin notificación', st == 200 and not hdr(h, 'X-SF-Notification') and hdr(h, 'X-SF-Notification-Status') == 'skipped',
+          f"{st} {hdr(h, 'X-SF-Notification-Status')}")
     # Una por guardado (17 dic 2026, «ya guarda solo con el botón, pero ahora no notifica»): cada «Guardar cliente» con cambios es una
-    # notificación «actualizado», también justo después del alta o de otra notificación (aquí la de la clave del portal).
+    # notificación «actualizado», también justo después del alta o de la clave del portal (que ya no notifica).
     def put_client(notes):
         _, cur0, _ = a.get(f"/api/v1/catalogs/clients/{cl['id']}")
         v0 = (cur0.get('item') or cur0).get('version')
@@ -203,7 +212,7 @@ if st == 201:
     st1, _, h1 = put_client('Edición 1 de la campana')
     n1 = latest_for(a, hdr(h1, 'X-SF-Notification')) if hdr(h1, 'X-SF-Notification') else None
     check('«Guardar cliente» justo después del alta y de la clave del portal: «Cliente … actualizado» (otra notificación, sin versión)', st1 == 200
-          and hdr(h1, 'X-SF-Notification-Status') == 'saved' and n1 and n1['id'] != ncl['id'] and n1['title'] == f'Cliente {code} actualizado'
+          and hdr(h1, 'X-SF-Notification-Status') == 'saved' and n1 and n1['id'] != ncl['id'] and n1['type'] == 'action.client.update' and n1.get('kind') == 'update' and n1['title'] == f'Cliente {code} actualizado'
           and n1['message'] == f"Guardaste cambios en el cliente {code} · {cbody['name']}." and n1['entity'] is None and mine() == '2',
           f"{st1} {hdr(h1, 'X-SF-Notification-Status')} filas={mine()} {json.dumps(n1, ensure_ascii=False)}")
     a.call('POST', '/api/v1/notifications/read', {'ids': [ncl['id'], n1['id'] if n1 else ncl['id']]}, key=None)
@@ -223,8 +232,8 @@ if st == 201:
     ver = (cur.get('item') or cur).get('version')
     st, dl, h = a.call('DELETE', f"/api/v1/catalogs/clients/{cl['id']}", {'code': code}, ifm=ver)
     ndl = latest_for(a, hdr(h, 'X-SF-Notification'))
-    check('cliente sin historial se sigue pudiendo eliminar (sus notificaciones no cuentan) y lo notifica', st == 200 and dl.get('deleted') is True and ndl
-          and ndl['title'] == f'Cliente {code} eliminado', f"{st} {dl.get('error')} {json.dumps(ndl, ensure_ascii=False)}")
+    check('cliente sin historial se sigue pudiendo eliminar (sus notificaciones no cuentan) y lo notifica como «Eliminación»', st == 200 and dl.get('deleted') is True and ndl
+          and ndl['type'] == 'action.client.delete' and ndl.get('kind') == 'delete' and ndl['title'] == f'Cliente {code} eliminado', f"{st} {dl.get('error')} {json.dumps(ndl, ensure_ascii=False)}")
 
 # Configuración guardada SIN cambios (saved = false): nada cambió en MariaDB, no se notifica.
 st, cfg, _ = a.get('/api/v1/settings')
@@ -241,13 +250,15 @@ if st == 200 and cfg.get('versions', {}).get('conditions'):
     check('Configuración guardada sin cambios (saved = false): sin notificación', st == 200 and sv.get('saved') is False and not hdr(hs, 'X-SF-Notification')
           and pa['summary'] == pb['summary'], f"{st} saved={sv.get('saved')} {hdr(hs, 'X-SF-Notification-Status')}")
 
-# Cambio de contraseña: cierra la sesión, pero la persona ya se identificó al inicio de la petición. Se restaura la contraseña.
+# Cambio de contraseña (acción de flujo, 21 dic 2026): cierra la sesión y ya NO notifica (skipped). Se restaura la contraseña.
 TMP = f'Campana-{uuid.uuid4().hex[:10]}'
 o = Session(API, OTHER)
+other_id = sql(f"SELECT id FROM supplyflow_dev.users WHERE normalized_login_email='{OTHER}';")[0][0]
+pw_before = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={other_id};")[0][0]
 st, _, h = o.call('POST', '/api/v1/auth/password/change', {'email': OTHER, 'current_password': PASSWORD, 'new_password': TMP}, key=None)
 pid = hdr(h, 'X-SF-Notification')
 try:
-    check('cambio de contraseña: 200 y notificación aunque la sesión se cierre', st == 200 and pid and hdr(h, 'X-SF-Notification-Status') == 'saved', f"{st} {hdr(h, 'X-SF-Notification-Status')}")
+    check('cambio de contraseña: 200 sin notificación (skipped)', st == 200 and not pid and hdr(h, 'X-SF-Notification-Status') == 'skipped', f"{st} {hdr(h, 'X-SF-Notification-Status')}")
 finally:
     if st == 200:
         Session.__init__(o, API)
@@ -256,12 +267,36 @@ finally:
         o.tok = o.get('/api/v1/auth/csrf')[1]['csrf_token']
         back = o.call('POST', '/api/v1/auth/password/change', {'email': OTHER, 'current_password': TMP, 'new_password': PASSWORD}, key=None)[0]
         check('contraseña de prueba restaurada', back == 200, back)
-o2 = Session(API, OTHER)
-npw = latest_for(o2, pid)
-check('«Cambiaste tu contraseña» le llega a quien la cambió (y no contiene la contraseña)', npw and npw['type'] == 'action.account' and npw['title'] == 'Cambiaste tu contraseña'
-      and TMP not in json.dumps(npw) and PASSWORD not in json.dumps(npw), json.dumps(npw, ensure_ascii=False))
-_, la, _ = a.get('/api/v1/notifications?page=1&page_size=50')
-check('el administrador no recibe la notificación de otra persona', all(x['id'] != pid for x in la['items']))
+pw_after = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE recipient_user_id={other_id};")[0][0]
+leak = sql(f"SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE title LIKE '%{TMP}%' OR message LIKE '%{TMP}%';")[0][0]
+check('MariaDB: el cambio de contraseña (y su restauración) no agregan notificaciones ni guardan la contraseña', pw_after == pw_before and leak == '0', f"{pw_before} → {pw_after} fuga={leak}")
+
+# 8) Notificaciones guardadas ANTES de esta regla (tipo action.<área> sin acción): se ocultan las de acciones de flujo y se muestran las de
+#    registrar/actualizar/eliminar con su etiqueta, por el título. Nada se borra (se simula con SQL en la base sintética y se limpia).
+org = sql(f"SELECT organization_id FROM supplyflow_dev.users WHERE id={me};")[0][0]
+legacy = [('Requisición RQ-LEG-{r} registrada', 'action.requisition', 'create'), ('Cliente QA-LEG-{r} actualizado', 'action.client', 'update'),
+          ('Factura F-LEG-{r} eliminada', 'action.invoice', 'delete'), ('Portal del cliente QA-LEG-{r}: clave generada', 'action.client', None),
+          ('Factura F-LEG-{r} cancelada', 'action.invoice', None), ('Cambiaste tu contraseña', 'action.account', None)]
+pids = [str(uuid.uuid4()) for _ in legacy]
+values = ','.join(f"({org},'{pid}',{me},{me},'{t}','{title.format(r=RUN)}','Notificación sintética anterior',UTC_TIMESTAMP(6),0)" for pid, (title, t, _) in zip(pids, legacy))
+_, pl0, _ = a.get('/api/v1/notifications/pulse')
+sql(f"INSERT INTO supplyflow_dev.notifications (organization_id,public_id,recipient_user_id,sender_user_id,notification_type,title,message,created_at,is_read) VALUES {values};")
+try:
+    _, ll, _ = a.get('/api/v1/notifications?page=1&page_size=50')
+    shown = {x['id']: x for x in ll['items']}
+    _, pl1, _ = a.get('/api/v1/notifications/pulse')
+    ok_shown = all(pid in shown and shown[pid].get('kind') == k for pid, (_, _, k) in zip(pids, legacy) if k)
+    ok_hidden = all(pid not in shown for pid, (_, _, k) in zip(pids, legacy) if not k)
+    check('anteriores: registrar/actualizar/eliminar visibles con su etiqueta; clave del portal, cancelación y contraseña ocultas', ok_shown and ok_hidden
+          and pl1['summary']['total'] == pl0['summary']['total'] + 3 and pl1['summary']['unread'] == pl0['summary']['unread'] + 3,
+          f"{pl0['summary']} → {pl1['summary']} {[(shown.get(p) or {}).get('kind', '—') for p in pids]}")
+    st, mr, _ = a.call('POST', '/api/v1/notifications/read', {'all': True}, key=None)
+    kept = sql("SELECT COUNT(*) FROM supplyflow_dev.notifications WHERE public_id IN (" + ','.join(f"'{p}'" for p in pids) + ");")[0][0]
+    _, pl2, _ = a.get('/api/v1/notifications/pulse')
+    check('«Marcar todas como leídas» deja 0 sin leer y no borra ninguna (ni las ocultas)', st == 200 and pl2['summary']['unread'] == 0 and kept == '6',
+          f"{st} {pl2['summary']} filas={kept}")
+finally:
+    sql("DELETE FROM supplyflow_dev.notifications WHERE public_id IN (" + ','.join(f"'{p}'" for p in pids) + ");")
 
 print()
 for name, ok, detail in results:

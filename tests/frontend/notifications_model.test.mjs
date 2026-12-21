@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { entityModule, entityLabel, whenText, badgeCount, badgeText, noticeKind, isNavigationNotice, isSessionNotice, noticeTone, applyRead,
-  isActionNotice, originText, noticeOrigin, coveredByAction, ACTION_DEDUPE_MS, dayLabel, groupByDay, timeText } from '../../src/views/notifications/model.mjs';
+  isActionNotice, originText, noticeOrigin, coveredByAction, ACTION_DEDUPE_MS, dayLabel, groupByDay, timeText, actionArea, actionKind, actionKindLabel,
+  actionKindClass } from '../../src/views/notifications/model.mjs';
 
 test('documento ligado → módulo de la barra lateral', () => {
   assert.equal(entityModule({ kind: 'purchase_order' }), 'purchase_orders');
@@ -75,6 +76,26 @@ test('campana en tiempo real (17 dic 2026): origen «Tu petición» con su área
   assert.equal(originText({ type: 'workflow', sender_name: null }), '');
   assert.deepEqual([n, { type: 'session.info' }, { type: 'workflow' }].map(noticeOrigin), ['action', 'session', 'workflow']);
   assert.equal(noticeTone(n), 'bg-emerald-500');
+});
+
+test('solo registrar, actualizar y eliminar (21 dic 2026): tipo y módulo de cada notificación', () => {
+  const created = { type: 'action.client.create', kind: 'create' };
+  const updated = { type: 'action.contractor_mgmt.update' };
+  const deleted = { type: 'action.invoice.delete', kind: 'delete' };
+  assert.deepEqual([created, updated, deleted].map(actionArea), ['client', 'contractor_mgmt', 'invoice']);
+  assert.deepEqual([created, updated, deleted].map(actionKind), ['create', 'update', 'delete'], 'del campo kind o del tipo');
+  assert.deepEqual([created, updated, deleted].map(n => actionKindLabel(n)), ['Registro', 'Actualización', 'Eliminación']);
+  assert.deepEqual([created, updated, deleted].map(n => actionKindLabel(n, false)), ['Created', 'Updated', 'Deleted']);
+  assert.equal(originText(created), 'Tu petición · Clientes');
+  assert.equal(originText(updated, false), 'Your request · Contractor management');
+  assert.deepEqual([created, updated, deleted].map(noticeTone), ['bg-emerald-500', 'bg-blue-500', 'bg-rose-500']);
+  assert.match(actionKindClass(deleted), /rose/);
+  // Anteriores al 21 dic (action.<área>): el servidor manda el tipo deducido del título; sin él, sin etiqueta.
+  assert.equal(actionKind({ type: 'action.supplier', kind: 'update' }), 'update');
+  assert.equal(actionKind({ type: 'action.supplier', kind: null }), null);
+  assert.equal(actionKind({ type: 'workflow', kind: 'create' }), null, 'los avisos de flujo no llevan tipo');
+  assert.equal(actionKind({ type: 'action.client.approve' }), null, 'tipo desconocido');
+  assert.equal(actionKindLabel({ type: 'session.info' }), '');
 });
 
 test('sin duplicados: el aviso de éxito de la pantalla se omite si el servidor acaba de guardar la petición', () => {

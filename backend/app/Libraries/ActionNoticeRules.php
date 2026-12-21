@@ -13,6 +13,15 @@ namespace App\Libraries;
  * guardan en MariaDB (catálogos, usuarios y roles, configuración, contratista, gestión, servicios, RFQ y cotización del proveedor,
  * cambio de contraseña). Solo quedan fuera las rutas de EXCLUDED (iniciar/cerrar sesión, la propia campana y el portal del cliente).
  *
+ * Solo registrar, actualizar y eliminar (21 dic 2026; el usuario eligió «Dejan de notificar (Recomendado)» para lo demás: «la función y
+ * lógica que quiero que lleve la campanita es al registrar/guardar, actualizar y eliminar en cada módulo de cada una de las clases desde
+ * control, catálogos, operación y seguimiento»). Cada regla tiene un tipo (KIND_OF): create = Registro (alta, «Guardar» de algo nuevo,
+ * registrar recepciones, entregas, firmas, solicitudes e importaciones), update = Actualización (editar y guardar cambios de un registro
+ * o una pestaña de Configuración), delete = Eliminación. Las acciones de flujo (autorizar, revisar, devolver, validar, emitir PDF,
+ * registrar envío o decisión, decidir o retirar cambios, revisar constancias, marcar RFQ enviada, cancelar factura, clave y portal del
+ * cliente, bloquear/activar usuarios, Master Admin, contraseña) tienen tipo null: siguen cubiertas aquí (la prueba exige clasificar
+ * toda escritura de Routes.php) pero NO notifican. El tipo viaja en notification_type = action.<área>.<tipo>.
+ *
  * Tabla de peticiones que generan una notificación PROPIA al terminar bien (2xx, no repetida). Clase pura (sin base de datos):
  * la usa el filtro ActionNotice y la prueba tests/action_notice_rules_test.php. Nunca se notifica a otra persona. Los textos nunca
  * incluyen claves del portal ni contraseñas, aunque la respuesta las traiga.
@@ -143,6 +152,75 @@ final class ActionNoticeRules
     ];
 
     private const SIGNATURES = ['buyer' => '«Compró»', 'preparer' => '«Preparó»', 'authorizer' => '«Autorizó»'];
+
+    /** Tipos que notifica la campana (21 dic 2026) → etiqueta. */
+    public const KINDS = ['create' => 'Registro', 'update' => 'Actualización', 'delete' => 'Eliminación'];
+
+    /**
+     * Código de la regla → tipo. Los códigos que no están aquí son acciones de flujo y no notifican. user.status depende de la acción
+     * (solo «Eliminar» notifica; bloquear y activar no): ver kind().
+     */
+    private const KIND_OF = [
+        // Registro
+        'req.create' => 'create', 'req.history' => 'create', 'draft.create' => 'create', 'change.create' => 'create',
+        'change.reconciliation' => 'create', 'change.execution' => 'create', 'cq.create' => 'create', 'po.modification' => 'create',
+        'po.signature' => 'create', 'reception.receipt' => 'create', 'reception.delivery' => 'create', 'invoice.create' => 'create',
+        'client.create' => 'create', 'client.import' => 'create', 'supplier.create' => 'create', 'offering.create' => 'create',
+        'category.create' => 'create', 'contractor.create' => 'create', 'mgmt.review_create' => 'create', 'service.requisition' => 'create',
+        'service.create' => 'create', 'rfq.create' => 'create', 'sq.create' => 'create', 'user.create' => 'create', 'role.create' => 'create',
+        // Actualización
+        'req.update' => 'update', 'req.regularize' => 'update', 'draft.update' => 'update', 'cq.update' => 'update', 'invoice.update' => 'update',
+        'client.update' => 'update', 'supplier.update' => 'update', 'offering.update' => 'update', 'category.update' => 'update',
+        'contractor.update' => 'update', 'mgmt.review_update' => 'update', 'mgmt.strategy' => 'update', 'sq.update' => 'update',
+        'user.update' => 'update', 'role.update' => 'update', 'settings.save' => 'update',
+        // Eliminación (lógica en facturas, clientes, proveedores y usuarios; física en categorías y roles sin uso)
+        'invoice.delete' => 'delete', 'client.delete' => 'delete', 'supplier.delete' => 'delete', 'category.delete' => 'delete', 'role.delete' => 'delete',
+    ];
+
+    /**
+     * Tipo de la petición que terminó bien: create | update | delete, o null si es una acción de flujo que no notifica.
+     * @param array<string,mixed> $req Cuerpo JSON de la petición
+     * @param array<string,mixed> $res Cuerpo JSON de la respuesta
+     */
+    public static function kind(array $rule, array $req = [], array $res = []): ?string
+    {
+        if (($rule['code'] ?? '') === 'user.status') {
+            return (string) ($res['action'] ?? ($req['action'] ?? '')) === 'delete' ? 'delete' : null;
+        }
+        return self::KIND_OF[$rule['code'] ?? ''] ?? null;
+    }
+
+    /** Códigos que nunca notifican (acciones de flujo), para la guía y las pruebas. @return list<string> */
+    public static function silentCodes(): array
+    {
+        return array_values(array_unique(array_filter(array_map(static fn ($r) => $r[3], self::RULES),
+            static fn ($c) => ! isset(self::KIND_OF[$c]) && $c !== 'user.status')));
+    }
+
+    /**
+     * Notificaciones guardadas ANTES del 21 dic 2026 (tipo action.<área>, sin el tipo): la campana muestra solo las de registrar,
+     * actualizar y eliminar, reconocidas por el verbo final de su título (los títulos los genera esta clase). Las de acciones de flujo
+     * siguen en MariaDB (no se borra nada) pero ya no se muestran ni se cuentan. Patrones de MariaDB (REGEXP) y de PHP (legacyKind).
+     */
+    public const LEGACY_CRUD_REGEXP = '(registrad[oa]|cread[oa]|creada desde historial|dado de alta|guardada|actualizad[oa]|eliminad[oa]|regularizada|firmada)( ·| [(]|$)';
+    public const LEGACY_SILENT_REGEXP = '(envío registrado|decisión del cliente registrada|: acceso actualizado)$';
+
+    /** Tipo de una notificación antigua por su título (null = acción de flujo, no se muestra). */
+    public static function legacyKind(string $title): ?string
+    {
+        $t = trim($title);
+        if (preg_match('/' . self::LEGACY_SILENT_REGEXP . '/iu', $t) || ! preg_match('/' . self::LEGACY_CRUD_REGEXP . '/iu', $t, $m)) {
+            return null;
+        }
+        if (str_starts_with($t, 'Importación de clientes')) {
+            return 'create';
+        }
+        $verb = mb_strtolower($m[1]);
+        if (str_starts_with($verb, 'eliminad')) {
+            return 'delete';
+        }
+        return str_starts_with($verb, 'actualizad') || $verb === 'guardada' || $verb === 'regularizada' ? 'update' : 'create';
+    }
 
     /** @return list<array{method:string,path:string,area:string,code:string}> Todas las peticiones cubiertas (para la guía y las pruebas). */
     public static function all(): array

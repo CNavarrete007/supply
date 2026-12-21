@@ -29,6 +29,9 @@ use Throwable;
  * Una por guardado (17 dic 2026): cada petición que guarda algo es UNA notificación (desde que los catálogos guardan solo con su
  * botón ya no se agrupan el alta y las ediciones de un mismo registro). No notifican: un reintento de la misma petición (replayed,
  * Idempotency-Key) ni un guardado que no cambió nada (saved = false).
+ *
+ * Solo registrar, actualizar y eliminar (21 dic 2026, pedido del usuario): las acciones de flujo (ActionNoticeRules::kind() = null)
+ * ya no notifican; responden X-SF-Notification-Status: skipped. El tipo se guarda en notification_type = action.<área>.<tipo>.
  */
 final class ActionNotice implements FilterInterface
 {
@@ -64,12 +67,6 @@ final class ActionNotice implements FilterInterface
             return null;
         }
         try {
-            $actor = self::$actor ?? (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
-            self::$actor = null;
-            if (! $actor) {
-                return null;
-            }
-            $org = (int) $actor['organization_id'];
             $req = [];
             $type = strtolower($request->getHeaderLine('Content-Type'));
             if (str_starts_with($type, 'application/json')) {
@@ -81,6 +78,19 @@ final class ActionNotice implements FilterInterface
                 $decoded = is_string($payload) && strlen($payload) <= 65536 ? json_decode($payload, true, 64) : null;
                 $req = is_array($decoded) ? $decoded : [];
             }
+            $kind = ActionNoticeRules::kind($rule, $req, $res);
+            if ($kind === null) {
+                // Acción de flujo (autorizar, firmar decisiones, clave del portal, bloquear…): no es registrar, actualizar ni eliminar.
+                self::$actor = null;
+                $response->setHeader('X-SF-Notification-Status', 'skipped');
+                return $response;
+            }
+            $actor = self::$actor ?? (new SupplyAuthRepository())->currentUser($_COOKIE['sf_session'] ?? null);
+            self::$actor = null;
+            if (! $actor) {
+                return null;
+            }
+            $org = (int) $actor['organization_id'];
             $link = null;
             if ($rule['prefer'] !== 'none') {
                 $bodyId = is_string($res['id'] ?? null) ? strtolower($res['id']) : null;
@@ -88,7 +98,7 @@ final class ActionNotice implements FilterInterface
                 $link = (new NotificationReadRepository())->linkFor($org, array_values(array_filter($candidates)));
             }
             $text = ActionNoticeRules::text($rule, $link['folio'] ?? null, $req, $res);
-            $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $text['title'], $text['message'], $link['id'] ?? null);
+            $saved = (new NotificationWriteRepository())->createAction($org, (int) $actor['id'], $rule['area'], $kind, $text['title'], $text['message'], $link['id'] ?? null);
             $response->setHeader('X-SF-Notification', $saved['id']);
             $response->setHeader('X-SF-Notification-Status', 'saved');
         } catch (NotificationWriteUnavailable $e) {

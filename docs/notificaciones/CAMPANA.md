@@ -13,6 +13,12 @@ Autorizado por el usuario: «Habilitar campana», con destinatarios **«Solo a q
 > **Guardado solo con el botón (17 dic 2026, vigente):** Clientes, Proveedores y Suministros ya **no** guardan solos; solo al pulsar
 > «Guardar cliente / proveedor / suministro» (pedido del usuario: «guarda en automático y no manualmente»).
 >
+> **Solo registrar, actualizar y eliminar (21 dic 2026, vigente):** la campana notifica **solo** al registrar (dar de alta), actualizar
+> (guardar cambios) y eliminar en cada módulo de Control, Catálogos, Operación y Seguimiento; cada notificación dice cuál de las tres fue
+> («Registro», «Actualización», «Eliminación») y el módulo. Autorizar, revisar, emitir, enviar, decidir, cancelar, la clave del portal,
+> bloquear o activar usuarios y cambiar la contraseña **ya no notifican** (elegido por el usuario: «Dejan de notificar»). Ver la
+> sección «Solo registrar, actualizar y eliminar».
+>
 > **Una por guardado (17 dic 2026, vigente):** cada «Guardar» que cambia algo es **una** notificación al instante («… registrado/a» o
 > «… actualizado/a»), también justo después del alta. Un reintento de la misma petición o un guardado sin cambios no notifica. La
 > agrupación «Sin repetición al guardar» (una por registro durante 10 minutos) **se quitó**: existía por el guardado automático y, con
@@ -23,7 +29,7 @@ quitó el mismo día con «Solo lo necesario».
 
 | Acción | Qué se guarda | Dónde |
 |---|---|---|
-| Una petición que guarda algo termina bien (filtro `ActionNotice`) | Una notificación **tuya** `action.<área>` con título y mensaje del servidor | `notifications` |
+| Una petición que guarda algo termina bien (filtro `ActionNotice`) | Una notificación **tuya** `action.<área>.<tipo>` (registro, actualización o eliminación; 21 dic 2026) con título y mensaje del servidor | `notifications` |
 | «Marcar leída» en una notificación | `is_read = 1` y `read_at` de esa notificación, solo si es tuya | `notifications` |
 | «Marcar todas como leídas» | Lo mismo para todas tus no leídas (también las de flujo, p. ej. la solicitud de modificación de OC) | `notifications` |
 
@@ -174,6 +180,50 @@ notificar algo, notifica por cualquier asunto innecesario que no debería mandar
 - Si la petición que acaba de terminar ya llegó a la campana, su mensaje de éxito no se repite en la esquina (8 s).
 - `GET /api/v1/notifications/write-status` agrega `shows: "events"` y `actions.coalesce` (ver la sección siguiente).
 - Sin migraciones ni permisos nuevos (mismos 7 de `notifywrite`) y sin activación: `git pull` y Ctrl+F5.
+
+## Solo registrar, actualizar y eliminar (21 dic 2026, vigente)
+
+Pedido del usuario: «notifica por cada acción que haga el usuario, la función y lógica que quiero que lleve la campanita es al
+registrar/guardar, actualizar y eliminar en cada modulo de cada una de las clases desde control, catálogos, operación y seguimiento».
+A la pregunta de qué hacer con las demás acciones eligió **«Dejan de notificar (Recomendado)»**.
+
+**Qué notifica.** Cada petición de escritura de `ActionNoticeRules` tiene un tipo (`ActionNoticeRules::kind()`):
+
+| Tipo | Etiqueta en la campana | Peticiones |
+|---|---|---|
+| `create` | **Registro** (verde) | 25: requisición nueva y desde historial, borrador, solicitud de cambio, conciliación y constancia R3C, cotización al cliente, solicitud de modificación y firmas de la OC, recepción por partida y entrega firmada, factura, cliente e importación de clientes, proveedor, suministro, categoría, contratista, validación de Gestión, requisición de servicio y servicio, RFQ, cotización del proveedor, usuario y rol |
+| `update` | **Actualización** (azul) | 16: requisición, regularización, borrador, cotización al cliente, factura, cliente, proveedor, suministro, categoría, contratista, validación y estrategia de Gestión, cotización del proveedor, usuario, rol y cada pestaña de Configuración |
+| `delete` | **Eliminación** (rojo) | 5 + 1: factura, cliente, proveedor, categoría y rol; y ELIMINAR un usuario desde la matriz (`POST /users/{id}/status` con acción `delete`) |
+
+Por módulo: Requisiciones y cambios, Cotización al cliente, Órdenes de compra, Recepción y entrega, Factura, Clientes, Proveedores,
+Suministros, Categorías, Contratista, Gestión del Contratista, Servicios Operativos, Cotizaciones · RFQ y proveedor, Usuarios y roles y
+Configuración. La notificación conserva su título y mensaje («Cliente … registrado», «Factura … eliminada») y, delante del título, la
+etiqueta del tipo; debajo, el origen «Tu petición · <módulo>».
+
+**Qué ya no notifica (16 acciones de flujo, `ActionNoticeRules::silentCodes()`):** decidir y retirar una solicitud de cambio, revisar
+una constancia R3C3; validar comprador, revisar, autorizar, devolver, emitir el PDF, registrar el envío y la decisión del cliente de una
+cotización; cancelar una factura; generar y deshabilitar la clave del portal; marcar una RFQ como enviada; bloquear y activar usuarios
+(y el antiguo `users/{id}/access`); cambiar la propia contraseña. La petición se guarda igual y responde
+`X-SF-Notification-Status: skipped`. Tampoco notifican, como antes, el reintento (`replayed`), lo rechazado y lo guardado sin cambios.
+Los avisos de flujo dirigidos a la persona (`notification_type = 'workflow'`, p. ej. la solicitud de modificación de OC para quien
+debe atenderla) **siguen** apareciendo.
+
+**Tipo en MariaDB.** Las notificaciones nuevas se guardan como `action.<área>.<tipo>` (p. ej. `action.client.create`,
+`action.invoice.delete`; máximo 29 caracteres en `notification_type VARCHAR(64)`, sin CHECK). `GET /api/v1/notifications` agrega
+`kind` (`create`/`update`/`delete`) a cada notificación de petición.
+
+**Notificaciones guardadas antes (tipo `action.<área>`).** No se borra ni se modifica ninguna fila. La campana las clasifica por el
+título (`ActionNoticeRules::LEGACY_CRUD_REGEXP`): «… registrada/o», «… creada/o», «… dado de alta», «… guardada», «… regularizada»,
+«… firmada» = Registro o Actualización; «… actualizada/o» = Actualización; «… eliminada/o» = Eliminación. Las de acciones de flujo
+(clave del portal, portal deshabilitado, factura cancelada, cambio aprobado o retirado, cotización autorizada/emitida/enviada, envío
+o decisión del cliente registrados, usuario bloqueado o activado, acceso actualizado, «Cambiaste tu contraseña») quedan **ocultas**:
+no aparecen ni cuentan en el contador (`NotificationReadRepository::visible()`, igual que los `session.*`). En la base sintética se
+ocultaron 140 de 591; en la base del usuario el número dependerá de su historial. «Marcar todas como leídas» las marca también
+(no se ven; tampoco se borran).
+
+**Sin cambios de cuenta ni de base.** Mismos 7 permisos de `notifywrite`, sin migraciones ni activación: `git pull` y Ctrl+F5 (no hace
+falta reiniciar la API). `GET /api/v1/notifications/write-status` → `actions.kinds: ["create","update","delete"]` y
+`actions.silent: 16`.
 
 ## Una por guardado (17 dic 2026, vigente)
 
@@ -417,15 +467,15 @@ Las filas 01 a 06 deben dar 0.
 
 | Prueba | Resultado |
 |---|---|
-| `tests/notifications_write_http_check.py` (escribe; usuarios QA; el aviso de pantalla ya no aparece en la campana) | 34/34 |
-| `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Exportar CSV = aviso temporal sin guardar ni contar, navegar no notifica, categoría al instante y en otra pestaña, marcar leída/todas, sin cuenta) | 25/25 |
+| `tests/notifications_write_http_check.py` (escribe; usuarios QA; el aviso de pantalla ya no aparece en la campana; el resumen es el visible) | 34/34 |
+| `tests/frontend/notifications_write_ui_e2e.cjs` (escribe; Exportar CSV = aviso temporal sin guardar ni contar, navegar no notifica, categoría al instante y en otra pestaña con la etiqueta «Registro», marcar leída/todas, sin cuenta) | 26/26 |
 | `tests/notifywrite_contract_check.py` (estático) | 27/27 |
-| `tests/notifications_http_check.py` (solo lectura, apto para la base real) | 11/11 |
-| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla; cambiar de pestaña no notifica; dos comprobaciones dependen de los datos) | 19/19 |
-| `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados y agrupación por fecha) | 9/9 |
-| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas; sin agrupación por registro, altas y ediciones sin versión interna en el texto, sin cambios no notifica) | 38/38 |
-| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia, repetición, 4xx, aislamiento, categoría, cliente, clave del portal no guardada, eliminar sigue funcionando, cambio de contraseña; alta + edición = dos, cada «Guardar cliente» es la suya aunque la anterior esté leída, el reintento con la misma clave no repite; Configuración sin cambios no notifica; sin cuenta con `SF_API_NO_NOTIFY`) | 31/31 |
-| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar requisición = «… actualizada» al instante en ambas sesiones, «Hoy», categoría, Clientes → Guardar cliente y 3 clics más = 3 «Cliente … actualizado», cada una ≤ 2.5 s, eliminarlo) | 29/29 |
+| `tests/notifications_http_check.py` (solo lectura, apto para la base real; con `SF_OTHER_USER` y `SF_SQLQ` compara el resumen con las visibles en MariaDB) | 12/12 |
+| `tests/frontend/notifications_ui_e2e.cjs` (solo lectura; abrir una no leída solo intenta marcarla; cambiar de pestaña no notifica; etiqueta Registro/Actualización/Eliminación y ninguna acción de flujo; dos comprobaciones dependen de los datos) | 20/20 |
+| `tests/frontend/notifications_model.test.mjs` (unidades; incluye origen, sin duplicados, agrupación por fecha y tipo create/update/delete, también de las anteriores) | 10/10 |
+| `tests/action_notice_rules_test.php` (las 63 reglas contra `Routes.php`, excluidas, textos sin claves ni contraseñas, 16 áreas; sin agrupación por registro, altas y ediciones sin versión interna en el texto, sin cambios no notifica; 25 registro / 16 actualización / 5 eliminación + ELIMINAR usuario, 16 de flujo sin notificar, títulos anteriores) | 46/46 |
+| `tests/notifications_action_http_check.py` (escribe; petición → notificación propia `action.<área>.<tipo>`, repetición, 4xx, aislamiento, categoría, cliente, eliminar sigue funcionando; la clave del portal, deshabilitar el portal y el cambio de contraseña ya no notifican (`skipped`) ni guardan secretos; alta + edición = dos, cada «Guardar cliente» es la suya aunque la anterior esté leída, el reintento con la misma clave no repite; Configuración sin cambios no notifica; anteriores de flujo ocultas sin borrarse; sin cuenta con `SF_API_NO_NOTIFY`) | 34/34 |
+| `tests/frontend/notifications_realtime_ui_e2e.cjs` (escribe; dos ventanas, «marcar todas» desde fuera, EDITAR → Guardar requisición = «… actualizada» con etiqueta «Actualización» al instante en ambas sesiones, «Hoy», categoría «Registro»/«Eliminación», Clientes → Guardar cliente y 3 clics más = 3 «Cliente … actualizado», cada una ≤ 2.5 s, eliminarlo) | 31/31 |
 | `tests/sql/notifications_write_check.sql` (solo lectura) | 01-06 en 0 |
 
 Las demás pruebas de interfaz que bloquean toda escritura (Reportes, Clientes, Proveedores, Usuarios, Configuración, etc.) registran

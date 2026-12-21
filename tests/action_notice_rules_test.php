@@ -165,5 +165,75 @@ foreach (ActionNoticeRules::all() as $r) {
 }
 $check('altas y ediciones: título y mensaje sin la versión interna', $verMsg === [], implode(' | ', $verMsg));
 
+// Solo registrar, actualizar y eliminar (21 dic 2026; el usuario eligió «Dejan de notificar (Recomendado)» para las acciones de flujo).
+$kindOf = static fn (string $method, string $path, array $req = [], array $res = []) => ActionNoticeRules::kind(ActionNoticeRules::match($method, $path), $req, $res);
+$silent = ['change.decision', 'change.withdraw', 'change.execution_review', 'cq.validate_buyer', 'cq.review', 'cq.authorize', 'cq.return', 'cq.issue',
+    'cq.send', 'cq.decision', 'invoice.cancel', 'client.portal_key', 'client.portal_disable', 'rfq.sent', 'user.access', 'account.password'];
+$got = ActionNoticeRules::silentCodes();
+sort($got);
+$exp = $silent;
+sort($exp);
+$check('acciones de flujo que ya no notifican: exactamente las 16 elegidas', $got === $exp, implode(', ', array_diff($got, $exp)) . ' | ' . implode(', ', array_diff($exp, $got)));
+$byKind = ['create' => 0, 'update' => 0, 'delete' => 0];
+$bad = [];
+foreach (ActionNoticeRules::all() as $r) {
+    $k = ActionNoticeRules::kind(['code' => $r['code']]);
+    if ($k !== null) {
+        $byKind[$k]++;
+    } elseif (! in_array($r['code'], $silent, true) && $r['code'] !== 'user.status') {
+        $bad[] = $r['code'];
+    }
+}
+$check('toda regla es Registro, Actualización, Eliminación o acción de flujo', $bad === [], implode(', ', $bad));
+$check('25 de registro, 16 de actualización y 5 de eliminación (+ «Eliminar usuario»)', $byKind === ['create' => 25, 'update' => 16, 'delete' => 5], json_encode($byKind));
+$check('tipos y etiquetas: Registro, Actualización, Eliminación', ActionNoticeRules::KINDS === ['create' => 'Registro', 'update' => 'Actualización', 'delete' => 'Eliminación']);
+$cases = [
+    ['create', 'POST', 'api/v1/catalogs/clients'], ['update', 'PUT', "api/v1/catalogs/clients/$U"], ['delete', 'DELETE', "api/v1/catalogs/clients/$U"],
+    ['create', 'POST', 'api/v1/catalogs/clients/import'], ['create', 'POST', 'api/v1/recovery/requisitions'], ['update', 'POST', "api/v1/recovery/requisitions/$U/regularization"],
+    ['create', 'POST', "api/v1/purchase-orders/$U/signatures/buyer"], ['create', 'POST', 'api/v1/reception/deliveries'], ['update', 'POST', 'api/v1/settings/email'],
+    ['delete', 'DELETE', "api/v1/invoices/$U"], ['update', 'PUT', "api/v1/contractor-management/strategy/$U"], ['delete', 'DELETE', 'api/v1/roles/compras_norte'],
+    [null, 'PATCH', "api/v1/invoices/$U/cancel"], [null, 'POST', "api/v1/catalogs/clients/$U/portal/key"], [null, 'POST', "api/v1/quotes/customer-quotes/$U/authorize"],
+    [null, 'POST', "api/v1/quotes/rfqs/$U/mark-sent"], [null, 'POST', 'api/v1/auth/password/change'], [null, 'POST', "api/v1/recovery/changes/$U/decision"],
+];
+$wrongKind = [];
+foreach ($cases as [$k, $method, $path]) {
+    if ($kindOf($method, $path) !== $k) {
+        $wrongKind[] = "$method $path → " . var_export($kindOf($method, $path), true);
+    }
+}
+$check('ejemplos por módulo: alta, edición, eliminación y acciones de flujo', $wrongKind === [], implode(' | ', $wrongKind));
+$check('usuarios: «Eliminar» notifica; bloquear y activar no', $kindOf('POST', "api/v1/users/$U/status", ['action' => 'delete'], ['action' => 'delete']) === 'delete'
+    && $kindOf('POST', "api/v1/users/$U/status", ['action' => 'block'], ['action' => 'block']) === null && $kindOf('POST', "api/v1/users/$U/status", ['action' => 'activate']) === null);
+$legacy = [
+    'Cliente C-1 registrado' => 'create', 'Requisición REQ-1 creada desde historial' => 'create', 'Usuario Ana dado de alta' => 'create', 'Rol «Compras» creado' => 'create',
+    'Firma «Compró» registrada · OC OC-1' => 'create', 'Entrega ENT-1 firmada' => 'create', 'Importación de clientes guardada' => 'create',
+    'Proveedor P-1 actualizado' => 'update', 'Configuración guardada · Correos automáticos' => 'update', 'Estrategia de REQ-1 guardada (versión 2)' => 'update',
+    'Requisición REQ-1 regularizada' => 'update', 'Factura FAC-1 eliminada' => 'delete', 'Usuario Ana eliminado' => 'delete',
+    'Portal del cliente C-1: clave generada' => null, 'Portal del cliente C-1 deshabilitado' => null, 'Factura FAC-1 cancelada' => null, 'Cambiaste tu contraseña' => null,
+    'Cotización COT-1: envío registrado' => null, 'Cotización COT-1: decisión del cliente registrada' => null, 'Usuario Ana: acceso actualizado' => null,
+    'Usuario Ana bloqueado' => null, 'Solicitud de cambio CR-1 aprobada y aplicada' => null, 'RFQ RFQ-1 enviada' => null, 'Cotización COT-1 autorizada' => null,
+    'Usuario Juan Registrado bloqueado' => null,
+];
+$wrongLegacy = [];
+foreach ($legacy as $title => $k) {
+    if (ActionNoticeRules::legacyKind($title) !== $k) {
+        $wrongLegacy[] = $title . ' → ' . var_export(ActionNoticeRules::legacyKind($title), true);
+    }
+}
+$check('notificaciones anteriores: tipo por el título; las de flujo no se muestran', $wrongLegacy === [], implode(' | ', $wrongLegacy));
+$titles = [];
+foreach (ActionNoticeRules::all() as $r) {
+    $path = str_replace(['{u}', '{role}', '{tab}', '{code}'], [$U, 'buyer', 'identity', 'F-1'], $r['path']);
+    $rule = ActionNoticeRules::match($r['method'], $path);
+    foreach ($r['code'] === 'user.status' ? ['block', 'activate', 'delete'] : [''] as $act) {
+        $x = ActionNoticeRules::text($rule, 'F-1', ['action' => $act], ['action' => $act, 'code' => 'F-1', 'name' => 'F-1', 'counts' => ['created' => 1]]);
+        $k = ActionNoticeRules::kind($rule, ['action' => $act], ['action' => $act]);
+        if (ActionNoticeRules::legacyKind($x['title']) !== $k) {
+            $titles[] = $r['code'] . ($act !== '' ? ":$act" : '') . ' «' . $x['title'] . '» → ' . var_export(ActionNoticeRules::legacyKind($x['title']), true) . ' ≠ ' . var_export($k, true);
+        }
+    }
+}
+$check('el tipo que se deduce del título coincide con el de la regla en todas las peticiones', $titles === [], implode(' | ', $titles));
+
 printf("\nReglas de la campana en tiempo real: %d/%d PASS\n", $pass, $pass + $fail);
 exit($fail === 0 ? 0 : 1);

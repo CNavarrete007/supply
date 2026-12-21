@@ -167,7 +167,7 @@ final class NotificationWriteRepository
     /** @return array{total:int,unread:int} */
     private function summary(int $org, int $user): array
     {
-        $c = $this->one('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . NotificationReadRepository::VISIBLE, [$org, $user]) ?? [];
+        $c = $this->one('SELECT COUNT(*) AS total,COALESCE(SUM(is_read=0),0) AS unread FROM notifications WHERE organization_id=? AND recipient_user_id=? AND ' . NotificationReadRepository::visible(), [$org, $user]) ?? [];
         return ['total' => (int) ($c['total'] ?? 0), 'unread' => (int) ($c['unread'] ?? 0)];
     }
 
@@ -243,12 +243,16 @@ final class NotificationWriteRepository
      * «Guardar»). Las marcas «notifications.action-session» que quedaron en idempotency_keys caducan solas y ya no se leen.
      * @return array{id:string,type:string,created_at:string}
      */
-    public function createAction(int $org, int $actor, string $area, string $title, string $message, ?int $entityId): array
+    public function createAction(int $org, int $actor, string $area, string $kind, string $title, string $message, ?int $entityId): array
     {
         if (! preg_match('/^[a-z_]{1,40}$/D', $area)) {
             throw new NotificationConflict('INVALID_AREA', 'Área de notificación no válida.', 422);
         }
-        $type = 'action.' . $area;
+        // Solo registrar, actualizar y eliminar (21 dic 2026): el tipo forma parte de notification_type (action.<área>.<tipo>).
+        if (! array_key_exists($kind, ActionNoticeRules::KINDS)) {
+            throw new NotificationConflict('INVALID_KIND', 'Tipo de notificación no válido.', 422);
+        }
+        $type = 'action.' . $area . '.' . $kind;
         $title = mb_substr(trim($title), 0, 255);
         $message = mb_substr(trim($message), 0, 2000);
         $this->db->begin_transaction();

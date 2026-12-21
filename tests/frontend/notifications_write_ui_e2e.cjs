@@ -92,8 +92,8 @@ const category = (page, op, data) => page.evaluate(async ({ op, data }) => {
     check('…sin cambio en el contador ni escrituras', await badge(page) === before.summary.unread && posts.length === postsBefore, `${await badge(page)} ${posts.slice(postsBefore).join(', ')}`);
     await T('nb-button').click(); await T('nb-panel').waitFor();
     check('la campana ya no tiene «En esta sesión»', await T('nb-local').count() === 0 && !flat(await T('nb-panel').innerText()).includes('En esta sesión'));
-    check('nota: solo lo que guardas y los avisos de flujo; cambiar de pestaña no notifica', flat(await T('nb-note').innerText()).includes('Solo se notifica lo que guardas')
-      && flat(await T('nb-note').innerText()).includes('Cambiar de pestaña no notifica'));
+    check('nota: solo registrar, actualizar o eliminar y los avisos de flujo; cambiar de pestaña no notifica', flat(await T('nb-note').innerText()).includes('Solo se notifica al registrar, actualizar o eliminar en cada módulo')
+      && flat(await T('nb-note').innerText()).includes('cambiar de pestaña no notifican'));
     await page.keyboard.press('Escape');
 
     // 3. Un registro guardado sí llega al instante (y a la otra pestaña).
@@ -109,6 +109,7 @@ const category = (page, op, data) => page.evaluate(async ({ op, data }) => {
     await page.waitForFunction(code => document.querySelector('[data-testid="nb-item"]')?.innerText.includes(code), made.body.code, { timeout: 5000 }).catch(() => {});
     check('aparece primero: «Categoría … registrada», «Tu petición · Categorías», no leída', (await first.getAttribute('data-kind')) === 'action' && (await first.getAttribute('data-read')) === '0'
       && flat(await first.innerText()).includes(`Categoría ${made.body.code} registrada`) && flat(await first.innerText()).includes('Tu petición · Categorías'), flat(await first.innerText()).slice(0, 160));
+    check('etiqueta «Registro» (alta)', (await first.getAttribute('data-action')) === 'create' && (await first.getByTestId('nb-kind').textContent()) === 'Registro');
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'campana_2_registro_guardado.png') });
 
     // 4. Marcar leída (una).

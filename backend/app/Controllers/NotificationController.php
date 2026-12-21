@@ -163,7 +163,9 @@ final class NotificationController extends ReadOnlyModuleController
             'recipients' => 'self', 'limits' => ['per_minute' => NotificationWriteRepository::PER_MINUTE, 'per_day' => NotificationWriteRepository::PER_DAY],
             // Campana en tiempo real: peticiones que generan notificación propia al terminar bien, y frecuencia del pulso.
             // Una por guardado (17 dic 2026): cada petición que guarda algo notifica; sin cambios (saved = false) o reintento, no.
-            'actions' => ['areas' => array_values(ActionNoticeRules::AREAS), 'endpoints' => count(ActionNoticeRules::all()), 'per' => 'save'],
+            // Solo registrar, actualizar y eliminar (21 dic 2026): kinds = tipos que notifican; silent = acciones de flujo que ya no.
+            'actions' => ['areas' => array_values(ActionNoticeRules::AREAS), 'endpoints' => count(ActionNoticeRules::all()), 'per' => 'save',
+                'kinds' => array_keys(ActionNoticeRules::KINDS), 'silent' => count(ActionNoticeRules::silentCodes())],
             // Solo eventos (17 dic 2026): la campana muestra las notificaciones de peticiones y de flujo; los avisos de pantalla ya no.
             'shows' => 'events', 'pulse_seconds' => 3];
         try {

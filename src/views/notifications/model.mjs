@@ -71,10 +71,30 @@ const AREAS = {
   settings: ['Configuración', 'Settings'],
   account: ['Tu cuenta', 'Your account'],
 };
+/** Área (módulo) de una notificación de petición: tipo action.<área> o, desde el 21 dic 2026, action.<área>.<tipo>. */
+export const actionArea = n => (isActionNotice(n) ? n.type.split('.')[1] || '' : '');
+
+/**
+ * Solo registrar, actualizar y eliminar (21 dic 2026, pedido del usuario): tipo de la notificación de una petición. El servidor lo
+ * manda en «kind» (también para las anteriores, deducido del título); si falta, se toma del tipo action.<área>.<tipo>.
+ */
+export const ACTION_KINDS = {
+  create: ['Registro', 'Created', 'bg-emerald-50 text-emerald-700 border-emerald-200', 'bg-emerald-500'],
+  update: ['Actualización', 'Updated', 'bg-blue-50 text-blue-700 border-blue-200', 'bg-blue-500'],
+  delete: ['Eliminación', 'Deleted', 'bg-rose-50 text-rose-700 border-rose-200', 'bg-rose-500'],
+};
+export function actionKind(n) {
+  if (!isActionNotice(n)) return null;
+  const k = n.kind || n.type.split('.')[2];
+  return ACTION_KINDS[k] ? k : null;
+}
+export const actionKindLabel = (n, es = true) => { const k = actionKind(n); return k ? ACTION_KINDS[k][es ? 0 : 1] : ''; };
+export const actionKindClass = n => { const k = actionKind(n); return k ? ACTION_KINDS[k][2] : ''; };
+
 /** Origen que muestra la campana: «Tu petición · área», «Aviso de tu sesión» o «De: remitente». */
 export function originText(n, es = true) {
   if (isActionNotice(n)) {
-    const area = AREAS[n.type.slice(7)];
+    const area = AREAS[actionArea(n)];
     return `${es ? 'Tu petición' : 'Your request'}${area ? ` · ${area[es ? 0 : 1]}` : ''}`;
   }
   if (isSessionNotice(n)) return es ? 'Aviso de tu sesión' : 'Your session notice';
@@ -82,9 +102,9 @@ export function originText(n, es = true) {
 }
 export const noticeOrigin = n => (isActionNotice(n) ? 'action' : isSessionNotice(n) ? 'session' : 'workflow');
 
-/** Color del punto de un aviso propio según su tipo (las peticiones guardadas, en verde). */
+/** Color del punto de un aviso propio según su tipo (registro en verde, actualización en azul y eliminación en rojo). */
 const TONES = { success: 'bg-emerald-500', warning: 'bg-amber-500', error: 'bg-rose-500', info: 'bg-blue-500' };
-export const noticeTone = n => TONES[isSessionNotice(n) ? n.type.slice(8) : isActionNotice(n) ? 'success' : 'info'] || TONES.info;
+export const noticeTone = n => (actionKind(n) ? ACTION_KINDS[actionKind(n)][3] : TONES[isSessionNotice(n) ? n.type.slice(8) : isActionNotice(n) ? 'success' : 'info'] || TONES.info);
 
 /**
  * ¿Se omite guardar el aviso de la pantalla? Sí cuando es de éxito o informativo y el servidor acaba de guardar la notificación de la

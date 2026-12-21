@@ -64,9 +64,14 @@ try:
         finally:
             logout(other)
     if SQLQ:
+        # Lo visible en la campana: sin avisos de pantalla (session.*) y, de las action.<área> anteriores al 21 dic 2026, solo las de
+        # registrar/actualizar/eliminar (por el título; NotificationReadRepository::visible()).
+        crud = '(registrad[oa]|cread[oa]|creada desde historial|dado de alta|guardada|actualizad[oa]|eliminad[oa]|regularizada|firmada)( ·| [(]|$)'
+        silent = '(envío registrado|decisión del cliente registrada|: acceso actualizado)$'
         mine = sql("SELECT COUNT(*),COALESCE(SUM(n.is_read=0),0) FROM notifications n JOIN users u ON u.id=n.recipient_user_id AND u.organization_id=n.organization_id"
-                   f" WHERE u.normalized_login_email=LOWER('{USER.replace(chr(39), '')}')")[0]
-        check('SQL: total y no leídas = notifications del destinatario', [d['summary']['total'], d['summary']['unread']] == [int(mine[0]), int(mine[1])], f"{d['summary']} vs {mine}")
+                   f" WHERE u.normalized_login_email=LOWER('{USER.replace(chr(39), '')}') AND n.notification_type NOT LIKE 'session.%'"
+                   f" AND (n.notification_type NOT LIKE 'action.%' OR n.notification_type LIKE 'action.%.%' OR (n.title REGEXP '{crud}' AND n.title NOT REGEXP '{silent}'))")[0]
+        check('SQL: total y no leídas = notificaciones visibles del destinatario', [d['summary']['total'], d['summary']['unread']] == [int(mine[0]), int(mine[1])], f"{d['summary']} vs {mine}")
 finally:
     logout(me)
 w = max(len(n) for n, _, _ in results)

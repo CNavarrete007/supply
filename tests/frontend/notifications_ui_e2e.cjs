@@ -63,8 +63,13 @@ async function login(page, email) {
       if (type.startsWith('action.')) return text.includes('Tu petición ·');
       return !x.sender_name || text.includes(`De: ${x.sender_name}`);
     }));
+    const LABEL = { create: 'Registro', update: 'Actualización', delete: 'Eliminación' };
+    const kinds = await T('nb-item').evaluateAll(els => els.map(e => [e.dataset.action || '', e.querySelector('[data-testid="nb-kind"]')?.textContent || '']));
+    check('cada petición muestra su etiqueta Registro / Actualización / Eliminación (21 dic 2026)', all.items.every((x, k) => (x.kind
+      ? kinds[k][0] === x.kind && kinds[k][1] === LABEL[x.kind] : kinds[k][0] === '' && kinds[k][1] === '')), JSON.stringify(kinds.slice(0, 6)));
+    check('lista: solo acciones de registrar/actualizar/eliminar (ninguna de flujo como la clave del portal)', all.items.every(x => !String(x.type || '').startsWith('action.') || ['create', 'update', 'delete'].includes(x.kind)));
     const ws = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
-    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Solo se notifica lo que guardas' : 'no está habilitado en este equipo'));
+    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Solo se notifica al registrar, actualizar o eliminar en cada módulo' : 'no está habilitado en este equipo'));
     check('"Ver más" solo si hay más de una página', (await T('nb-more').count() > 0) === (all.total > all.items.length));
 
     // Filtro "No leídas"
@@ -100,7 +105,7 @@ async function login(page, email) {
 
     // Inglés
     await page.locator('header button').filter({ hasText: 'English' }).click(); await T('nb-button').click(); await T('nb-panel').waitFor();
-    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Only what you save, create or delete in MariaDB' : 'not enabled'));
+    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Only registering, updating or deleting in each module is notified' : 'not enabled'));
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     check('Escape cierra el panel', await T('nb-panel').count() === 0);
     await page.locator('header button').filter({ hasText: 'Español' }).click();
