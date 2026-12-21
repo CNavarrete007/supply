@@ -57,6 +57,14 @@ const category = (page, op, data) => page.evaluate(async ({ op, data }) => {
     await login(page);
     const status = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
     check('write-status: guardado habilitado (7 permisos, destinatario = quien lo hizo, solo eventos)', status.enabled === true && status.expected_grants === 7 && status.recipients === 'self' && status.shows === 'events', JSON.stringify(status));
+    // Con más de 99 sin leer el contador muestra «99+» y no se vería subir 1: se parte de cero (usuario QA sintético), como en
+    // notifications_realtime_ui_e2e (las pruebas de guardado de los demás módulos acumulan notificaciones del usuario QA).
+    if ((await api('?page=1&page_size=1')).summary.unread > 90) {
+      const tok = (await (await page.request.get(UI + '/api/v1/auth/csrf')).json()).csrf_token;
+      const ra = await page.request.post(UI + '/api/v1/notifications/read', { data: { all: true }, headers: { 'X-SF-CSRF': tok } });
+      check('línea base: notificaciones del usuario QA marcadas como leídas (tenía más de 90 sin leer)', ra.status() === 200, String(ra.status()));
+      await page.reload(); await page.locator('nav button').first().waitFor({ timeout: 20000 });
+    }
     await page.waitForTimeout(800);
     const before = await api('?page=1&page_size=1');
     check('contador inicial = no leídas en MariaDB', await badge(page) === before.summary.unread, `${await badge(page)} vs ${before.summary.unread}`);

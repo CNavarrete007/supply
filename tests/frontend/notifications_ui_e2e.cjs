@@ -45,7 +45,7 @@ async function login(page, email) {
     const all = await api('?page=1&page_size=10');
     if (all.summary.unread > 0) {
       await T('nb-badge').waitFor();
-      check('contador = no leídas en MariaDB', flat(await T('nb-badge').innerText()) === String(all.summary.unread));
+      check('contador = no leídas en MariaDB («99+» con más de 99)', flat(await T('nb-badge').innerText()) === (all.summary.unread > 99 ? '99+' : String(all.summary.unread)));
     } else check('sin no leídas: sin contador', await T('nb-badge').count() === 0);
 
     await T('nb-button').click();
