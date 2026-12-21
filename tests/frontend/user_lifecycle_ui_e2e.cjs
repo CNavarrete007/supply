@@ -98,7 +98,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     const sOk = await confirmWith({ reason: 'Bloqueo sintético por la prueba de la matriz.', password: PASSWORD, button: 'Sí, bloquear' });
     await page.getByTestId('matrix-msg').waitFor({ timeout: 20000 });
     const req = sent[sent.length - 1];
-    check('BLOQUEAR guardado (200): el diálogo se cierra y avisa en la matriz', sOk === 200 && await dlg.count() === 0 && /Usuario bloqueado en MariaDB/.test(await page.getByTestId('matrix-msg').innerText()), await page.getByTestId('matrix-msg').innerText());
+    check('BLOQUEAR guardado (200): el diálogo se cierra y avisa en la matriz', sOk === 200 && await dlg.count() === 0 && /Usuario bloqueado correctamente/.test(await page.getByTestId('matrix-msg').innerText()), await page.getByTestId('matrix-msg').innerText());
     check('petición JSON con CSRF, If-Match de la matriz y la misma Idempotency-Key tras el 403', req.headers['content-type'] === 'application/json' && !!req.headers['x-sf-csrf'] && req.headers['if-match'] === `"${v0}"`
       && req.headers['idempotency-key'] === keyBad && req.body.action === 'block' && !('confirm_email' in req.body), JSON.stringify({ h: req.headers['if-match'], a: req.body.action }));
     await row(U.open.email).getByRole('button', { name: 'Activar' }).waitFor({ timeout: 20000 });
@@ -111,7 +111,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     const sAct = await confirmWith({ reason: 'Reactivación sintética por la prueba de la matriz.', password: PASSWORD, button: 'Sí, activar' });
     await row(U.open.email).getByRole('button', { name: 'Bloquear' }).waitFor({ timeout: 20000 });
     check('ACTIVAR guardado (200): estatus Activo y vuelve a iniciar sesión', sAct === 200 && /Activo/.test(await row(U.open.email).innerText()) && (await login(U.open.email))[1] === 200
-      && /Usuario activado en MariaDB/.test(await page.getByTestId('matrix-msg').innerText()));
+      && /Usuario activado correctamente/.test(await page.getByTestId('matrix-msg').innerText()));
 
     // --- ELIMINAR con historial visible en la matriz (accesos): el navegador lo impide sin enviar
     const before = sent.length;

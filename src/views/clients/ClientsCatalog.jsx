@@ -20,26 +20,28 @@ import { importClients, newKey } from './clientsApi';
 
 const T = {
   es: {
-    headerTitle: 'Clientes', headerSubtitle: 'Catálogo de clientes registrado en MariaDB.',
+    headerTitle: 'Clientes', headerSubtitle: 'Catálogo de clientes registrados.',
     cards: {
-      register: { title: 'Registro y actualización', desc: 'Alta y edición de clientes con datos de MariaDB.', emoji: '📝' },
+      register: { title: 'Registro y actualización', desc: 'Alta y edición de clientes.', emoji: '📝' },
       matrix: { title: 'Matriz de clientes', desc: 'Consulta, búsqueda y detalle de registros.', emoji: '📋' },
       indicators: { title: 'Indicadores de clientes', desc: 'Resumen de actividad, estatus y requisiciones relacionadas.', emoji: '📊' },
-      import: { title: 'Importar Excel', desc: 'Validación previa del archivo contra la base compartida.', emoji: '📥' },
+      import: { title: 'Importar Excel', desc: 'Validación previa del archivo contra los clientes registrados.', emoji: '📥' },
     },
-    lock: 'El alta, la edición, la eliminación (lógica y solo sin historial), la importación de Excel y la clave del portal del cliente se guardan en MariaDB con autorización, CSRF, idempotencia, control de versión y bitácora.',
-    refresh: 'Actualizar', source: 'Fuente: MariaDB',
+    // Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz).
+    // lock: 'El alta, la edición, la eliminación (lógica y solo sin historial), la importación de Excel y la clave del portal del cliente se guardan en MariaDB con autorización, CSRF, idempotencia, control de versión y bitácora.',
+    refresh: 'Actualizar', // source: 'Fuente: MariaDB',
   },
   en: {
-    headerTitle: 'Clients', headerSubtitle: 'Client catalog stored in MariaDB.',
+    headerTitle: 'Clients', headerSubtitle: 'Registered client catalog.',
     cards: {
-      register: { title: 'Registration & Update', desc: 'Create and edit clients in MariaDB.', emoji: '📝' },
+      register: { title: 'Registration & Update', desc: 'Create and edit clients.', emoji: '📝' },
       matrix: { title: 'Client Matrix', desc: 'Query, search and record details.', emoji: '📋' },
       indicators: { title: 'Client Metrics', desc: 'Activity summary, status, and linked requisitions.', emoji: '📊' },
-      import: { title: 'Import Excel', desc: 'Pre-validation of the file against the shared database.', emoji: '📥' },
+      import: { title: 'Import Excel', desc: 'Pre-validation of the file against registered clients.', emoji: '📥' },
     },
-    lock: 'Creating, editing, deleting (logical and only without history), Excel import and the client portal key are saved to MariaDB with authorization, CSRF, idempotency, version control and audit.',
-    refresh: 'Refresh', source: 'Source: MariaDB',
+    // Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz).
+    // lock: 'Creating, editing, deleting (logical and only without history), Excel import and the client portal key are saved to MariaDB with authorization, CSRF, idempotency, version control and audit.',
+    refresh: 'Refresh', // source: 'Source: MariaDB',
   },
 };
 const DASH = '—';
@@ -68,7 +70,7 @@ const SAVED = {
 const ISSUE = { code: ['sin número (provisional)', 'no number (provisional)'], name: ['sin razón social (provisional)', 'no legal name (provisional)'], project: ['sin proyecto', 'no project'], contract: ['sin contrato', 'no contract'], email: ['correo inválido', 'invalid email'] };
 const INVALID = { code: ['número con caracteres no permitidos o muy largo', 'number has invalid characters or is too long'], name: ['razón social demasiado larga', 'legal name too long'], brand: ['nombre comercial demasiado largo', 'brand name too long'],
   rfc: ['RFC con caracteres no permitidos', 'tax ID has invalid characters'], project: ['proyecto demasiado largo', 'project too long'], contract: ['contrato demasiado largo', 'contract too long'],
-  emails: ['correo que MariaDB no acepta o más de 20', 'email not accepted or more than 20'], contacts: ['contacto demasiado largo o más de 20', 'contact too long or more than 20'] };
+  emails: ['correo no válido o más de 20', 'invalid email or more than 20'], contacts: ['contacto demasiado largo o más de 20', 'contact too long or more than 20'] };
 
 function Field({ label, children, required }) {
   return <div><label className="block text-[11px] font-bold text-slate-700 mb-1">{label}{required && <span className="text-red-500"> *</span>}</label>{children}</div>;
@@ -142,7 +144,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
   const af = useCatalogAutosave({ kind: 'clients', ficha, setSelectedId, onSaved: () => setListRev(n => n + 1), notify, tx, en,
     model: { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage },
     text: {
-      created: code => tx(`Cliente ${code} dado de alta en MariaDB y agregado a la matriz.`, `Client ${code} created in MariaDB and added to the matrix.`),
+      created: code => tx(`Cliente ${code} dado de alta correctamente y agregado a la matriz.`, `Client ${code} created successfully and added to the matrix.`),
       updated: (code, v) => tx(`Cambios de ${code} guardados en la matriz (versión ${v}).`, `Changes to ${code} saved to the matrix (version ${v}).`),
       noChanges: (code, v) => tx(`Sin cambios pendientes: ${code} ya está guardado en la matriz (versión ${v}).`, `No pending changes: ${code} is already saved in the matrix (version ${v}).`),
       notifyTitle: tx('Clientes', 'Clients'), entity: tx('cliente', 'client'),
@@ -196,9 +198,9 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       setImp({ confirm: false, saving: false, error: '', result: { ...r.data, file: file.name } });
       setFile(null); setSheet({ headers: [], rows: [] });
       setListRev(n => n + 1);
-      notify(tx('Importador Excel', 'Excel importer'), tx(`Importación guardada en MariaDB: ${sum.created} creado(s), ${sum.incomplete} incompleto(s), ${sum.updated} actualizado(s).`, `Import saved to MariaDB: ${sum.created} created, ${sum.incomplete} incomplete, ${sum.updated} updated.`), 'success');
+      notify(tx('Importador Excel', 'Excel importer'), tx(`Importación guardada correctamente: ${sum.created} creado(s), ${sum.incomplete} incompleto(s), ${sum.updated} actualizado(s).`, `Import saved successfully: ${sum.created} created, ${sum.incomplete} incomplete, ${sum.updated} updated.`), 'success');
     } catch {
-      setImp(x => ({ ...x, saving: false, error: tx('Sin conexión con el servidor. Reintenta: la misma importación no se duplica.', 'No connection to the server. Retry: the same import is not duplicated.') }));
+      setImp(x => ({ ...x, saving: false, error: tx('No fue posible guardar en este momento. Intenta de nuevo: la misma importación no se duplica.', 'Could not save right now. Please try again: the same import is not duplicated.') }));
     }
   };
   const readFile = async (picked) => {
@@ -214,7 +216,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       const data = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }) : [];
       const headers = (data[0] || []).map((h, i) => (String(h ?? '').trim() || `COLUMNA_${i + 1}`));
       setFile(picked); setSheet({ headers, rows: data.slice(1, 5001) }); setImp({ confirm: false, saving: false, error: '', result: null });
-      notify(tx('Importador Excel', 'Excel importer'), tx(`Archivo leído en tu navegador (${Math.max(0, data.length - 1)} filas). Revisa la vista previa y guarda en MariaDB cuando esté lista.`, `File read in your browser (${Math.max(0, data.length - 1)} rows). Review the preview and save to MariaDB when ready.`));
+      notify(tx('Importador Excel', 'Excel importer'), tx(`Archivo leído en tu navegador (${Math.max(0, data.length - 1)} filas). Revisa la vista previa y pulsa «Guardar importación» cuando esté lista.`, `File read in your browser (${Math.max(0, data.length - 1)} rows). Review the preview and press «Save import» when ready.`));
     } catch {
       setImportError(tx('No se pudo leer el archivo. Verifica que sea un Excel o CSV válido.', 'The file could not be read. Check it is a valid Excel or CSV file.'));
     } finally { setReading(false); }
@@ -235,7 +237,8 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-black text-slate-900">{t.headerTitle}</h2><p className="text-xs text-slate-500">{t.headerSubtitle}</p></div>
       <div className="flex items-center gap-2">
-        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{t.source}</span>
+        {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+        {/* <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{t.source}</span> */}
         <button type="button" onClick={() => setRevision(n => n + 1)} className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" />{t.refresh}</button>
       </div>
     </div>
@@ -249,7 +252,8 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       </button>; })}
     </div>
 
-    <div data-testid="clients-security-note" className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-slate-600"><ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" /><span>{t.lock}</span></div>
+    {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+    {/* <div data-testid="clients-security-note" className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 flex items-start gap-2 text-[11px] text-slate-600"><ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" /><span>{t.lock}</span></div> */}
 
     {/* Contenedor dinámico */}
     <div className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200/80 shadow-sm min-h-[400px]">
@@ -284,7 +288,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
             <Field label={tx('Nombre comercial / Brand name', 'Commercial Name / Brand Name')}><input type="text" aria-label={tx('Nombre comercial', 'Brand name')} value={form.brand_name} maxLength={255} onChange={e => set('brand_name', e.target.value)} placeholder={tx('Nombre con el que se identifica comercialmente', 'Name used commercially')} className={inp('brand_name')} /></Field>
           </div>
           {all.error && <p role="alert" className="text-[11px] text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-3.5 h-3.5" />{all.error}</p>}
-          {ficha.loading && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Consultando ficha en MariaDB…', 'Loading record from MariaDB…')}</p>}
+          {ficha.loading && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Cargando ficha…', 'Loading record…')}</p>}
           {ficha.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{ficha.error}</p>}
           {form.id && form.imported && <div className="p-3 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-amber-900">{tx('Cliente importado del sistema anterior: al guardar, los cambios quedan registrados en la bitácora con sus valores anteriores.', 'Client imported from the previous system: saving records the changes in the audit log with their previous values.')}{f?.data_incomplete ? tx(' La importación lo marcó con datos incompletos; completa proyecto y contrato.', ' The import flagged it as incomplete; fill in project and contract.') : ''}</div>}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -381,7 +385,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
             <option value="all">{tx('Todos los estatus', 'All statuses')}</option>{statusOptions.map(s => <option key={s.code} value={s.code}>{translateStatus(s.code, en)} ({s.count})</option>)}
           </select>
         </div>
-        {busy && <div className="p-6 text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Consultando datos reales...', 'Loading real records...')}</div>}
+        {busy && <div className="p-6 text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Cargando clientes…', 'Loading clients…')}</div>}
         {error && <div className="p-6 text-rose-700 text-xs flex gap-2" role="alert"><AlertCircle className="w-4 h-4" />{error}</div>}
         {!busy && !error && <div className="border border-slate-200/80 rounded-xl overflow-hidden bg-white shadow-xs"><div className="overflow-x-auto"><table className="w-full text-left border-collapse">
           <thead><tr className="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
@@ -412,13 +416,14 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
           <div className="p-4 border-t border-slate-100 flex flex-wrap gap-3 items-center justify-between text-xs text-slate-600"><div>{tx('Página', 'Page')} {page} / {lastPage} · {total} {tx('coincidencias', 'matches')}</div>
             <div className="flex gap-2"><button type="button" disabled={busy || page <= 1} aria-label={tx('Página anterior', 'Previous page')} className="rounded-lg border border-slate-200 p-2 disabled:opacity-40" onClick={() => setPage(n => Math.max(1, n - 1))}><ChevronLeft className="w-4 h-4" /></button><button type="button" disabled={busy || page >= lastPage} aria-label={tx('Página siguiente', 'Next page')} className="rounded-lg border border-slate-200 p-2 disabled:opacity-40" onClick={() => setPage(n => n + 1)}><ChevronRight className="w-4 h-4" /></button></div></div>
         </div>}
-        <p className="text-[11px] text-slate-400 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />{tx('Registros de la base de datos; sin datos de demostración como respaldo.', 'Database-backed records; no demo fallback.')}</p>
+        {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+        {/* <p className="text-[11px] text-slate-400 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />{tx('Registros de la base de datos; sin datos de demostración como respaldo.', 'Database-backed records; no demo fallback.')}</p> */}
       </div>}
 
       {/* TARJETA 3: Indicadores de clientes */}
       {tab === 'indicators' && <div className="space-y-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div><h3 className="text-base font-black text-slate-800">{tx('Indicadores de clientes', 'Client Key Indicators')}</h3><p className="text-[11px] text-slate-400 mt-0.5">{tx('Resumen calculado con la información registrada en MariaDB.', 'Summary calculated from the data stored in MariaDB.')}</p></div>
+          <div><h3 className="text-base font-black text-slate-800">{tx('Indicadores de clientes', 'Client Key Indicators')}</h3><p className="text-[11px] text-slate-400 mt-0.5">{tx('Resumen calculado con la información registrada.', 'Summary calculated from the recorded information.')}</p></div>
           <button type="button" onClick={() => setTab('matrix')} className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2"><span>📋</span>{tx('Consultar matriz', 'View matrix')}</button>
         </div>
         <div className="space-y-3">
@@ -438,8 +443,8 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
             {ind.statuses.map(s => <div key={s.code} className="flex items-center gap-3 text-xs"><span className="w-28 text-slate-600 font-semibold">{translateStatus(s.code, en)}</span><div className="flex-1 bg-slate-100 h-2.5 rounded-full overflow-hidden"><div className={`h-full rounded-full ${s.code === 'active' ? 'bg-emerald-500' : 'bg-slate-400'}`} style={{ width: `${ind.total ? s.count * 100 / ind.total : 0}%` }} /></div><span className="w-8 text-right font-black tabular-nums">{s.count}</span></div>)}</div>}
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-          {[[tx('Uso del catálogo', 'Catalog Usage'), tx('Relación con requisiciones.', 'Link with requisitions.'), tx('Cada requisición nueva debe quedar asociada con un cliente registrado y activo (validado también en el servidor).', 'Every new requisition must be linked to a registered, active client (also enforced server-side).'), 'bg-blue-50/50 border-l-blue-600'],
-            [tx('Control recomendado', 'Recommended Control'), tx('Evita duplicidades.', 'Prevents duplicates.'), tx('MariaDB impide números de cliente repetidos dentro de la organización. La comparación en la base distingue mayúsculas; la vista previa de importación compara sin distinguirlas, como el sistema original.', 'MariaDB prevents repeated client numbers within the organization. The database comparison is case-sensitive; the import preview compares case-insensitively, as in the original system.'), 'bg-amber-50/50 border-l-amber-500'],
+          {[[tx('Uso del catálogo', 'Catalog Usage'), tx('Relación con requisiciones.', 'Link with requisitions.'), tx('Cada requisición nueva debe quedar asociada con un cliente registrado y activo (validado también por el sistema).', 'Every new requisition must be linked to a registered, active client (also enforced by the system).'), 'bg-blue-50/50 border-l-blue-600'],
+            [tx('Control recomendado', 'Recommended Control'), tx('Evita duplicidades.', 'Prevents duplicates.'), tx('El sistema impide números de cliente repetidos dentro de la organización. Al guardar se distinguen mayúsculas y minúsculas; la vista previa de importación compara sin distinguirlas, como el sistema original.', 'The system prevents repeated client numbers within the organization. Saving is case-sensitive; the import preview compares case-insensitively, as in the original system.'), 'bg-amber-50/50 border-l-amber-500'],
             [tx('Estatus del cliente', 'Client Status'), tx('Disponibilidad operativa.', 'Operational availability.'), tx('Solo los clientes activos aparecen para crear nuevas requisiciones; al editar se conserva el cliente original aunque esté inactivo.', 'Only active clients are offered for new requisitions; editing keeps the original client even if inactive.'), 'bg-emerald-50/50 border-l-emerald-500']].map(([title, sub, info, cls]) =>
             <div key={title} className="p-5 bg-white border border-slate-200/80 rounded-2xl flex flex-col justify-between space-y-3"><div><h4 className="text-xs font-bold text-slate-800">{title}</h4><p className="text-[10px] text-slate-400">{sub}</p></div><div className={`p-3 ${cls} border-l-4 rounded-r-xl border border-slate-100/80 text-[11px] text-slate-600 leading-relaxed`}>{info}</div></div>)}
         </div>
@@ -449,7 +454,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
       {tab === 'import' && <div className="space-y-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <div><h3 className="text-base font-black text-slate-800">{tx('Importación masiva de clientes desde Excel', 'Bulk Client Import from Excel')}</h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">{tx('Analiza el archivo y valida duplicados contra los clientes registrados en MariaDB. El archivo se lee en tu navegador; al guardar se envían solo los datos de las filas (el archivo no se sube ni se guarda).', 'Analyzes the file and checks duplicates against clients stored in MariaDB. The file is read in your browser; saving sends only the row data (the file is not uploaded or stored).')}</p></div>
+            <p className="text-[11px] text-slate-400 mt-0.5">{tx('Analiza el archivo y valida duplicados contra los clientes registrados. El archivo se lee en tu navegador; al guardar se envían solo los datos de las filas (el archivo no se sube ni se guarda).', 'Analyzes the file and checks duplicates against registered clients. The file is read in your browser; saving sends only the row data (the file is not uploaded or stored).')}</p></div>
           <span className="px-3 py-1 bg-purple-100 text-purple-700 font-bold text-[10px] rounded-full border border-purple-200">Excel / XLSX / XLS / CSV</span>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -464,7 +469,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
             </div>
             {importError && <p role="alert" className="text-xs text-rose-700 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{importError}</p>}
             <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-xl text-[11px] text-slate-600 leading-relaxed"><span className="font-bold text-blue-900">{tx('Columnas reconocidas:', 'Recognized Columns:')}</span> {tx('Client number, Legal / company name, Brand name, RFC, Email y Contact (también Email 2, Email 3, Contact 2, Contact 3, Project y Contract number, y sus equivalentes en español). Una celda puede tener varios valores separados por punto y coma, coma, barra vertical o salto de línea. Conserva Client number y RFC como texto en Excel para no perder ceros iniciales.', 'Client number, Legal / company name, Brand name, RFC, Email and Contact (also Email 2, Email 3, Contact 2, Contact 3, Project and Contract number, and Spanish equivalents). A cell may hold several values separated by semicolon, comma, vertical bar or newline. Keep Client number and Tax ID as text in Excel to preserve leading zeros.')}</div>
-            <div className="p-4 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-slate-600 leading-relaxed"><span className="font-bold text-amber-900">{tx('Importación editable:', 'Editable import:')}</span> {tx('como en el sistema original, las filas con datos faltantes se guardan como clientes incompletos e Inactivos: sin número reciben uno provisional (PROV-AAMMDD-NNNN) y sin razón social, un nombre provisional; complétalos después en su ficha. Las filas con valores que MariaDB no acepta se marcan «Inválido» y no se guardan.', 'as in the original system, rows with missing data are saved as incomplete, Inactive clients: without a number they get a provisional one (PROV-YYMMDD-NNNN) and without a legal name, a provisional name; complete them later in their record. Rows with values MariaDB does not accept are marked «Invalid» and are not saved.')}</div>
+            <div className="p-4 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-slate-600 leading-relaxed"><span className="font-bold text-amber-900">{tx('Importación editable:', 'Editable import:')}</span> {tx('como en el sistema original, las filas con datos faltantes se guardan como clientes incompletos e Inactivos: sin número reciben uno provisional (PROV-AAMMDD-NNNN) y sin razón social, un nombre provisional; complétalos después en su ficha. Las filas con valores no permitidos se marcan «Inválido» y no se guardan.', 'as in the original system, rows with missing data are saved as incomplete, Inactive clients: without a number they get a provisional one (PROV-YYMMDD-NNNN) and without a legal name, a provisional name; complete them later in their record. Rows with values that are not allowed are marked «Invalid» and are not saved.')}</div>
           </div>
           <div className="p-5 bg-slate-50/40 border border-slate-200/70 rounded-2xl space-y-4">
             <h4 className="text-xs font-bold text-slate-800">{tx('Reglas para la importación', 'Import Rules')}</h4>
@@ -477,11 +482,11 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
               <button type="button" onClick={downloadTemplate} className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"><Download className="w-3.5 h-3.5" />{tx('Descargar plantilla', 'Download template')}</button>
               <button type="button" onClick={resetImport} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition-all flex items-center gap-1.5">✏️ {tx('Limpiar', 'Clear')}</button>
               <button type="button" data-testid="import-save" disabled={!file || !analysis.rows.length || imp.saving || reading} onClick={() => setImp(x => ({ ...x, confirm: true, error: '' }))}
-                className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-sm">{imp.saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Guardar en MariaDB', 'Save to MariaDB')}</button>
+                className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-sm">{imp.saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{tx('Guardar importación', 'Save import')}</button>
             </div>
             {imp.confirm && <div data-testid="import-confirm" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2">
-              <p className="text-[11px] text-emerald-900 font-semibold">{tx(`Se enviarán ${analysis.counts.total} fila(s) de «${file?.name || ''}»: ${analysis.counts.new} nueva(s), ${analysis.counts.new_incomplete} incompleta(s) (se crean Inactivas), ${opts.duplicateMode === 'update' ? `${analysis.counts.existing_update} actualización(es)` : `${analysis.counts.existing_skip} existente(s) omitida(s)`}, ${analysis.counts.duplicate_in_file} repetida(s) y ${analysis.counts.invalid} inválida(s) que no se guardan. MariaDB vuelve a validar cada fila. ¿Guardar?`, `${analysis.counts.total} row(s) from «${file?.name || ''}» will be sent: ${analysis.counts.new} new, ${analysis.counts.new_incomplete} incomplete (created Inactive), ${opts.duplicateMode === 'update' ? `${analysis.counts.existing_update} update(s)` : `${analysis.counts.existing_skip} existing skipped`}, ${analysis.counts.duplicate_in_file} repeated and ${analysis.counts.invalid} invalid that are not saved. MariaDB validates every row again. Save?`)}</p>
-              <div className="flex flex-wrap gap-2 text-[11px] font-bold"><button type="button" data-testid="import-confirm-yes" disabled={imp.saving} onClick={saveImport} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1.5">{imp.saving && <Loader2 className="w-3 h-3 animate-spin" />}{tx('Sí, guardar en MariaDB', 'Yes, save to MariaDB')}</button>
+              <p className="text-[11px] text-emerald-900 font-semibold">{tx(`Se enviarán ${analysis.counts.total} fila(s) de «${file?.name || ''}»: ${analysis.counts.new} nueva(s), ${analysis.counts.new_incomplete} incompleta(s) (se crean Inactivas), ${opts.duplicateMode === 'update' ? `${analysis.counts.existing_update} actualización(es)` : `${analysis.counts.existing_skip} existente(s) omitida(s)`}, ${analysis.counts.duplicate_in_file} repetida(s) y ${analysis.counts.invalid} inválida(s) que no se guardan. El sistema vuelve a validar cada fila. ¿Guardar?`, `${analysis.counts.total} row(s) from «${file?.name || ''}» will be sent: ${analysis.counts.new} new, ${analysis.counts.new_incomplete} incomplete (created Inactive), ${opts.duplicateMode === 'update' ? `${analysis.counts.existing_update} update(s)` : `${analysis.counts.existing_skip} existing skipped`}, ${analysis.counts.duplicate_in_file} repeated and ${analysis.counts.invalid} invalid that are not saved. The system validates every row again. Save?`)}</p>
+              <div className="flex flex-wrap gap-2 text-[11px] font-bold"><button type="button" data-testid="import-confirm-yes" disabled={imp.saving} onClick={saveImport} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1.5">{imp.saving && <Loader2 className="w-3 h-3 animate-spin" />}{tx('Sí, guardar importación', 'Yes, save import')}</button>
                 <button type="button" disabled={imp.saving} onClick={() => setImp(x => ({ ...x, confirm: false }))} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-lg">{tx('Cancelar', 'Cancel')}</button></div>
             </div>}
             {imp.error && <p role="alert" data-testid="import-error" className="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex gap-1.5"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{imp.error}</p>}
@@ -490,7 +495,7 @@ export function ClientsCatalog({ onNavigate = () => {}, onNotify, lang = 'es', l
 
         {imp.result && (() => { const sum = importSummary(imp.result.counts); return <div className="space-y-3 pt-6 border-t border-slate-100" data-testid="import-result">
           <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 flex flex-wrap items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" /><span>{tx(`Importación guardada en MariaDB${imp.result.replayed ? ' (ya se había guardado; no se duplicó)' : ''} · «${imp.result.file}» · lote ${String(imp.result.id).slice(0, 8)}`, `Import saved to MariaDB${imp.result.replayed ? ' (already saved; not duplicated)' : ''} · «${imp.result.file}» · batch ${String(imp.result.id).slice(0, 8)}`)}</span>
+            <CheckCircle2 className="w-4 h-4 shrink-0" /><span>{tx(`Importación guardada correctamente${imp.result.replayed ? ' (ya se había guardado; no se duplicó)' : ''} · «${imp.result.file}» · lote ${String(imp.result.id).slice(0, 8)}`, `Import saved successfully${imp.result.replayed ? ' (already saved; not duplicated)' : ''} · «${imp.result.file}» · batch ${String(imp.result.id).slice(0, 8)}`)}</span>
             <button type="button" onClick={() => setTab('matrix')} className="ml-auto px-3 py-1 bg-white border border-emerald-200 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] rounded-lg">{tx('Ver matriz', 'View matrix')}</button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" data-testid="import-result-counts">

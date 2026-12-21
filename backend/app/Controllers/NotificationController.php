@@ -132,15 +132,15 @@ final class NotificationController extends ReadOnlyModuleController
         }
         if ($e instanceof NotificationWriteUnavailable) {
             $messages = [
-                'NOTIFY_WRITE_NOT_PROVISIONED' => 'El guardado de la campana no está habilitado en este equipo (falta la cuenta notifywrite: overlay compose.supply-notifywrite.yml y su secreto). No se guardó nada.',
-                'NOTIFY_WRITE_ACCOUNT_REJECTED' => 'MariaDB rechazó la cuenta de la campana (no existe o su contraseña no coincide con el secreto). No se guardó nada.',
+                'NOTIFY_WRITE_NOT_PROVISIONED' => 'El guardado de la campana no está disponible en este equipo. Puedes consultar tus notificaciones; para habilitarlo, contacta al administrador del sistema. No se guardó nada.',
+                'NOTIFY_WRITE_ACCOUNT_REJECTED' => 'El guardado de la campana no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardó nada.',
             ];
             $code = $e->getMessage();
-            return $this->fail(503, $code, $messages[$code] ?? 'No se pudo conectar con MariaDB para guardar. No se guardó nada.');
+            return $this->fail(503, $code, $messages[$code] ?? 'No fue posible guardar en este momento. Intenta de nuevo; no se guardó nada.');
         }
         $errno = $e instanceof \mysqli_sql_exception ? (int) $e->getCode() : 0;
         if (in_array($errno, [1142, 1143, 1044], true)) {
-            return $this->fail(503, 'NOTIFY_WRITE_GRANTS_INCOMPLETE', 'A la cuenta de la campana le faltan permisos en MariaDB. No se guardó nada.');
+            return $this->fail(503, 'NOTIFY_WRITE_GRANTS_INCOMPLETE', 'El guardado de la campana no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardó nada.');
         }
         log_message('error', 'SupplyFlow notification write failed: ' . get_class($e) . ' errno ' . $errno);
         return $this->fail(503, 'NOTIFY_WRITE_UNAVAILABLE', 'No se pudo completar el guardado. No se confirmaron cambios parciales.');
@@ -189,7 +189,7 @@ final class NotificationController extends ReadOnlyModuleController
         }
         $key = $this->request->getHeaderLine('Idempotency-Key');
         if (! ClientInput::uuidValid($key)) {
-            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud (Idempotency-Key).');
+            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud. Intenta de nuevo.');
         }
         try {
             $in = NotificationWriteInput::notice($json);

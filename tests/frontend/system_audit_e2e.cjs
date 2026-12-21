@@ -53,7 +53,7 @@ const norm = u => { const p = new URL(u).pathname; return p.replace(/[0-9a-f]{8}
     const txt = await page.locator('main').innerText().catch(() => '');
     cur.loading = /Cargando datos|Cargando…|Cargando\.\.\.|Calculando etapas/i.test(txt);
     const clean = txt.replace(/sin datos de demostración|no demo fallback/gi, '');
-    cur.demo = ['Módulo pendiente de integración', 'datos de demostración', 'demo data', 'DEMO'].filter(w => clean.includes(w));
+    cur.demo = ['Módulo pendiente de integración', 'Módulo en preparación', 'datos de demostración', 'demo data', 'DEMO'].filter(w => clean.includes(w));
     cur.alerts = (await page.locator('main [role=alert]').allInnerTexts().catch(() => [])).map(t => t.replace(/\s+/g, ' ').slice(0, 160)).filter(Boolean);
   };
   try {
@@ -92,12 +92,15 @@ const norm = u => { const p = new URL(u).pathname; return p.replace(/[0-9a-f]{8}
   } finally {
     await browser.close();
   }
-  const bad = screens.filter(s => s.js.length || s.loading || s.demo.length || Object.values(s.api).some(st => st.some(x => x >= 400)));
+  // El Portal del Cliente comprueba primero si hay una sesión del cliente: sin ella, 401 es la respuesta esperada (muestra el acceso).
+  const EXPECTED = { '/api/v1/portal/client/session': [401] };
+  const fails = (k, st) => st.some(x => x >= 400 && !(EXPECTED[k] || []).includes(x));
+  const bad = screens.filter(s => s.js.length || s.loading || s.demo.length || Object.entries(s.api).some(([k, st]) => fails(k, st)));
   const report = { screens, writes_blocked: writes, js_errors_outside: jsErrors, problems: bad };
   if (REPORT) fs.writeFileSync(REPORT, JSON.stringify(report, null, 2));
   for (const s of screens) {
     const flags = [s.js.length ? `JS:${s.js.length}` : '', s.loading ? 'CARGANDO' : '', s.demo.length ? `DEMO:${s.demo.join('/')}` : '',
-      Object.entries(s.api).filter(([, st]) => st.some(x => x >= 400)).map(([k, st]) => `${k}=${st.join('/')}`).join(' ')].filter(Boolean).join(' ');
+      Object.entries(s.api).filter(([k, st]) => fails(k, st)).map(([k, st]) => `${k}=${st.join('/')}`).join(' ')].filter(Boolean).join(' ');
     console.log(`${flags ? 'REVISAR' : 'OK     '}  ${s.module} › ${s.tab}  [${Object.keys(s.api).length} endpoint(s)]  ${flags}${s.alerts.length ? '  avisos: ' + s.alerts.join(' | ').slice(0, 200) : ''}`);
   }
   console.log(`\nPantallas: ${screens.length} · con problemas: ${bad.length} · escrituras bloqueadas: ${writes.length} · errores fuera de pantalla: ${jsErrors.length}`);

@@ -47,7 +47,7 @@ test('PO / amendment column: linked POs, receipts and verified amendment', () =>
 
 test('impact, request and change cells', () => {
   assert.deepEqual(impactCell(row({ impact: 'Aumenta 2 piezas', requires_sourcing: true, requires_supplier_confirmation: true, assessment_count: 1, executions_pending: 2 })),
-    { main: 'Aumenta 2 piezas', chips: ['Reabastecimiento', 'Confirmación de proveedor', 'Conciliación R3C2 (1)', 'Evidencia por revisar (2)'] });
+    { main: 'Aumenta 2 piezas', chips: ['Reabastecimiento', 'Confirmación de proveedor', 'Conciliación comercial (1)', 'Evidencia por revisar (2)'] });
   assert.deepEqual(impactCell(row()), { main: '—', chips: [] });
   assert.deepEqual(requestCell(row()), { main: '2026-11-18', sub: 'Ana Cliente · Registró: QA Admin A' });
   assert.deepEqual(requestCell(row({ requester_name: 'Ana Cliente' })).sub, 'Ana Cliente');

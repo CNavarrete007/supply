@@ -30,7 +30,7 @@ final class ContractorWriteController extends CatalogWriteController
     protected const INVALID_MESSAGE = 'Revisa los datos de la empresa.';
     protected const NOT_FOUND_MESSAGE = 'Empresa no encontrada.';
     protected const IF_MATCH_MESSAGE = 'Se necesita la versión vigente de los datos de la empresa.';
-    protected const NOT_PROVISIONED_MESSAGE = 'El guardado de los datos de la empresa aún no está habilitado en este equipo (falta aprovisionar la cuenta de escritura del catálogo). No se guardaron cambios.';
+    protected const NOT_PROVISIONED_MESSAGE = 'El guardado de los datos de la empresa no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se guardaron cambios.';
     protected const UNAVAILABLE_CODE = 'CONTRACTOR_WRITE_UNAVAILABLE';
     protected const UNAVAILABLE_MESSAGE = 'No se pudieron guardar los datos de la empresa. No se confirmaron cambios parciales.';
     protected const VERSION_PATTERN = '/^"([1-9][0-9]{0,15})"$/D';

@@ -165,7 +165,7 @@ final class RequisitionRecoveryRepository
             $dependencies=false;foreach($maps as $group)if(!empty($group[$dbId]))$dependencies=true;
             $r['editable']=(($owned||$qa)&&(int)$r['created_by']===$actor&&!$dependencies&&!preg_match('/^Regularizada/u',(string)$r['regularization_status']));
             $r['edit_mode']=$qa?'qa_compat':'rf1';
-            $r['restriction']=$r['editable']?null:($r['imported_at']!==null?'Histórico importado: edición pendiente de conciliación.':($dependencies?'Requiere Control de cambios.':'Sin autorización de edición en este piloto.'));
+            $r['restriction']=$r['editable']?null:($r['imported_at']!==null?'Histórico importado: edición pendiente de conciliación.':($dependencies?'Requiere Control de cambios.':'Sin autorización de edición.'));
             $r['stage_index']=$stage;$r['stage']=$stage===null?'Pendiente de equivalencia de etapas':self::STAGES[$stage];$r['progress']=$stage===null?null:self::PROGRESS[$stage];
             $r['document']=$byDoc[$dbId]??null;$r['version']=(int)$r['version'];$r['line_count']=(int)$r['line_count'];$r['is_provisional']=(bool)$r['is_provisional'];
             unset($r['db_id'],$r['created_by'],$r['rf1_owned'],$r['imported_at'],$r['latest_change_request_id']);
@@ -210,7 +210,7 @@ final class RequisitionRecoveryRepository
         $path='';
         if($r['storage_backend']==='supplyflow_rf1_private'&&preg_match('/^[1-9][0-9]*\/[a-f0-9]{64}$/D',$r['storage_key']))$path=$this->root.'/'.$r['storage_key'];
         if($r['storage_backend']==='supplyflow_local_private_v1'&&preg_match('~^imports/'.self::SOURCE_HASH.'/files/([a-f0-9]{64}\.(?:pdf|png|jpg|bin))$~D',$r['storage_key'],$m))$path='/run/supply-import-files/'.$m[1];
-        if($path===''||!is_file($path)||is_link($path)||filesize($path)!==(int)$r['size_bytes']||!hash_equals(strtolower($r['sha256']),hash_file('sha256',$path)))throw new RecoveryConflict('DOCUMENT_UNAVAILABLE','El archivo no está disponible o no coincide con su huella.');
+        if($path===''||!is_file($path)||is_link($path)||filesize($path)!==(int)$r['size_bytes']||!hash_equals(strtolower($r['sha256']),hash_file('sha256',$path)))throw new RecoveryConflict('DOCUMENT_UNAVAILABLE','El archivo no está disponible o no coincide con el original registrado.');
         $r['path']=$path;return $r;
     }
     private function setDocument(int $org,int $actor,int $id,int $version,?array $doc):?array
@@ -401,7 +401,7 @@ final class RequisitionRecoveryRepository
             $before=null;$old=null;$id=0;$newVersion=1;
             if($public!==null){
                 $old=$this->one('SELECT '.self::header().' '.self::base().' WHERE r.organization_id=? AND e.public_id=? AND e.archived_at IS NULL FOR UPDATE',[$org,$public]);
-                if(!$old||!$this->canEdit($old,$actor)||$old['request_source_type']==='supplyflow_v07_draft')throw new RecoveryConflict('READ_ONLY_RECORD','El registro no es editable con este contrato. El histórico y el borrador de QA no se convierten.');
+                if(!$old||!$this->canEdit($old,$actor)||$old['request_source_type']==='supplyflow_v07_draft')throw new RecoveryConflict('READ_ONLY_RECORD','El registro no es editable desde aquí. Los expedientes históricos y los borradores de prueba no se convierten.');
                 if((int)$old['version']!==$expected)throw new RecoveryStale('La requisición cambió desde que se abrió.');
                 $id=(int)$old['db_id'];$this->assertNoDependencies($org,$id);$before=$this->detail($org,$actor,$public);$newVersion=(int)$old['version']+1;
             }
@@ -433,7 +433,7 @@ final class RequisitionRecoveryRepository
             $kept=[];$lines=[];
             foreach($input['items'] as $n=>$line){
                 $cat=$this->one('SELECT id,active FROM categories WHERE organization_id=? AND name=? ORDER BY active DESC,id LIMIT 1',[$org,$line['category']]);
-                if(!$cat||(!(bool)$cat['active']&&(!isset($by[$line['id']??''])||$by[$line['id']]['category_label_snapshot']!==$line['category'])))throw new RecoveryConflict('CATEGORY_UNKNOWN','La categoría no existe en el catálogo. Su administración continúa pendiente de migración.');
+                if(!$cat||(!(bool)$cat['active']&&(!isset($by[$line['id']??''])||$by[$line['id']]['category_label_snapshot']!==$line['category'])))throw new RecoveryConflict('CATEGORY_UNKNOWN','La categoría no existe en el catálogo o está inactiva. Revísala en Catálogo de categorías.');
                 $row=['line_number'=>$n+1,'display_order'=>$n+1,'description'=>$line['description'],'quantity'=>$line['quantity'],'unit_label'=>$line['unit'],'category_label_snapshot'=>$line['category'],'category_id'=>$cat['id'],'line_status'=>'active'];
                 if($line['id']!==null){if(!isset($by[$line['id']]))throw new RecoveryConflict('LINE_MISMATCH','La partida no pertenece a esta requisición.');$kept[$line['id']]=true;$this->update('requisition_items',$row,'id=? AND organization_id=? AND requisition_id=?',[$by[$line['id']]['id'],$org,$id]);}
                 else{$line['id']=self::uuid();$row['public_id']=$line['id'];$row['organization_id']=$org;$row['requisition_id']=$id;$this->insert('requisition_items',$row);}

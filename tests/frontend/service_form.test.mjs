@@ -113,6 +113,6 @@ test('avisos no bloqueantes, registro que se guardaría y texto de bloqueo', () 
   assert.deepEqual([Object.keys(p.details).length, p.details.plates, 'ghost' in p.details, 'evidence' in p, 'folio' in p], [9, 'ABC-1', false, false, false], 'solo las claves del tipo; sin archivos ni folio (lo asigna el servidor)');
   const internal = servicePayload({ ...initialService(draft), requires: 'no', supplier_id: 's1', po_id: 'p1' }, { draft, option: opt('agua'), contracting: K });
   assert.deepEqual([internal.requires_supplier, internal.supplier_id, internal.purchase_order_id], [false, null, null], 'ejecución interna: no envía proveedor ni OC');
-  assert.equal(savedServiceText({ folio: 'SRV-2026-00008', requisition: '9001-REQ-2026-0001', status: 'Solicitado' }), 'Servicio SRV-2026-00008 guardado en MariaDB, vinculado a la requisición 9001-REQ-2026-0001 (estatus Solicitado).');
-  assert.match(savedServiceText({ folio: 'SRV-2026-00008', requisition: 'R', status: 'Solicitado' }, 2), /Los 2 archivo\(s\) adjunto\(s\) todavía no se suben: se cargarán en la segunda entrega\.$/);
+  assert.equal(savedServiceText({ folio: 'SRV-2026-00008', requisition: '9001-REQ-2026-0001', status: 'Solicitado' }), 'Servicio SRV-2026-00008 guardado correctamente, vinculado a la requisición 9001-REQ-2026-0001 (estatus Solicitado).');
+  assert.match(savedServiceText({ folio: 'SRV-2026-00008', requisition: 'R', status: 'Solicitado' }, 2), /Los 2 archivo\(s\) adjunto\(s\) no se guardaron: la carga de archivos todavía no está disponible\.$/);
 });

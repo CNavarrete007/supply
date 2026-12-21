@@ -44,11 +44,11 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const day = M.emptyHistoryForm(new Date().toISOString().slice(0, 10)).request_date;
 
     await page.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.locator('#reqSubnav').getByRole('button', { name: /Crear desde historial/ }).click();
     const root = page.getByTestId('history-requisition');
     await root.waitFor();
-    check('aviso RF1 menciona Crear desde historial', await page.getByText('Crear desde historial crea la requisición en MariaDB').count() === 1);
+    check('sin aviso técnico superior en Requisiciones (oculto el 21 dic 2026)', await page.locator('.rf1-pilot').count() === 0 && await page.locator('section.sf-rf1').getByText('MariaDB').count() === 0);
     check('banner del original', await root.getByRole('heading', { name: /Nueva requisición desde historial del cliente/ }).count() === 1 && await root.getByText(/^No copia una requisición completa\./).count() === 1);
     check('4 pasos del original', JSON.stringify(await root.locator('.sf-hist-step b').allTextContents()) === JSON.stringify(['Cliente', 'Partidas', 'Ruta por partida', 'Nuevo expediente']));
     const labels = await root.locator('.sf-hist-grid label').allTextContents();
@@ -121,7 +121,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
       const created = await root.getByTestId('hist-msg').innerText();
       await page.waitForFunction(() => !/Creando la requisición/.test(document.querySelector('[data-testid=hist-msg]')?.textContent || ''), null, { timeout: 15000 });
       const created2 = await root.getByTestId('hist-msg').innerText();
-      check('crear: envía el alta y, sin respuesta del servidor, NO la da por creada (reintento sin duplicar)', blocked.length === 1 && blocked[0] === 'POST /api/v1/recovery/requisitions/from-history' && /^No se confirmó el resultado/.test(created2) && !/creada en MariaDB/.test(created2), `${blocked.join(',')} · ${created2} · ${created}`);
+      check('crear: envía el alta y, sin respuesta del servidor, NO la da por creada (reintento sin duplicar)', blocked.length === 1 && blocked[0] === 'POST /api/v1/recovery/requisitions/from-history' && /^No se confirmó el resultado/.test(created2) && !/creada correctamente/.test(created2), `${blocked.join(',')} · ${created2} · ${created}`);
       blocked.length = 0;
       await shot(page, 'hist-03-partidas');
       await root.getByTestId('hist-line').nth(1).getByRole('button', { name: 'Quitar' }).click();

@@ -9,7 +9,7 @@ async function getJson(path, signal, client = false) {
     const error = new Error(response.status === 401 ? (client ? 'Tu sesión terminó. Inicia sesión con tu número de cliente y tu clave.' : 'Tu sesión expiró. Inicia sesión nuevamente.')
       : response.status === 403 ? 'No tienes acceso a este módulo.'
         : response.status === 404 ? (client ? 'El documento no existe o no está disponible para ti.' : 'El documento no existe o el cliente no puede verlo.')
-          : body?.error?.message || (client ? 'No se pudo consultar tu información. Intenta más tarde.' : 'No fue posible consultar MariaDB.'));
+          : body?.error?.message || (client ? 'No se pudo consultar tu información. Intenta más tarde.' : 'No fue posible cargar la información. Intenta de nuevo.'));
     error.status = response.status; error.code = body?.error?.code || ''; throw error;
   }
   return body;

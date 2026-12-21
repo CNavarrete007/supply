@@ -50,15 +50,15 @@ final class ClientPortalAccessController extends CatalogWriteController
             $code = $e->getMessage();
             return ['available' => false, 'code' => $code, 'expected_grants' => ClientPortalAccessRepository::expectedGrants(),
                 'message' => $code === 'PORTAL_ACCOUNT_REJECTED'
-                    ? 'MariaDB rechazó la cuenta del portal (no existe o su contraseña no coincide con el secreto).'
-                    : ($code === 'PORTAL_NOT_PROVISIONED' ? 'El portal del cliente aún no está activado en este equipo: falta aprovisionar la cuenta del portal (docs/clientes/PORTAL_CLIENTE.md).' : 'No se pudo conectar con la cuenta del portal.')];
+                    ? 'El portal del cliente no está disponible por un problema de configuración. Contacta al administrador del sistema.'
+                    : ($code === 'PORTAL_NOT_PROVISIONED' ? 'El portal del cliente no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema.' : 'No fue posible comprobar si el portal del cliente está disponible. Intenta de nuevo más tarde.')];
         } catch (Throwable) {
-            return ['available' => false, 'code' => 'PORTAL_UNAVAILABLE', 'expected_grants' => ClientPortalAccessRepository::expectedGrants(), 'message' => 'No se pudo comprobar la cuenta del portal.'];
+            return ['available' => false, 'code' => 'PORTAL_UNAVAILABLE', 'expected_grants' => ClientPortalAccessRepository::expectedGrants(), 'message' => 'No fue posible comprobar si el portal del cliente está disponible. Intenta de nuevo más tarde.'];
         }
         return $missing === []
             ? ['available' => true, 'code' => 'PORTAL_READY', 'expected_grants' => ClientPortalAccessRepository::expectedGrants(), 'message' => 'Portal del cliente activo en este equipo.']
             : ['available' => false, 'code' => 'PORTAL_GRANTS_INCOMPLETE', 'expected_grants' => ClientPortalAccessRepository::expectedGrants(), 'missing_grants' => $missing,
-                'message' => 'A la cuenta del portal le faltan permisos en MariaDB: vuelve a ejecutar su aprovisionamiento una vez.'];
+                'message' => 'El portal del cliente no está disponible por un problema de configuración. Contacta al administrador del sistema.'];
     }
 
     public function status(string $id): ResponseInterface
@@ -142,7 +142,7 @@ final class ClientPortalAccessController extends CatalogWriteController
         }
         if ($e instanceof \mysqli_sql_exception && in_array((int) $e->getCode(), [1044, 1142, 1143], true)) {
             log_message('error', 'SupplyFlow client portal: missing privilege (errno ' . (string) $e->getCode() . ').');
-            return $this->fail(503, 'PORTAL_GRANTS_INCOMPLETE', 'A la cuenta del portal le faltan permisos en MariaDB. No se guardaron cambios.');
+            return $this->fail(503, 'PORTAL_GRANTS_INCOMPLETE', 'El portal del cliente no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardaron cambios.');
         }
         log_message('error', 'SupplyFlow client portal write failed: ' . get_class($e) . ' code ' . (string) $e->getCode());
         return $this->fail(503, 'PORTAL_WRITE_UNAVAILABLE', 'No se pudo completar la operación del portal. No se confirmaron cambios parciales.');

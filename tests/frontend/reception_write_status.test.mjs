@@ -5,11 +5,19 @@ import { receptionNotice, receptionConfigErrorText, receptionSaveError, fieldOf,
 
 test('aviso: nada cuando está habilitado o se desconoce; explica cada código', () => {
   assert.equal(receptionNotice(null), null); assert.equal(receptionNotice({ enabled: true, code: 'OK' }), null);
-  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_NOT_PROVISIONED' }).text, /compose\.supply-receptionwrite\.yml/);
-  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_NOT_PROVISIONED' }).action, new RegExp(RECEPTION_GUIDE.replace(/\./g, '\\.')));
-  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_ACCOUNT_REJECTED' }).text, /supplyflow_receptionwrite_local/);
+  // Sin detalles técnicos (21 dic 2026): ni cuenta, overlay, secreto, permisos SQL, carpeta de la API ni ruta de la guía.
+  const tech = /MariaDB|\bAPI\b|overlay|compose\.|secreto|supplyflow_\w+_local|provision|volumen|writable|INSERT|docs\//;
+  for (const code of ['RECEPTION_WRITE_NOT_PROVISIONED', 'RECEPTION_WRITE_ACCOUNT_REJECTED', 'RECEPTION_WRITE_GRANTS_INCOMPLETE', 'RECEPTION_STORAGE_UNAVAILABLE', 'X']) {
+    for (const en of [false, true]) {
+      const n = receptionNotice({ enabled: false, code, expected_grants: 30, missing_grants: ['INSERT deliveries'] }, en);
+      assert.doesNotMatch(`${n.title} ${n.text} ${n.action}`, tech, code); assert.ok(!`${n.title} ${n.text} ${n.action}`.includes(RECEPTION_GUIDE), code);
+    }
+  }
+  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_NOT_PROVISIONED' }).text, /Puedes capturar y validar, pero las recepciones, los formatos de entrega y sus fotografías no se guardarán/);
+  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_NOT_PROVISIONED' }).action, /contacta al administrador del sistema/);
+  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_ACCOUNT_REJECTED' }).title, /problema de configuración/);
   assert.match(receptionNotice({ enabled: false, code: 'FORBIDDEN' }).text, /^Tu rol no permite consultar ni guardar en Recepción y Entrega: .*Roles y permisos/); assert.match(receptionNotice({ enabled: false, code: 'FORBIDDEN', message: 'Tu rol aún no tiene secciones configuradas: un Master Admin (Administrador) puede aplicar los 4 roles del diseño original o configurarlo en Usuarios y roles → Roles y permisos.' }).text, /aún no tiene secciones configuradas/); assert.equal(receptionNotice({ enabled: false, code: 'FORBIDDEN' }).action, '');
-  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_GRANTS_INCOMPLETE', expected_grants: 30, missing_grants: ['INSERT deliveries', 'INSERT files'] }).text, /Faltan 2 de 30 permisos/);
+  assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_WRITE_GRANTS_INCOMPLETE', expected_grants: 30, missing_grants: ['INSERT deliveries', 'INSERT files'] }).title, /problema de configuración/);
   assert.match(receptionNotice({ enabled: false, code: 'RECEPTION_STORAGE_UNAVAILABLE' }).title, /almacenamiento privado/);
   assert.match(receptionNotice({ enabled: false, code: 'X' }).title, /No se pudo comprobar/);
   assert.match(receptionConfigErrorText('RECEPTION_WRITE_NOT_PROVISIONED'), /No se guardó nada/); assert.equal(receptionConfigErrorText('INVALID_RECEIPT'), null);

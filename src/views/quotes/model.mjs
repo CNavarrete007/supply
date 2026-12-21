@@ -74,7 +74,7 @@ export function customerQuoteHtml(d, en = false, { preview = false } = {}) {
 ${cond ? `<div class="box">${cond}</div>` : ''}
 ${v.notes ? `<div class="box"><strong>${L('Comentarios', 'Comments')}:</strong> ${escapeHtml(v.notes)}</div>` : ''}
 <div class="sigs"><div class="sig">${escapeHtml(v.prepared_by || '—')}<br><small>${L('Elaboró', 'Prepared')}</small></div><div class="sig">${escapeHtml(v.reviewed_by || '—')}<br><small>${L('Revisó', 'Reviewed')}</small></div><div class="sig">${escapeHtml(v.approved_by || '—')}<br><small>${L('Autorizó', 'Authorized')}</small></div></div>
-<p class="note">${preview ? L('Vista previa NO REGISTRADA generada con datos de MariaDB: el folio se asigna al guardar. No incluye costos internos, gastos ni margen.', 'NOT REGISTERED preview built from MariaDB data: the folio is assigned on save. Internal costs, expenses and margin are not included.') : L('Vista generada desde MariaDB (solo lectura). No incluye costos internos del proveedor.', 'View generated from MariaDB (read-only). Internal supplier costs are not included.')}</p>
+<p class="note">${preview ? L('Vista previa NO REGISTRADA: el folio se asigna al guardar. No incluye costos internos, gastos ni margen.', 'NOT REGISTERED preview: the folio is assigned on save. Internal costs, expenses and margin are not included.') : L('Vista de solo lectura. No incluye costos internos del proveedor.', 'Read-only view. Internal supplier costs are not included.')}</p>
 ${preview ? `<div style="position:fixed;top:42%;left:0;right:0;text-align:center;font-size:44px;font-weight:900;color:rgba(37,99,235,.08);transform:rotate(-18deg);pointer-events:none">${L('VISTA PREVIA · NO REGISTRADA', 'PREVIEW · NOT REGISTERED')}</div>` : ''}
 </body></html>`;
 }

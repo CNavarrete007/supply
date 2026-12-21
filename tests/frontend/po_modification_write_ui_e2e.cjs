@@ -89,7 +89,7 @@ async function login(context, email) {
     await rq.getByRole('button', { name: /Enviar para aprobación/ }).click();
     await page.getByTestId('po-request-msg').waitFor();
     check('primer envío guardado por el servidor (201) aunque la respuesta se perdió', firstStatus === 201 && /^MOD-\d{4}-\d{4,}$/.test(firstBody?.folio || ''), JSON.stringify([firstStatus, firstBody?.folio]));
-    check('la pantalla avisa «sin respuesta» y conserva los datos', flat(await page.getByTestId('po-request-msg').innerText()).includes('No se confirmó el registro (sin respuesta del servidor)') && await rq.getByRole('textbox', { name: 'Motivo / justificación' }).inputValue() === reason);
+    check('la pantalla avisa «sin respuesta» y conserva los datos', flat(await page.getByTestId('po-request-msg').innerText()).includes('No se confirmó el registro (sin respuesta del sistema)') && await rq.getByRole('textbox', { name: 'Motivo / justificación' }).inputValue() === reason);
     const second = page.waitForResponse(r => MOD_PATH.test(r.url()) && r.request().method() === 'POST');
     await rq.getByRole('button', { name: /Enviar para aprobación/ }).click();
     const r2 = await second; const b2 = await r2.json();

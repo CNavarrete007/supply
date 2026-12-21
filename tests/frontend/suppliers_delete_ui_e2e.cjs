@@ -79,7 +79,7 @@ const offeringBody = (supplierId, name) => ({ supplier_id: supplierId, name, typ
     await T('delete-code').filter({ hasText: codes.a }).waitFor({ timeout: 10000 });
     const text = await T('delete-dialog').innerText();
     check('diálogo «Eliminar proveedor» con número y razón social', text.includes('Eliminar proveedor') && text.includes(`Proveedor UI ${codes.a}`));
-    check('diálogo: eliminación lógica, número reservado y solo sin historial', /No se borra nada de MariaDB/.test(text) && /reservado/.test(text) && /suministros registrados/.test(text) && /Inactivo/.test(text));
+    check('diálogo: eliminación lógica, número reservado y solo sin historial', /No se borra ningún dato/.test(text) && !/MariaDB/.test(text) && /reservado/.test(text) && /suministros registrados/.test(text) && /Inactivo/.test(text));
     check('botón deshabilitado hasta escribir el número exacto', await T('delete-submit').isDisabled());
     await T('delete-confirm-code').fill(codes.a.toLowerCase());
     check('número con otras mayúsculas no habilita', await T('delete-submit').isDisabled());
@@ -164,7 +164,7 @@ const offeringBody = (supplierId, name) => ({ supplier_id: supplierId, name, typ
     // El único bloqueo que queda (guardar la importación) se explica en su tarjeta.
     await page.getByRole('button', { name: /Importar Excel/ }).first().click();
     await T('import-save-note').waitFor();
-    check('Importar Excel: «Guardar en MariaDB» deshabilitado y explicado en su tarjeta', await page.getByRole('button', { name: /Guardar en MariaDB/ }).isDisabled()
+    check('Importar Excel: «Guardar importación» deshabilitado y explicado en su tarjeta', await page.getByRole('button', { name: /Guardar importación/ }).isDisabled()
       && /aún no está habilitado/.test(await T('import-save-note').innerText()));
     await shot('4_importar');
   } catch (e) {

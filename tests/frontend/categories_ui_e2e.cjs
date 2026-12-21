@@ -65,13 +65,13 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     const unused = items.find(c => !c.usage.items && !c.usage.items_by_label && !c.usage.suppliers && !c.usage.offerings);
 
     await page.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     const waitCat = page.waitForResponse(r => /\/api\/v1\/catalogs\/categories$/.test(r.url()), { timeout: 20000 });
     await page.locator('#reqSubnav').getByRole('button', { name: /Catálogo de categorías/ }).click();
     check('GET /catalogs/categories → 200', (await waitCat).status() === 200);
     const root = page.getByTestId('category-catalog');
     await root.getByTestId('cat-form-panel').waitFor();
-    check('aviso RF1: catálogo de categorías conectado', await page.getByText('Catálogo de categorías conectado').count() === 1);
+    check('sin aviso técnico superior en Requisiciones (oculto el 21 dic 2026)', await page.locator('.rf1-pilot').count() === 0);
 
     // 1 · Nueva / editar categoría
     check('subpestañas del original', JSON.stringify((await root.getByRole('tab').allInnerTexts()).map(t => t.split('\n').map(x => x.trim()).filter(Boolean)[1])) === JSON.stringify(['Nueva / editar categoría', 'Matriz de categorías', '¿Qué significa categoría?']));
@@ -182,12 +182,12 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
       await form.getByTestId('cat-retry').waitFor({ timeout: 10000 });
       check('alta: respuesta perdida → no se da por guardada y ofrece Reintentar', (await form.getByTestId('cat-msg').innerText()).startsWith('No se confirmó la operación'));
       await form.getByTestId('cat-retry').click();
-      await form.getByTestId('cat-msg').filter({ hasText: 'registrada en MariaDB' }).waitFor({ timeout: 10000 });
+      await form.getByTestId('cat-msg').filter({ hasText: 'registrada correctamente' }).waitFor({ timeout: 10000 });
       const mine = (await apiCats()).filter(c => c.name === SYNTH);
       mine.forEach(c => synthCodes.add(c.code));
       const created = mine[0] || {};
       check('alta: Reintentar usa la misma clave y no duplica (una sola categoría en MariaDB)', mine.length === 1 && passed.length === 2 && !!passed[0][1] && passed[0][1] === passed[1][1], JSON.stringify(passed));
-      check('alta: mensaje con el código y formulario limpio y bloqueado', (await form.getByTestId('cat-msg').innerText()) === `Categoría «${SYNTH}» registrada en MariaDB con el código ${created.code}. Ya aparece en la lista de categorías de las partidas.`
+      check('alta: mensaje con el código y formulario limpio y bloqueado', (await form.getByTestId('cat-msg').innerText()) === `Categoría «${SYNTH}» registrada correctamente con el código ${created.code}. Ya aparece en la lista de categorías de las partidas.`
         && (await form.getByTestId('cat-mode').innerText()).startsWith('Formulario bloqueado') && await page.locator('#cat-name').inputValue() === '');
       check('alta: en MariaDB activa, sin uso y con el nombre normalizado', created.active === true && created.description === 'Alcance sintético de la prueba de interfaz.' && Object.values(created.usage || {}).every(n => !n));
       await shot(page, 'cat-05-alta');
@@ -206,9 +206,9 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
       await page.locator('#cat-status').selectOption('inactive');
       await page.locator('#cat-description').fill('Alcance sintético actualizado.');
       await form.getByRole('button', { name: /Guardar categoría/ }).click();
-      await form.getByTestId('cat-msg').filter({ hasText: 'guardados en MariaDB' }).waitFor({ timeout: 10000 });
+      await form.getByTestId('cat-msg').filter({ hasText: 'guardados correctamente' }).waitFor({ timeout: 10000 });
       const edited = (await apiCats()).find(c => c.code === created.code) || {};
-      check('editar: cambios guardados en MariaDB (inactiva, descripción) con versión nueva', (await form.getByTestId('cat-msg').innerText()).startsWith(`Cambios de «${SYNTH}» guardados en MariaDB`)
+      check('editar: cambios guardados correctamente (inactiva, descripción) con versión nueva', (await form.getByTestId('cat-msg').innerText()).startsWith(`Cambios de «${SYNTH}» guardados correctamente`)
         && edited.active === false && edited.description === 'Alcance sintético actualizado.' && edited.version !== created.version, JSON.stringify(edited));
       await form.getByRole('button', { name: /Regresar a la requisición/ }).click();
       await optionShown(false);
@@ -223,7 +223,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
       await page.locator('#cat-description').fill('Cambio que debe rechazarse.');
       await form.getByRole('button', { name: /Guardar categoría/ }).click();
       await form.getByTestId('cat-msg').filter({ hasText: 'versión vigente' }).waitFor({ timeout: 10000 });
-      check('versión vencida: no sobrescribe y abre la versión vigente para reaplicar cambios', (await form.getByTestId('cat-msg').innerText()).includes('Se abrió la versión vigente de MariaDB')
+      check('versión vencida: no sobrescribe y abre la versión vigente para reaplicar cambios', (await form.getByTestId('cat-msg').innerText()).includes('Se abrió la versión vigente;')
         && (await form.getByTestId('cat-mode').innerText()).startsWith('Modo edición activo') && await page.locator('#cat-description').inputValue() === 'Cambio concurrente sintético.'
         && await page.locator('#cat-status').inputValue() === 'active' && (await apiCats()).find(c => c.code === created.code)?.description === 'Cambio concurrente sintético.');
       await form.getByRole('button', { name: /Limpiar/ }).click();
@@ -235,7 +235,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
       await dlg2.getByRole('button', { name: 'Eliminar categoría' }).click();
       await matrix.getByTestId('cat-notice').waitFor({ timeout: 10000 });
       await rows.filter({ hasText: SYNTH }).first().waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
-      check('eliminar: aviso, cierra el diálogo y la fila desaparece', (await matrix.getByTestId('cat-notice').innerText()) === `Categoría «${SYNTH}» eliminada de MariaDB (nunca se usó).`
+      check('eliminar: aviso, cierra el diálogo y la fila desaparece', (await matrix.getByTestId('cat-notice').innerText()) === `Categoría «${SYNTH}» eliminada correctamente (nunca se usó).`
         && await rows.filter({ hasText: SYNTH }).count() === 0 && await page.getByRole('dialog').count() === 0);
       check('eliminar: ya no existe en MariaDB', !(await apiCats()).some(c => c.code === created.code));
       const log = (await (await page.request.get(UI + '/api/v1/audit-events?module=catalogs&page_size=50')).json()).items || [];

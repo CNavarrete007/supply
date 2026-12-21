@@ -41,7 +41,7 @@ final class SettingsWriteInput
         'logo' => 'Indica qué hacer con el logotipo: conservarlo, reemplazarlo con una imagen o eliminarlo.',
         'logo_file' => 'El logotipo debe ser una imagen PNG, JPEG o WebP válida de hasta 4096 × 4096 píxeles.',
         'logo_size' => 'El logotipo excede el límite de 2 MiB.',
-        'currency' => 'Selecciona una moneda registrada en MariaDB.',
+        'currency' => 'Selecciona una moneda registrada en el sistema.',
         'req_prefix' => 'Prefijo requisición: de 1 a 12 caracteres en mayúsculas, números o guion.',
         'po_prefix' => 'Prefijo Orden de Compra: de 1 a 12 caracteres en mayúsculas, números o guion.',
         'alert_days' => 'Los días de alerta deben ser un entero entre 0 y 365.',

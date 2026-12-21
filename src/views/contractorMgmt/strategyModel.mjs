@@ -196,21 +196,21 @@ export function strategyPayload(state, detail) {
 /** Message after a confirmed save. */
 export function strategySavedText(out, en = false) {
   return en
-    ? `Strategy of ${clean(out.requisition)} saved to MariaDB as version ${out.plan_version} (${out.lots} lot(s), ${out.suppliers} selected supplier(s), ${out.rfq_lines} line(s) by RFQ and ${out.no_rfq_lines} by historical price). Previous versions and their RFQs are kept.`
-    : `Estrategia de ${clean(out.requisition)} guardada en MariaDB como versión ${out.plan_version} (${out.lots} lote(s), ${out.suppliers} proveedor(es) seleccionado(s), ${out.rfq_lines} partida(s) por RFQ y ${out.no_rfq_lines} por precio histórico). Las versiones anteriores y sus RFQ se conservan.`;
+    ? `Strategy of ${clean(out.requisition)} saved successfully as version ${out.plan_version} (${out.lots} lot(s), ${out.suppliers} selected supplier(s), ${out.rfq_lines} line(s) by RFQ and ${out.no_rfq_lines} by historical price). Previous versions and their RFQs are kept.`
+    : `Estrategia de ${clean(out.requisition)} guardada correctamente como versión ${out.plan_version} (${out.lots} lote(s), ${out.suppliers} proveedor(es) seleccionado(s), ${out.rfq_lines} partida(s) por RFQ y ${out.no_rfq_lines} por precio histórico). Las versiones anteriores y sus RFQ se conservan.`;
 }
 
 /** Server error → { kind, text, retry, reload }. */
 export function strategySaveError(status, body, en = false) {
   const m = (es, e) => (en ? e : es);
   const code = body?.error?.code; const message = body?.error?.message;
-  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar estrategia otra vez: se repite la misma operación sin crear otra versión.', 'The save was not confirmed. Press Save strategy again: the same operation is repeated without creating another version.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del sistema). Presiona Guardar estrategia otra vez: se repite la misma operación sin crear otra versión.', 'The save was not confirmed. Press Save strategy again: the same operation is repeated without creating another version.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('guardar estrategias', 'save strategies'), en) };
   const cfg = mgmtConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (status === 412 || code === 'LINES_CHANGED') return { kind: 'warn', text: m('La estrategia o las partidas cambiaron desde que se abrió (otra sesión guardó). Se recargó la versión vigente; revisa y vuelve a guardar.', 'The strategy or the lines changed; the current version was reloaded.'), reload: true };
-  if (status === 409 || status === 422 || status === 404) return { kind: 'error', text: code === 'INVALID_STRATEGY' ? m('Revisa los lotes y las partidas: el servidor no aceptó la estrategia.', 'Check the lots and lines.') : (message || m('No se pudo guardar.', 'Could not save.')) };
-  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona Guardar estrategia otra vez: no se duplicará.`, 'The save was not confirmed. Press Save strategy again.'), retry: true };
+  if (status === 409 || status === 422 || status === 404) return { kind: 'error', text: code === 'INVALID_STRATEGY' ? m('Revisa los lotes y las partidas: el sistema no aceptó la estrategia.', 'Check the lots and lines.') : (message || m('No se pudo guardar.', 'Could not save.')) };
+  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del sistema'}). Presiona Guardar estrategia otra vez: no se duplicará.`, 'The save was not confirmed. Press Save strategy again.'), retry: true };
 }
 
 /** Next RFQ of a lot: first selected supplier without an RFQ in that lot. → { lot, supplier, lines } | { error } */

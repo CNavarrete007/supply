@@ -135,12 +135,12 @@ export const roleDeleteBody = ({ reason = '', password = '', typed = '' } = {}) 
 /** Success message after create / update / delete. */
 export function roleDone(out, en = false) {
   const m = (es, e) => (en ? e : es);
-  if (out?.action === 'delete') return m(`Rol ${out.name} (${out.code}) eliminado de MariaDB. La bitácora conserva su configuración.`, `Role ${out.name} (${out.code}) deleted from MariaDB. The activity log keeps its configuration.`);
+  if (out?.action === 'delete') return m(`Rol ${out.name} (${out.code}) eliminado correctamente. La bitácora conserva su configuración.`, `Role ${out.name} (${out.code}) deleted successfully. The activity log keeps its configuration.`);
   const n = Object.values(out?.config?.sections || {}).filter(Boolean).length;
   const affected = out?.users_affected ? m(` Afecta a ${out.users_affected} usuario(s) asignado(s).`, ` It affects ${out.users_affected} assigned user(s).`) : '';
   const base = out?.action === 'create'
-    ? m(`Rol ${out.name} registrado en MariaDB con el código ${out.code} y ${n} sección(es).`, `Role ${out.name} recorded in MariaDB with code ${out.code} and ${n} section(s).`)
-    : m(`Rol ${out?.name} actualizado en MariaDB (${n} sección(es)).`, `Role ${out?.name} updated in MariaDB (${n} section(s)).`);
+    ? m(`Rol ${out.name} registrado correctamente con el código ${out.code} y ${n} sección(es).`, `Role ${out.name} recorded successfully with code ${out.code} and ${n} section(s).`)
+    : m(`Rol ${out?.name} actualizado correctamente (${n} sección(es)).`, `Role ${out?.name} updated successfully (${n} section(s)).`);
   return base + affected + m(' Se aplica de inmediato: quienes tienen este rol ven solo esas secciones desde su siguiente consulta.', ' It applies immediately: people with this role see only those sections from their next request.');
 }
 
@@ -155,7 +155,7 @@ export function roleError(res, en = false) {
   if (res?.status === 404) return m('El rol ya no existe (pudo eliminarse en otra sesión). Se actualizó el catálogo.', 'The role no longer exists. The catalog was refreshed.');
   if (res?.status === 401) return m('Tu sesión terminó. Inicia sesión de nuevo; no se aplicaron cambios.', 'Your session ended. Sign in again; no changes were applied.');
   if (res?.status === 403) return m('Solo un Master Admin guarda, edita o elimina roles. No se aplicaron cambios.', 'Only a Master Admin can save, edit or delete roles. No changes were applied.');
-  if (!res?.status) return m('Sin conexión con la API. No se aplicaron cambios; puedes reintentar.', 'No connection with the API. No changes were applied; you can retry.');
+  if (!res?.status) return m('No fue posible conectar con el sistema. No se aplicaron cambios; puedes reintentar.', 'Could not connect to the system. No changes were applied; you can retry.');
   return m('No se pudo guardar el rol. No se confirmaron cambios; intenta de nuevo.', 'The role could not be saved. Nothing was saved; try again.');
 }
 

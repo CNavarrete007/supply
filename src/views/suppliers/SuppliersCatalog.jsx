@@ -44,12 +44,12 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   const notify = (title, message, type = 'info') => { if (typeof onNotify === 'function') onNotify(title, message, type); };
   // Aviso superior retirado (17 dic 2026, como en Clientes): alta, edición y ELIMINAR ya guardan; solo guardar la importación sigue
   // bloqueado y se explica en su propia tarjeta.
-  const IMPORT_LOCK = tx('Guardar la importación de proveedores aún no está habilitado: la vista previa se calcula en tu navegador y no guarda nada en MariaDB. Da de alta los proveedores desde «Registro y actualización».', 'Saving the supplier import is not enabled yet: the preview is computed in your browser and saves nothing to MariaDB. Create suppliers from «Registration and update».');
+  const IMPORT_LOCK = tx('Guardar la importación de proveedores aún no está habilitado: la vista previa se calcula en tu navegador y no guarda nada. Da de alta los proveedores desde «Registro y actualización».', 'Saving the supplier import is not enabled yet: the preview is computed in your browser and saves nothing. Create suppliers from «Registration and update».');
   const cards = [
     { id: 'register', emoji: '📝', title: tx('Registro y actualización', 'Registration and update'), desc: tx('Alta y edición de proveedores; se guardan con el botón Guardar.', 'Create and edit suppliers; saved with the Save button.') },
     { id: 'matrix', emoji: '📋', title: tx('Matriz de proveedores', 'Suppliers Matrix'), desc: tx('Consulta, búsqueda, filtros y detalle.', 'Lookup, search, filters and details.') },
     { id: 'indicators', emoji: '📊', title: tx('Evaluación e indicadores', 'Evaluation and indicators'), desc: tx('Calificaciones, estatus y situación de los proveedores.', 'Ratings, status, and supplier overview.') },
-    { id: 'import', emoji: '📥', title: tx('Importar Excel', 'Import Excel'), desc: tx('Validación previa del archivo contra la base compartida.', 'Pre-validation of the file against the shared database.') },
+    { id: 'import', emoji: '📥', title: tx('Importar Excel', 'Import Excel'), desc: tx('Validación previa del archivo contra los proveedores registrados.', 'Pre-validation of the file against registered suppliers.') },
   ];
   const [tab, setTab] = useState('matrix');
   const [revision, setRevision] = useState(0);
@@ -123,7 +123,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   const af = useCatalogAutosave({ kind: 'suppliers', ficha, setSelectedId, onSaved: () => setListRev(n => n + 1), notify, tx, en,
     model: { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage },
     text: {
-      created: code => tx(`Proveedor ${code} dado de alta en MariaDB y agregado a la matriz.`, `Supplier ${code} created in MariaDB and added to the matrix.`),
+      created: code => tx(`Proveedor ${code} dado de alta correctamente y agregado a la matriz.`, `Supplier ${code} created successfully and added to the matrix.`),
       updated: (code, v) => tx(`Cambios de ${code} guardados en la matriz (versión ${v}).`, `Changes to ${code} saved to the matrix (version ${v}).`),
       noChanges: (code, v) => tx(`Sin cambios pendientes: ${code} ya está guardado en la matriz (versión ${v}).`, `No pending changes: ${code} is already saved in the matrix (version ${v}).`),
       notifyTitle: tx('Proveedores', 'Suppliers'), entity: tx('proveedor', 'supplier'),
@@ -183,9 +183,10 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
   return <div className="space-y-6">
     {/* Header */}
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-black text-slate-900">{tx('Proveedores', 'Suppliers')}</h2><p className="text-xs text-slate-500">{tx('Registro, matriz, evaluación e importación de proveedores registrados en MariaDB.', 'Registration, matrix, evaluation and import of suppliers stored in MariaDB.')}</p></div>
+      <div><h2 className="text-xl font-black text-slate-900">{tx('Proveedores', 'Suppliers')}</h2><p className="text-xs text-slate-500">{tx('Registro, matriz, evaluación e importación de proveedores.', 'Registration, matrix, evaluation and import of suppliers.')}</p></div>
       <div className="flex items-center gap-2">
-        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{tx('Fuente: MariaDB', 'Source: MariaDB')}</span>
+        {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+        {/* <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{tx('Fuente: MariaDB', 'Source: MariaDB')}</span> */}
         <button type="button" onClick={() => setRevision(n => n + 1)} className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" />{tx('Actualizar', 'Refresh')}</button>
       </div>
     </div>
@@ -214,7 +215,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
             <span data-testid="form-mode" className="text-[10px] font-bold text-slate-500">{form.id ? `${tx('Editando', 'Editing')} ${form.code || ''} · v${form.version}` : tx('Nuevo registro', 'New record')}</span></div>
         </div>
         <AllState />
-        {ficha.loading && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Consultando ficha en MariaDB…', 'Loading record from MariaDB…')}</p>}
+        {ficha.loading && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Cargando ficha…', 'Loading record…')}</p>}
         {ficha.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{ficha.error}</p>}
         {form.id && form.imported && <div className="p-3 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-amber-900">{tx('Proveedor importado del sistema anterior: al guardar, los cambios quedan en la bitácora con sus valores anteriores.', 'Supplier imported from the previous system: saving records the changes in the audit log with their previous values.')}{form.rating_scale !== '100' ? tx(` Su calificación usa la escala 0–${form.rating_scale}.`, ` Its rating uses the 0–${form.rating_scale} scale.`) : ''}</div>}
         {form.id && f?.id === form.id && f?.data_incomplete && <div className="p-3 bg-amber-50/60 border border-amber-200/60 rounded-xl text-[11px] text-amber-900">{tx('Proveedor con datos pendientes de actualizar en la importación original: al completar y guardar la ficha deja de estar marcado.', 'Supplier with data pending update in the original import: completing and saving the record clears the flag.')}</div>}
@@ -306,13 +307,13 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
         <div><select aria-label={tx('Estatus', 'Status')} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }} className="text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-700 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer">
           <option value="all">{tx('Todos los estatus', 'All Statuses')}</option>{statusOptions.map(s => <option key={s.code} value={s.code}>{translateStatus(s.code, en)} ({s.count})</option>)}
         </select></div>
-        {busy && <div className="p-6 text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Consultando datos reales...', 'Loading real records...')}</div>}
+        {busy && <div className="p-6 text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Cargando proveedores…', 'Loading suppliers…')}</div>}
         {error && <div className="p-6 text-rose-700 text-xs flex gap-2" role="alert"><AlertCircle className="w-4 h-4" />{error}</div>}
         {!busy && !error && <div className="border border-slate-200/80 rounded-2xl overflow-hidden bg-white"><div className="overflow-x-auto"><table className="w-full text-left border-collapse">
           <thead><tr className="bg-slate-50/60 border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
             {[tx('Logo', 'Logo'), tx('No./Clave', 'No./Code'), tx('Proveedor', 'Supplier'), 'RFC', tx('Categoría', 'Category'), tx('Estatus', 'Status'), tx('Suministros', 'Supplies')].map(h => <th key={h} className="py-3 px-2 leading-tight">{h}</th>)}
             <th className="py-3 px-2 leading-tight text-center">{tx('Entrega habitual', 'Default delivery')}</th><th className="py-3 px-2 leading-tight">{tx('Crédito habitual', 'Default credit')}</th><th className="py-3 px-2 leading-tight text-center">{tx('Calificación', 'Rating')}</th>
-            <th className="py-3 px-2 leading-tight text-center" title={tx('Conteo de OC por proveedor: pendiente de integración', 'PO count per supplier: pending integration')}>{tx('OC', 'PO')}</th>
+            <th className="py-3 px-2 leading-tight text-center" title={tx('Conteo de OC por proveedor: aún no disponible', 'PO count per supplier: not available yet')}>{tx('OC', 'PO')}</th>
             <th className="py-3 px-2 leading-tight text-center sticky right-0 bg-slate-50 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.15)]">{tx('Acciones', 'Actions')}</th>
           </tr></thead>
           <tbody>
@@ -338,13 +339,13 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
           <div className="p-4 border-t border-slate-100 flex flex-wrap gap-3 items-center justify-between text-xs text-slate-600"><div>{tx('Página', 'Page')} {page} / {lastPage} · {total} {tx('coincidencias', 'matches')}</div>
             <div className="flex gap-2"><button type="button" disabled={busy || page <= 1} aria-label={tx('Página anterior', 'Previous page')} className="rounded-lg border border-slate-200 p-2 disabled:opacity-40" onClick={() => setPage(n => Math.max(1, n - 1))}><ChevronLeft className="w-4 h-4" /></button><button type="button" disabled={busy || page >= lastPage} aria-label={tx('Página siguiente', 'Next page')} className="rounded-lg border border-slate-200 p-2 disabled:opacity-40" onClick={() => setPage(n => n + 1)}><ChevronRight className="w-4 h-4" /></button></div></div>
         </div>}
-        <p className="text-[11px] text-slate-400 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />{tx('Registros de la base de datos; sin datos de demostración como respaldo. La columna OC queda pendiente de integración.', 'Database-backed records; no demo fallback. The PO column is pending integration.')}</p>
+        <p className="text-[11px] text-slate-400 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />{tx('La columna OC aún no muestra el número de órdenes de compra por proveedor.', 'The PO column does not show the number of purchase orders per supplier yet.')}</p>
       </div>}
 
       {/* TAB 3: Indicadores */}
       {tab === 'indicators' && <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div><h3 className="text-lg font-black text-slate-900">{tx('Evaluación e indicadores de proveedores', 'Supplier Evaluation and KPIs')}</h3><p className="text-xs text-slate-400 mt-0.5">{tx('Resumen del estatus, calificación y utilización del catálogo registrado en MariaDB.', 'Summary of status, rating and catalog usage stored in MariaDB.')}</p></div>
+          <div><h3 className="text-lg font-black text-slate-900">{tx('Evaluación e indicadores de proveedores', 'Supplier Evaluation and KPIs')}</h3><p className="text-xs text-slate-400 mt-0.5">{tx('Resumen del estatus, calificación y utilización del catálogo de proveedores.', 'Summary of status, rating and usage of the supplier catalog.')}</p></div>
           <button type="button" onClick={() => setTab('matrix')} className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2 cursor-pointer self-start"><span>📋</span>{tx('Consultar matriz', 'View Matrix')}</button>
         </div>
         <AllState />
@@ -371,13 +372,13 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
             [tx('Proveedor suspendido', 'Suspended Supplier'), tx('Bloqueo preventivo.', 'Preventive block.'), tx('No debe utilizarse para nuevas cotizaciones u órdenes hasta levantar la suspensión.', 'Must not be used for new quotes or purchase orders until suspension is lifted.'), 'bg-rose-50/50 border-l-rose-500']].map(([title, sub, desc, cls]) =>
             <div key={title} className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4"><div><h4 className="text-sm font-bold text-slate-900">{title}</h4><p className="text-[11px] text-slate-400 mt-0.5">{sub}</p></div><div className={`${cls} border-l-4 border border-slate-100 rounded-xl p-3`}><p className="text-[11px] text-slate-600 font-medium leading-relaxed">{desc}</p></div></div>)}
         </div>
-        <p className="text-[10px] text-slate-400">{tx('Reglas del proceso original. Su validación automática se aplicará cuando Cotizaciones y Órdenes de Compra estén conectadas a MariaDB.', 'Rules from the original process. Automatic enforcement will apply once Quotes and Purchase Orders are connected to MariaDB.')}</p>
+        <p className="text-[10px] text-slate-400">{tx('Reglas del proceso original. Su validación automática en Cotizaciones y Órdenes de Compra aún no está disponible.', 'Rules from the original process. Their automatic enforcement in Quotes and Purchase Orders is not available yet.')}</p>
       </div>}
 
       {/* TAB 4: Importar (vista previa local, sin guardado) */}
       {tab === 'import' && <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div><h3 className="text-lg font-black text-slate-900">{tx('Importación masiva de proveedores desde Excel', 'Bulk Import Suppliers from Excel')}</h3><p className="text-xs text-slate-400 mt-0.5">{tx('Analiza el archivo y valida duplicados contra los proveedores registrados en MariaDB. La lectura es local: el archivo no se envía ni se guarda.', 'Analyzes the file and checks duplicates against suppliers stored in MariaDB. Reading is local: the file is not uploaded or saved.')}</p></div>
+          <div><h3 className="text-lg font-black text-slate-900">{tx('Importación masiva de proveedores desde Excel', 'Bulk Import Suppliers from Excel')}</h3><p className="text-xs text-slate-400 mt-0.5">{tx('Analiza el archivo y valida duplicados contra los proveedores registrados. La lectura es local: el archivo no se envía ni se guarda.', 'Analyzes the file and checks duplicates against registered suppliers. Reading is local: the file is not uploaded or saved.')}</p></div>
           <span className="bg-purple-50 text-purple-700 text-[10px] font-extrabold px-3 py-1.5 rounded-full border border-purple-100 self-start">Excel / XLSX / XLS / CSV</span>
         </div>
         <AllState />
@@ -393,7 +394,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
             </div>
             {importError && <p role="alert" className="text-xs text-rose-700 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{importError}</p>}
             <div className="bg-sky-50/40 border border-sky-100 rounded-2xl p-4 text-[11px] text-slate-600 leading-relaxed"><strong className="text-slate-900">{tx('Columnas reconocidas:', 'Recognized Columns:')}</strong> {tx('Provider number, Clave, Legal / company name, Brand name, RFC, Email y Contact; también Email 2, Email 3, Contact 2, Contact 3, Phone, Category y Currency, y sus equivalentes en español. Una celda puede tener varios valores separados por punto y coma, coma, barra vertical o salto de línea. Conserva Provider number y RFC como texto en Excel para no perder ceros iniciales.', 'Provider number, Clave, Legal / company name, Brand name, Tax ID, Email and Contact; also Email 2, Email 3, Contact 2, Contact 3, Phone, Category and Currency, and Spanish equivalents. A cell may hold several values separated by semicolon, comma, pipe or line break. Keep Provider number and Tax ID as text in Excel to preserve leading zeros.')}</div>
-            <div className="bg-amber-50/40 border border-amber-100 rounded-2xl p-4 text-[11px] text-slate-600 leading-relaxed"><strong className="text-slate-900">{tx('Importación editable:', 'Editable import:')}</strong> {tx('en el sistema original, las filas con datos faltantes se guardaban como registros incompletos En evaluación. Esta vista previa los identifica; el guardado se habilitará con el endpoint de importación.', 'in the original system, rows with missing data were saved as incomplete records Under Evaluation. This preview flags them; saving will be enabled with the import endpoint.')}</div>
+            <div className="bg-amber-50/40 border border-amber-100 rounded-2xl p-4 text-[11px] text-slate-600 leading-relaxed"><strong className="text-slate-900">{tx('Importación editable:', 'Editable import:')}</strong> {tx('en el sistema original, las filas con datos faltantes se guardaban como registros incompletos En evaluación. Esta vista previa los identifica; guardar la importación aún no está disponible.', 'in the original system, rows with missing data were saved as incomplete records Under Evaluation. This preview flags them; saving the import is not available yet.')}</div>
           </div>
           <div className="lg:col-span-5 bg-slate-50/50 border border-slate-200/80 rounded-2xl p-6 flex flex-col justify-between space-y-4">
             <div className="space-y-4">
@@ -406,7 +407,7 @@ export function SuppliersCatalog({ onNotify, lang = 'es', language, isEnglish })
             <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2 pt-2">
               <button type="button" onClick={downloadTemplate} className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"><Download className="w-3.5 h-3.5" />{tx('Descargar plantilla', 'Download Template')}</button>
               <button type="button" onClick={resetImport} className="bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold py-2.5 px-3 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"><span>✏️</span>{tx('Limpiar', 'Clear')}</button>
-              <button type="button" disabled title={IMPORT_LOCK} className="2xl:col-span-2 bg-slate-200 text-slate-500 text-xs font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed"><Lock className="w-3.5 h-3.5" />{tx('Guardar en MariaDB', 'Save to MariaDB')}</button>
+              <button type="button" disabled title={IMPORT_LOCK} className="2xl:col-span-2 bg-slate-200 text-slate-500 text-xs font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed"><Lock className="w-3.5 h-3.5" />{tx('Guardar importación', 'Save import')}</button>
               <p data-testid="import-save-note" className="2xl:col-span-2 text-[10px] text-slate-500 flex items-start gap-1.5"><Lock className="w-3 h-3 shrink-0 mt-0.5" /><span>{IMPORT_LOCK}</span></p>
             </div>
           </div>

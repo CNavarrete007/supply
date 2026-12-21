@@ -46,7 +46,7 @@ const flat = s => String(s).replace(/\s+/g, ' ');
     await fld('Requisición').locator('option').nth(setup.requisitions.length).waitFor({ state: 'attached' });
     const t0 = flat(await fm.innerText());
     check('título, explicación, Paso 2 y modo nueva captura del diseño', ['Gestión interna del contratista', 'Este es el paso intermedio antes de cotizar y emitir la orden de compra.', 'Paso 2 · Validación interna', 'Modo nueva captura activo. Completa la información y presiona Guardar.', 'Selecciona una requisición para revisar su contexto.', 'Personal del contratista activo registrado en Contratista → Personal / contactos. Quien está asignado a otra empresa (Usuarios y roles → Empresa / contratista) no aparece.'].every(x => t0.includes(x)), t0.slice(0, 300));
-    check('sin aviso genérico ni el aviso amarillo superior (retirado a petición del usuario)', await page.getByText('Módulo pendiente de integración').count() === 0 && await page.getByTestId('contractor-mgmt-notice').count() === 0
+    check('sin aviso genérico ni el aviso amarillo superior (retirado a petición del usuario)', await page.getByText('Módulo en preparación').count() === 0 && await page.getByTestId('contractor-mgmt-notice').count() === 0
       && await page.getByText('Registro de validación conectado a MariaDB').count() === 0);
     check('valores iniciales: Automático, Pendiente ×3, Competencia abierta, 3 y criterios', await fld('Folio interno').inputValue() === 'Automático' && await fld('Validación técnica').inputValue() === 'Pendiente' && await fld('Validación contractual').inputValue() === 'Pendiente'
       && await fld('Disponibilidad presupuestal').inputValue() === 'Pendiente' && await fld('Estrategia de compra').inputValue() === 'Competencia abierta' && await fld('Número mínimo de cotizaciones').inputValue() === '3'
@@ -98,7 +98,7 @@ const flat = s => String(s).replace(/\s+/g, ' ');
     await fm.getByRole('button', { name: /Guardar validación/ }).click();
     await page.getByTestId('validation-save-msg').filter({ hasText: /No se confirmó/ }).waitFor({ timeout: 15000 });
     const sm = flat(await page.getByTestId('validation-save-msg').innerText());
-    check('guardar: intenta el POST y, sin respuesta, NO lo da por guardado', writes.at(-1) === 'POST /api/v1/contractor-management/validations' && sm.startsWith('No se confirmó el guardado') && !/guardada en MariaDB/.test(sm), `${writes.join(',')} · ${sm}`);
+    check('guardar: intenta el POST y, sin respuesta, NO lo da por guardado', writes.at(-1) === 'POST /api/v1/contractor-management/validations' && sm.startsWith('No se confirmó el guardado') && !/guardada correctamente/.test(sm), `${writes.join(',')} · ${sm}`);
     const warn = flat(await fm.innerText());
     check('advertencias: historial y documentos posteriores', warn.includes(`ya tiene ${det.reviews.length} validación(es) registrada(s)`) && warn.includes('La requisición ya avanzó'), warn.slice(-800));
     await shot(page, 'cm_1_saved');
@@ -144,7 +144,7 @@ const flat = s => String(s).replace(/\s+/g, ' ');
     const lot0 = ss.plan.lots[0];
     const sctx = flat(await page.getByTestId('strategy-context').innerText());
     check('estrategia: responsable, mínimo y contexto con plan registrado', await sfl('Responsable de compras').inputValue() === String(ss.item.buyer).toUpperCase() && await sfl('Mínimo general de cotizaciones').inputValue() === String(ss.plan.min_quotes)
-      && sctx.includes(`${ss.items.length} partida(s)`) && sctx.includes(`Contrato: ${ss.item.contract}`) && sctx.includes(`Estrategia registrada en MariaDB: versión ${ss.plan.version}`), sctx);
+      && sctx.includes(`${ss.items.length} partida(s)`) && sctx.includes(`Contrato: ${ss.item.contract}`) && sctx.includes(`Estrategia registrada correctamente: versión ${ss.plan.version}`) && !/MariaDB/.test(sctx), sctx);
     const lc = flat(await page.getByTestId('strategy-lot').first().innerText());
     check('estrategia: lote registrado con sus proveedores y RFQ creadas', await sg.getByLabel('Nombre del lote 1').inputValue() === lot0.name && (await page.getByTestId('strategy-lot-rfq').first().innerText()).trim() === `${lot0.rfqs.length}/${lot0.suppliers.filter(x => x.selected).length} RFQ creadas`
       && lc.includes('RFQ creada: ' + lot0.rfqs[0].folio), lc);

@@ -367,7 +367,7 @@ final class ActionNoticeRules
             case 'invoice.cancel':
                 return ['title' => 'Factura' . $doc . ' cancelada', 'message' => 'Cancelaste la factura' . $doc . '.'];
             case 'invoice.delete':
-                return ['title' => 'Factura' . $doc . ' eliminada', 'message' => 'Eliminaste la factura' . $doc . ' (eliminación lógica: no se borra ninguna fila).'];
+                return ['title' => 'Factura' . $doc . ' eliminada', 'message' => 'Eliminaste la factura' . $doc . ' (eliminación lógica: el registro se conserva).'];
         }
         return self::formText($rule, $f, $req, $res);
     }
@@ -401,7 +401,7 @@ final class ActionNoticeRules
             case 'supplier.delete':
                 $what = $rule['code'] === 'client.delete' ? 'cliente' : 'proveedor';
                 return ['title' => ucfirst($what) . $sp($code) . ' eliminado', 'message' => 'Eliminaste el ' . $what . $sp($who($code, $legal))
-                    . ' (eliminación lógica: no se borra ninguna fila y el número queda reservado).'];
+                    . ' (eliminación lógica: el registro se conserva y el número queda reservado).'];
             case 'client.import':
                 $c = is_array($res['counts'] ?? null) ? $res['counts'] : [];
                 $left = $n($c['skipped'] ?? 0) + $n($c['duplicate_in_file'] ?? 0) + $n($c['reserved'] ?? 0) + $n($c['ambiguous'] ?? 0) + $n($c['invalid'] ?? 0);
@@ -467,7 +467,7 @@ final class ActionNoticeRules
                 $act = (string) ($res['action'] ?? ($req['action'] ?? ''));
                 $x = ['block' => ['bloqueado', 'Bloqueaste al usuario' . $sp($name) . '; se cerraron sus sesiones abiertas.'],
                     'activate' => ['activado', 'Activaste al usuario' . $sp($name) . '.'],
-                    'delete' => ['eliminado', 'Eliminaste al usuario' . $sp($name) . ' (eliminación lógica: no se borra ninguna fila).']][$act] ?? ['actualizado', 'Cambiaste el estatus del usuario' . $sp($name) . '.'];
+                    'delete' => ['eliminado', 'Eliminaste al usuario' . $sp($name) . ' (eliminación lógica: el registro se conserva).']][$act] ?? ['actualizado', 'Cambiaste el estatus del usuario' . $sp($name) . '.'];
                 return ['title' => 'Usuario' . $sp($name) . ' ' . $x[0], 'message' => $x[1]];
             case 'user.access':
                 $act = (string) ($res['action'] ?? ($req['action'] ?? ''));

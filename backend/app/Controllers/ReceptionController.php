@@ -85,7 +85,7 @@ final class ReceptionController extends ReadOnlyModuleController
             return $r ? $this->respond(200, $r) : $this->fail(404, 'NOT_FOUND', 'Imagen no encontrada.');
         } catch (Throwable $e) {
             if ($e->getMessage() === 'RECEPTION_FILE_UNAVAILABLE') {
-                return $this->fail(409, 'RECEPTION_FILE_UNAVAILABLE', 'La imagen registrada no está disponible en este equipo o no coincide con su huella.');
+                return $this->fail(409, 'RECEPTION_FILE_UNAVAILABLE', 'La imagen registrada no está disponible en este equipo o no se pudo verificar.');
             }
             log_message('error', 'SupplyFlow reception file unavailable.');
             return $this->fail(503, 'RECEPTION_UNAVAILABLE', 'No se pudo consultar la imagen.');

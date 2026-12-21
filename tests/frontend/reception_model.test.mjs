@@ -12,7 +12,7 @@ test('etiquetas, tonos y aceptación', () => {
 });
 
 test('formatos de porcentaje, hash y tamaño', () => {
-  assert.equal(pct(66.67), '66.67%'); assert.equal(pct(null), '—'); assert.equal(shortHash('7f09511f015935f96f7c'), 'SHA-256 7f09511f0159…'); assert.equal(shortHash(null), null);
+  assert.equal(pct(66.67), '66.67%'); assert.equal(pct(null), '—'); assert.equal(shortHash('7f09511f015935f96f7c'), 'Código de integridad 7f09511f0159…'); assert.equal(shortHash('7f09511f015935f96f7c', true), 'Integrity code 7f09511f0159…'); assert.equal(shortHash(null), null);
   assert.equal(bytes(2048), '2.0 KB'); assert.equal(bytes(500), '500 B');
 });
 

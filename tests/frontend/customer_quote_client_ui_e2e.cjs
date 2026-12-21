@@ -113,7 +113,7 @@ const localDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLoca
     await P.getByTestId('format-issue-confirm').click();
     await P.locator('[data-testid="format-issue-result"][data-kind="error"]').waitFor({ timeout: 60000 });
     const lostTxt = flat(await P.getByTestId('format-issue-result').innerText());
-    check('respuesta perdida: «No se confirmó … sin duplicarla»', lostTxt.includes('No se confirmó (sin respuesta del servidor)') && lostTxt.includes('sin duplicarla'), lostTxt);
+    check('respuesta perdida: «No se confirmó … sin duplicarla»', lostTxt.includes('No se confirmó (sin respuesta del sistema)') && lostTxt.includes('sin duplicarla'), lostTxt);
     const ok2 = P.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith(`/customer-quotes/${cq.id}/issue`));
     await P.getByTestId('format-issue-confirm').click();
     const r2 = await ok2; const b2 = await r2.json();
@@ -124,7 +124,7 @@ const localDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLoca
     check('el PDF subido es un PDF real (≤ 8 MB) y su huella coincide con la registrada', pdfSent.subarray(0, 5).toString() === '%PDF-' && pdfSent.length <= 8 * 1024 * 1024 && sha(pdfSent) === b2.pdf_sha256, `${pdfSent.length} bytes`);
     await P.locator('[data-testid="format-delivery"][data-stage="issued"]').waitFor({ timeout: 20000 });
     const pnl = flat(await P.getByTestId('format-delivery').innerText());
-    check('tarjeta 7: «PDF oficial emitido el …», huella completa y siguiente paso (tarjeta 9)', pnl.includes('PDF oficial emitido el') && pnl.includes(b2.pdf_sha256) && pnl.includes('registra el envío en la tarjeta 9') && !(await P.getByTestId('format-issue').count()), pnl);
+    check('tarjeta 7: «PDF oficial emitido el …» y siguiente paso (tarjeta 9), sin la huella a la vista', pnl.includes('PDF oficial emitido el') && !pnl.includes(b2.pdf_sha256) && !pnl.includes('SHA-256') && pnl.includes('registra el envío en la tarjeta 9') && !(await P.getByTestId('format-issue').count()), pnl);
     const dl = P.waitForEvent('download');
     await P.getByTestId('format-official').click();
     const file = await (await dl).path(); const bytes = require('fs').readFileSync(file);
@@ -136,7 +136,8 @@ const localDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLoca
     row = await toCard9Row(cq.folio);
     await row.getByTestId('cqd-send').click();
     const sd = P.getByTestId('cqd-send-dialog'); await sd.waitFor({ timeout: 15000 });
-    check('diálogo de envío: SupplyFlow no envía correos, huella del PDF oficial y descarga', flat(await sd.innerText()).includes('SupplyFlow no envía correos') && flat(await sd.innerText()).includes(b2.pdf_sha256.slice(0, 16)));
+    check('diálogo de envío: SupplyFlow no envía correos, ligado al PDF oficial (sin huella a la vista) y descarga', flat(await sd.innerText()).includes('SupplyFlow no envía correos') && flat(await sd.innerText()).includes('El envío queda ligado al PDF oficial')
+      && !flat(await sd.innerText()).includes(b2.pdf_sha256.slice(0, 16)) && !flat(await sd.innerText()).includes('SHA-256') && await sd.getByRole('link', { name: 'Descargar PDF oficial' }).count() === 1);
     const before = writes.length;
     await sd.getByLabel('Fecha del envío').fill(localDay(1));
     await sd.getByRole('textbox', { name: 'Enviada a' }).fill(`Compras del cliente ${RUN}`);
@@ -160,7 +161,7 @@ const localDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLoca
     // ---------- 4) Registrar decisión «Aprobada» con evidencia ----------
     await row.getByTestId('cqd-decide').click();
     const dd = P.getByTestId('cqd-decision'); await dd.waitFor({ timeout: 15000 });
-    check('diálogo de decisión: ligado al PDF enviado y con quién registra', flat(await dd.innerText()).includes(b2.pdf_sha256.slice(0, 16)) && flat(await dd.innerText()).includes(`Registra ${B.me.name}`));
+    check('diálogo de decisión: ligado al PDF enviado (sin huella a la vista) y con quién registra', flat(await dd.innerText()).includes('La decisión queda ligada al PDF enviado.') && !flat(await dd.innerText()).includes('SHA-256') && flat(await dd.innerText()).includes(`Registra ${B.me.name}`));
     await dd.getByText('Aprobada por el cliente').click();
     await dd.getByRole('textbox', { name: 'Quién decide por el cliente' }).fill(`Gerente de compras ${RUN}`);
     await dd.getByLabel('Hora de la decisión').fill('16:20');
@@ -182,7 +183,7 @@ const localDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLoca
     await row.getByRole('button', { name: 'Historial' }).click();
     await row.getByTestId('cqd-decision-row').first().waitFor();
     const hi = flat(await row.getByTestId('cqd-history').innerText());
-    check('historial: PDF oficial (huella), envío (medio, destinatario, quién registró) y decisión con evidencia', hi.includes('PDF oficial emitido') && hi.includes(b2.pdf_sha256) && hi.includes('Enviada al cliente')
+    check('historial: PDF oficial (sin huella a la vista), envío (medio, destinatario, quién registró) y decisión con evidencia', hi.includes('PDF oficial emitido') && !hi.includes(b2.pdf_sha256) && !hi.includes('SHA-256') && hi.includes('Enviada al cliente')
       && hi.includes(`Compras del cliente ${RUN}`) && hi.includes('Mensajería') && hi.includes(`Registró ${B.me.name}`) && hi.includes(`Gerente de compras ${RUN}`) && hi.includes('aceptacion-cliente.png'), hi.slice(0, 600));
     const ev = await P.request.get(`${UI}/api/v1/quotes/customer-quotes/${cq.id}/decision-evidence`);
     check('la evidencia se descarga idéntica (privada, no-store)', ev.status() === 200 && Buffer.compare(await ev.body(), png) === 0 && /no-store/.test(ev.headers()['cache-control'] || ''));
@@ -202,7 +203,9 @@ const localDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLoca
     await P.getByTestId('format-issue-confirm').click();
     await P.locator('[data-testid="format-delivery"][data-stage="issued"]').waitFor({ timeout: 60000 });
     const cc = flat(await P.getByTestId('format-issue-result').innerText());
-    check('otra persona emitió primero: aviso (sin sobrescribir) y la tarjeta se recarga con su PDF', !cc.includes('quedó guardado') && flat(await P.getByTestId('format-delivery').innerText()).includes(sha(other)), cc);
+    const od = await P.request.get(`${UI}/api/v1/quotes/customer-quotes/${cq2.id}/issued-document`);
+    check('otra persona emitió primero: aviso (sin sobrescribir) y la tarjeta se recarga con su PDF (el oficial es el suyo)', !cc.includes('quedó guardado') && flat(await P.getByTestId('format-delivery').innerText()).includes('PDF oficial emitido el')
+      && od.status() === 200 && sha(await od.body()) === sha(other), cc);
     must(await A.post(`/api/v1/quotes/customer-quotes/${cq2.id}/send`, { sent_date: day, sent_time: '', channel: 'email', recipient: 'Cliente QA', recipient_contact: '', note: '' }, cq2.version + 1), 'envío por la API');
     row = await toCard9Row(cq2.folio);
     await row.getByTestId('cqd-decide').click();

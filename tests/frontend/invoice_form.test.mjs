@@ -242,8 +242,10 @@ test('UUID / Folio fiscal: captura libre y sin límite; un UUID del CFDI pegado 
   assert.equal(typed, `${U.toLowerCase()} nota`); assert.equal(normalizeUuid(`${U.toLowerCase()} `, false), `${U.toLowerCase()} `, 'al teclear no se le da formato');
   assert.equal(normalizeUuid(`${U.toLowerCase()} `), U, 'al pegar o salir del campo, sí');
   // Antes de la migración FU1 (columna VARCHAR(64) ASCII), se avisa lo que esa columna no guarda y cómo quitar el límite.
-  assert.match(uuidProblem('X'.repeat(65), false, PRE), /máximo 64 caracteres; tiene 65.*migración FU1/); assert.match(uuidProblem('X'.repeat(65), true, PRE), /at most 64 characters.*FU1/);
-  assert.match(uuidProblem('Folio en trámite', false, PRE), /revisa: «á».*FU1/); assert.equal(uuidProblem('X'.repeat(64), false, PRE), null);
+  // Sin detalles técnicos (21 dic 2026): ni la migración ni la columna; indica acudir al administrador.
+  assert.match(uuidProblem('X'.repeat(65), false, PRE), /más largo de lo que admite el sistema \(máximo 64 caracteres; tiene 65\)\. Contacta al administrador para ampliarlo\./); assert.match(uuidProblem('X'.repeat(65), true, PRE), /at most 64 characters.*administrator/);
+  assert.match(uuidProblem('Folio en trámite', false, PRE), /revisa: «á».*administrador/); assert.equal(uuidProblem('X'.repeat(64), false, PRE), null);
+  for (const t of [uuidProblem('X'.repeat(65), false, PRE), uuidProblem('X'.repeat(65), true, PRE), uuidProblem('Folio en trámite', false, PRE)]) assert.doesNotMatch(t, /FU1|migraci|docs\/|base de datos|database|columna/);
   // El formulario acepta todo y solo avisa duplicados de un UUID real (o, sin FU1, lo que la columna no guarda).
   const v = (f, o = {}) => validateInvoice(f, { readiness: READY, invoices: INVS, today: TODAY, ...o });
   for (const raw of [` ${U.toLowerCase()}\n`, '1234', 'DO11 con letra O', 'Recepción en trámite 😀', 'X'.repeat(70), LONG]) {

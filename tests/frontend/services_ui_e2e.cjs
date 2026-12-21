@@ -45,7 +45,7 @@ const low = s => flat(s).toLowerCase();
     const sm = page.getByTestId('service-matrix'); await page.getByTestId('service-clients-chip').waitFor();
     const t0 = flat(await sm.innerText());
     check('título, explicación, Excel/CSV y paso 1/2 del diseño', ['Matriz de servicios', 'Consulta, filtra, edita y controla todos los servicios.', 'Excel/CSV', 'Servicios por cliente → comprador', 'Paso 1: selecciona el cliente. Paso 2: selecciona el comprador vinculado a la requisición/validación.'].every(x => t0.includes(x)), t0.slice(0, 300));
-    check('aviso propio (sin aviso genérico)', await page.getByText('Módulo pendiente de integración').count() === 0 && (await page.getByTestId('services-notice').innerText()).includes('Matriz de servicios conectada a MariaDB'));
+    check('aviso propio (sin aviso genérico)', await page.getByText('Módulo en preparación').count() === 0 && (await page.getByTestId('services-notice').innerText()).includes('Matriz de servicios: servicios, clientes, compradores') && !(await page.getByTestId('services-notice').innerText()).includes('MariaDB'));
     const so = await sm.getByLabel('Servicio', { exact: true }).locator('option').allInnerTexts();
     const sto = await sm.getByLabel('Estatus', { exact: true }).locator('option').allInnerTexts();
     check('filtros del diseño: 8 servicios y 8 estatus (+ los de MariaDB)', JSON.stringify(so.slice(0, 9)) === JSON.stringify(['Todos los servicios', 'Suministro de agua', 'Transporte', 'Transporte de personal', 'Gestión Rise X', 'Servicio de grúa', 'Montacargas', 'Recarga de gasolina', 'Last Mile Deliveries'])
@@ -141,7 +141,7 @@ const low = s => flat(s).toLowerCase();
     const rt = flat(await rp.innerText());
     check('reportes: centro documental, botones y tipos del diseño', ['Centro documental', 'Formatos y Reportes de Servicios Operativos', 'Genera documentos operativos, entregables al cliente y análisis gerencial', 'Imprimir', 'Generar PDF', 'Exportar datos', 'Aplicar filtros',
       'Formato de Solicitud', 'Documento individual del servicio', 'Por Partidas', 'Detalle línea por línea', 'General', 'Consolidado operativo y financiero', 'Hacia el Cliente', 'Sin costo interno ni margen', 'Gerencial', 'Rentabilidad, riesgos y tendencias', 'Selecciona una solicitud de servicio para generar su formato.'].every(x => rt.includes(x)), rt.slice(0, 300));
-    check('reportes: aviso propio de la sección conectada', (await page.getByTestId('services-notice').innerText()).includes('Formatos y reportes con datos reales de MariaDB'));
+    check('reportes: aviso propio de la sección (solo consulta, sin detalles técnicos)', (await page.getByTestId('services-notice').innerText()).includes('Formatos y reportes (solo consulta)'));
     const ro = await fl('Estatus').locator('option').allInnerTexts();
     check('reportes: filtros (clientes reales, 8 servicios, 11 estatus del diseño)', await fl('Cliente').locator('option').count() === all.summary.clients.length + 1 && (await fl('Servicio').locator('option').allInnerTexts()).length >= 9
       && JSON.stringify(ro.slice(0, 12)) === JSON.stringify(['Todos', 'Solicitado', 'Cotizado', 'Autorizado', 'Programado', 'En ejecución', 'Pendiente de información', 'Pendiente de aprobación', 'Completado', 'Listo para facturar', 'Facturado', 'Cancelado']), JSON.stringify(ro));
@@ -206,7 +206,7 @@ const low = s => flat(s).toLowerCase();
     check('reportes: rango de fechas inválido', (await page.getByTestId('service-report-msg').innerText()).includes('"Desde" no puede ser posterior a "Hasta".'));
     await shot(page, 'srv_reports');
     await page.locator('main').getByRole('button', { name: /^📊\s*Dashboard$/ }).click();
-    check('Dashboard: aviso propio de la sección conectada', (await page.getByTestId('services-notice').innerText()).includes('Panel ejecutivo conectado a MariaDB (solo lectura)'));
+    check('Dashboard: aviso propio de la sección (solo consulta)', (await page.getByTestId('services-notice').innerText()).includes('Panel ejecutivo (solo consulta)'));
     await page.locator('main').getByRole('button', { name: /^📑\s*Matriz$/ }).click(); await page.getByTestId('service-clients-chip').waitFor();
     await page.setViewportSize({ width: 390, height: 900 });
     check('sin desbordamiento horizontal en móvil', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));

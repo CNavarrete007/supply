@@ -4,7 +4,9 @@
 
 export const WRITE_STATUS_URL = '/api/v1/catalogs/write-status';
 export const WRITE_BLOCKING_CODES = ['CATALOG_WRITE_NOT_PROVISIONED', 'CATALOG_WRITE_ACCOUNT_REJECTED', 'CATALOG_WRITE_GRANTS_INCOMPLETE'];
-const DEFAULT_GUIDE = 'docs/clientes/ALTA_EDICION_CLIENTES.md';
+// Ruta de la guía técnica: ya no se muestra en la interfaz (21 dic 2026, pedido del usuario: sin detalles técnicos); la conserva
+// docs/ para el administrador. `entity.guide` se acepta por compatibilidad y se ignora.
+// const DEFAULT_GUIDE = 'docs/clientes/ALTA_EDICION_CLIENTES.md';
 
 // Tablas que usa el guardado de cada pantalla: un permiso faltante de OTRA tabla no afecta a esa pantalla (no se avisa ahí).
 export const WRITE_TABLES = {
@@ -15,35 +17,32 @@ export const WRITE_TABLES = {
   company: ['organizations', 'contractor_companies', 'files', 'audit_events', 'idempotency_keys'], // contractor_companies: alta de empresas (C1)
 };
 
-/** entity: { es: 'clientes', en: 'clients', tables?, guide? }. Returns null when saving is enabled for that screen (or the status is unknown). */
+/** entity: { es: 'clientes', en: 'clients', tables? }. Returns null when saving is enabled for that screen (or the status is unknown). */
+// Textos sin detalles técnicos (21 dic 2026, pedido del usuario): sin cuentas, overlays, secretos, permisos SQL ni rutas de docs/.
 export function writeStatusNotice(status, entity, en = false) {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
   const ent = en ? entity.en : entity.es;
-  const GUIDE = entity.guide || DEFAULT_GUIDE;
   const all = Array.isArray(status.missing_grants) ? status.missing_grants : [];
   const missing = Array.isArray(entity.tables) ? all.filter(g => entity.tables.includes(String(g).split(' ')[1])) : all;
   if (status.code === 'CATALOG_WRITE_GRANTS_INCOMPLETE' && all.length && !missing.length) return null; // faltan permisos de otras pantallas
   switch (status.code) {
     case 'CATALOG_WRITE_NOT_PROVISIONED':
-      return { code: status.code, title: m(`El guardado de ${ent} no está habilitado en este equipo`, `Saving ${ent} is not enabled on this computer`),
-        text: m('La API se inició sin la cuenta de escritura del catálogo (overlay compose.supply-catalogwrite.yml y su secreto). Puedes consultar la información, pero los cambios no se guardarán en MariaDB.',
-          'The API was started without the catalog write account (compose.supply-catalogwrite.yml overlay and its secret). You can browse, but changes will not be saved to MariaDB.'),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${GUIDE} (backup first, with authorization).`) };
+      return { code: status.code, title: m(`El guardado de ${ent} no está disponible en este equipo`, `Saving ${ent} is not available on this computer`),
+        text: m('Puedes consultar la información, pero los cambios no se guardarán.', 'You can browse the information, but changes will not be saved.'),
+        action: m('Para habilitarlo, contacta al administrador del sistema.', 'Contact the system administrator to enable it.') };
     case 'CATALOG_WRITE_ACCOUNT_REJECTED':
-      return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura del catálogo', 'MariaDB rejected the catalog write account'),
-        text: m(`La cuenta supplyflow_catalogwrite_local no existe en esta base o su contraseña no coincide con el secreto. Los cambios de ${ent} no se guardarán.`,
-          `The supplyflow_catalogwrite_local account does not exist in this database or its password does not match the secret. Changes to ${ent} will not be saved.`),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${GUIDE}).`, `The administrator must run the account's provision and verify steps (${GUIDE}).`) };
+      return { code: status.code, title: m(`El guardado de ${ent} no está disponible por un problema de configuración`, `Saving ${ent} is not available due to a configuration problem`),
+        text: m(`Los cambios de ${ent} no se guardarán.`, `Changes to ${ent} will not be saved.`),
+        action: m('Contacta al administrador del sistema.', 'Contact the system administrator.') };
     case 'CATALOG_WRITE_GRANTS_INCOMPLETE':
-      return { code: status.code, title: m('A la cuenta de escritura del catálogo le faltan permisos', 'The catalog write account is missing privileges'),
-        text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). Algunos guardados de ${ent} fallarán.`,
-          `${missing.length} of ${status.expected_grants || '?'} privileges are missing (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). Some ${ent} saves will fail.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${GUIDE}).`, `The administrator must run provision again: it only adds the missing privileges (${GUIDE}).`) };
+      return { code: status.code, title: m(`El guardado de ${ent} no está disponible por un problema de configuración`, `Saving ${ent} is not available due to a configuration problem`),
+        text: m(`Algunos guardados de ${ent} fallarán.`, `Some ${ent} saves will fail.`),
+        action: m('Contacta al administrador del sistema.', 'Contact the system administrator.') };
     default:
       return { code: status.code || 'CATALOG_WRITE_UNAVAILABLE', title: m(`No se pudo comprobar el guardado de ${ent}`, `Could not check whether ${ent} can be saved`),
-        text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.',
-          'The write connection to MariaDB could not be verified. If saving fails, check that the database and the API are online.'),
+        text: m('No fue posible comprobar si el guardado está disponible. Si al guardar aparece un error, intenta de nuevo más tarde.',
+          'Could not check whether saving is available. If saving fails, please try again later.'),
         action: '' };
   }
 }
@@ -52,8 +51,7 @@ export function writeStatusNotice(status, entity, en = false) {
 export function writeConfigErrorText(code, entity, en = false) {
   const n = writeStatusNotice({ enabled: false, code, missing_grants: [], expected_grants: null }, entity, en);
   if (!n || !WRITE_BLOCKING_CODES.includes(code)) return null;
-  const lead = code === 'CATALOG_WRITE_GRANTS_INCOMPLETE' ? (en ? 'The catalog write account is missing privileges in MariaDB.' : 'A la cuenta de escritura del catálogo le faltan permisos en MariaDB.') : `${n.title}.`;
-  return `${lead} ${en ? 'Nothing was saved.' : 'No se guardó nada.'} ${n.action}`;
+  return `${n.title}. ${en ? 'Nothing was saved.' : 'No se guardó nada.'} ${n.action}`;
 }
 
 let cache = null; // { at, promise }

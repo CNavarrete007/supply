@@ -106,7 +106,7 @@ export function SupplierQuoteCard({ en = false, notify, onCompare, onMatrix, onN
     const data = quotePayload(form, lines, document, edit);
     const sig = JSON.stringify([base?.id || '', base?.version || 0, { ...data, document: document ? { name: document.name, uid: pdf.uid } : null }]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
-    setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving to MariaDB…') });
+    setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando…', 'Saving…') });
     let r;
     try { r = edit ? await updateSupplierQuote({ id: base.id, version: base.version, data, key: pending.current.key }) : await createSupplierQuote({ data, key: pending.current.key }); }
     catch { r = { ok: false, status: 0, data: {} }; }
@@ -157,7 +157,7 @@ export function SupplierQuoteCard({ en = false, notify, onCompare, onMatrix, onN
     <QuoteWriteStatus en={en} />
     {edit && <div data-testid="quote-edit-banner" className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs text-indigo-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <span>{base ? <><strong>{tx('Editando', 'Editing')} {base.folio}</strong> · {tx('versión', 'version')} {base.version} · {base.rfq_folio || '—'} · {base.supplier_name} · {base.requisition}</>
-        : det.status === 'loading' ? tx('Consultando la cotización en MariaDB…', 'Loading the quote from MariaDB…') : tx('No se pudo abrir la cotización.', 'The quote could not be opened.')}</span>
+        : det.status === 'loading' ? tx('Cargando la cotización…', 'Loading the quote…') : tx('No se pudo abrir la cotización.', 'The quote could not be opened.')}</span>
       <button type="button" onClick={() => onExitEdit?.()} className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-indigo-200 rounded-lg font-bold flex items-center gap-1.5 shrink-0"><X className="w-3.5 h-3.5" />{tx('Cancelar edición', 'Cancel editing')}</button>
     </div>}
     {locked && <p role="alert" data-testid="quote-locked" className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{locked}</span></p>}
@@ -268,7 +268,7 @@ export function SupplierQuoteCard({ en = false, notify, onCompare, onMatrix, onN
     <div data-testid="quote-check" className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${locked ? 'bg-amber-50 border-amber-200 text-amber-900' : v.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : saveTry ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
       {locked ? <Lock className="w-4 h-4 shrink-0" /> : v.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
       <span>{locked || (v.ok
-        ? tx(`Captura completa: ${totals.offered} partida(s), total ${money(totals.total, cur, en)}. Presiona ${edit ? 'Guardar cambios' : 'Guardar cotización'} para registrarla en MariaDB.`, `Capture complete: ${totals.offered} item(s), total ${money(totals.total, cur, en)}. Press ${edit ? 'Save changes' : 'Save quote'} to record it in MariaDB.`)
+        ? tx(`Captura completa: ${totals.offered} partida(s), total ${money(totals.total, cur, en)}. Presiona ${edit ? 'Guardar cambios' : 'Guardar cotización'} para registrarla.`, `Capture complete: ${totals.offered} item(s), total ${money(totals.total, cur, en)}. Press ${edit ? 'Save changes' : 'Save quote'} to record it.`)
         : `${saveTry ? tx('No se puede guardar. Pendiente:', 'Cannot save. Pending:') : tx('Pendiente:', 'Pending:')} ${v.first}`)}</span>
     </div>
     {msg && <div role="status" data-testid="quote-result" data-kind={msg.kind} className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : msg.kind === 'info' ? 'bg-slate-50 border-slate-200 text-slate-700' : msg.kind === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-rose-50 border-rose-300 text-rose-900'}`}>

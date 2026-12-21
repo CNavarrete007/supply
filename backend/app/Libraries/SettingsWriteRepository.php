@@ -179,7 +179,7 @@ final class SettingsWriteRepository
         }
         $row = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=?', [$org, $actor, $endpoint, $digest]);
         if (! $row || ! hash_equals((string) $row['request_sha256'], $hash)) {
-            throw new SettingsConflict('IDEMPOTENCY_CONFLICT', 'La clave de solicitud ya se usó para otro contenido.');
+            throw new SettingsConflict('IDEMPOTENCY_CONFLICT', 'La solicitud anterior se envió con otros datos. Vuelve a pulsar «Guardar».');
         }
         if ($row['state_code'] !== 'done') {
             throw new SettingsConflict('IDEMPOTENCY_PENDING', 'La operación sigue en proceso. Reintenta en unos segundos.');
@@ -243,7 +243,7 @@ final class SettingsWriteRepository
             $o = null;
         }
         if (! $o instanceof stdClass) {
-            throw new SettingsConflict('SETTINGS_FORMAT', "El grupo {$group} guardado en MariaDB no es un objeto JSON; no se modificó. Revísalo antes de guardar esta pestaña.");
+            throw new SettingsConflict('SETTINGS_FORMAT', 'La configuración guardada de esta pestaña tiene un formato no válido; no se modificó. Contacta al administrador del sistema.');
         }
         return $o;
     }

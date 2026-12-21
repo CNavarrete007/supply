@@ -105,7 +105,7 @@ function png(w, h, [r, g, b]) {
     const created = await pr.json();
     await page.getByTestId('form-mode').filter({ hasText: `Editando ${code} · v1` }).waitFor();
     await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz · versión 1' }).waitFor();
-    check('mensaje de alta e indicador "Guardado en la matriz"', (await page.getByTestId('save-message').innerText()).includes(`Proveedor ${code} dado de alta en MariaDB y agregado a la matriz.`));
+    check('mensaje de alta e indicador "Guardado en la matriz"', (await page.getByTestId('save-message').innerText()).includes(`Proveedor ${code} dado de alta correctamente y agregado a la matriz.`));
     const d1 = (await api(`/api/v1/catalogs/suppliers/${created.id}`)).item;
     check('MariaDB: datos guardados', d1.code === code && d1.name === `Proveedor UI ${RUN}` && d1.supplier_key === `CLV-${RUN}` && d1.tax_id === 'XEXX010101000' && d1.category === 'Materiales' && d1.status === 'under_evaluation' && d1.currency === 'USD', JSON.stringify(d1).slice(0, 300));
     check('MariaDB: crédito, entrega, calificación y documentos', d1.credit_type === 'Crédito' && Number(d1.credit_days) === 30 && Number(d1.lead_time_value) === 5 && d1.lead_time_unit === 'semanas' && Number(d1.rating) === 85 && String(d1.rating_scale) === '100' && d1.document_notes === 'ISO 9001 vigente');

@@ -46,7 +46,7 @@ final class ContractorWriteRepository extends CatalogWriteBase
     public function create(int $org, int $actor, array $p, string $key): array
     {
         if (! $this->companies) {
-            throw new CatalogConflict('C1_MIGRATION_REQUIRED', 'Registrar nuevas empresas contratistas requiere aplicar una sola vez la migración C1 (tabla contractor_companies) en este equipo: ver docs/contratista/ALTA_EMPRESAS.md. No se guardó nada.');
+            throw new CatalogConflict('C1_MIGRATION_REQUIRED', 'Registrar nuevas empresas contratistas requiere una actualización del sistema. Contacta al administrador del sistema. No se guardó nada.');
         }
         $endpoint = 'contractor.create';
         $this->db->begin_transaction();

@@ -162,6 +162,6 @@ export function receiptSavedText(r, en = false) {
   const rej = (r?.lines || []).some(l => Number(l.rejected) > 0);
   const pct = `${Number(r?.received_percent ?? 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })} %`;
   return en
-    ? `Receipt ${r.folio} ${r.replayed ? 'was already saved' : 'saved'} in MariaDB: ${r.purchase_order_folio}, ${n} line(s), PO received ${pct}${r.complete ? ' (complete)' : ''}${rej ? ', with rejected units pending replacement' : ''}, ${ph} photo(s). The PO itself does not change.`
-    : `Recepción ${r.folio} ${r.replayed ? 'ya estaba guardada' : 'guardada'} en MariaDB: ${r.purchase_order_folio}, ${n} partida(s), OC recibida al ${pct}${r.complete ? ' (completa)' : ''}${rej ? ', con piezas rechazadas pendientes de reposición' : ''}, ${ph} fotografía(s). La OC no cambia.`;
+    ? `Receipt ${r.folio} ${r.replayed ? 'was already saved' : 'saved'} successfully: ${r.purchase_order_folio}, ${n} line(s), PO received ${pct}${r.complete ? ' (complete)' : ''}${rej ? ', with rejected units pending replacement' : ''}, ${ph} photo(s). The PO itself does not change.`
+    : `Recepción ${r.folio} ${r.replayed ? 'ya estaba guardada' : 'guardada'} correctamente: ${r.purchase_order_folio}, ${n} partida(s), OC recibida al ${pct}${r.complete ? ' (completa)' : ''}${rej ? ', con piezas rechazadas pendientes de reposición' : ''}, ${ph} fotografía(s). La OC no cambia.`;
 }

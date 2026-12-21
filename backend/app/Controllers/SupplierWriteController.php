@@ -28,7 +28,7 @@ final class SupplierWriteController extends CatalogWriteController
     protected const INVALID_MESSAGE = 'Revisa los datos del proveedor.';
     protected const NOT_FOUND_MESSAGE = 'Proveedor no encontrado.';
     protected const IF_MATCH_MESSAGE = 'Se necesita la versión vigente del proveedor.';
-    protected const NOT_PROVISIONED_MESSAGE = 'El guardado de proveedores aún no está habilitado en este equipo (falta aprovisionar la cuenta de escritura del catálogo). No se guardaron cambios.';
+    protected const NOT_PROVISIONED_MESSAGE = 'El guardado de proveedores no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se guardaron cambios.';
     protected const UNAVAILABLE_CODE = 'SUPPLIER_WRITE_UNAVAILABLE';
     protected const UNAVAILABLE_MESSAGE = 'No se pudo guardar el proveedor. No se confirmaron cambios parciales.';
 

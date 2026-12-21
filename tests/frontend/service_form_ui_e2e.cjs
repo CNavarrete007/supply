@@ -76,7 +76,7 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
     const statusOpts = await T('sf-status').locator('option').allInnerTexts();
     check('Estatus = "Solicitado" con los 11 estatus del diseño + los registrados', await val('sf-status') === 'Solicitado' && ['Solicitado', 'Cotizado', 'Autorizado', 'Programado', 'En ejecución', 'Pendiente de información', 'Pendiente de aprobación', 'Completado', 'Listo para facturar', 'Facturado', 'Cancelado', ...cat.statuses].every(x => statusOpts.includes(x)), statusOpts.join('|'));
     check('Responsable con placeholder del diseño', await T('sf-responsible').getAttribute('placeholder') === 'Responsable de la ejecución');
-    check('la requisición queda marcada como creada en MariaDB (respuesta 201 del POST /services/requisitions)', (await T('sf-link-note').innerText()).includes(`Requisición ${folio} creada en MariaDB.`));
+    check('la requisición queda marcada como creada (respuesta 201 del POST /services/requisitions)', (await T('sf-link-note').innerText()).includes(`Requisición ${folio} creada correctamente.`));
     await shot(page, 'sf-top');
 
     // ---- Autorización comercial ----
@@ -165,11 +165,11 @@ const TXT = { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('te
     await page.unroute('**/api/v1/services');
     check('reintento con la MISMA Idempotency-Key y cuerpo del expediente (sin archivos ni folio: lo asigna el servidor)', svcKey === h0['idempotency-key'] && svcBody?.requisition_id === '00000000-0000-4000-8000-000000000001'
       && svcBody?.service_type === 'Suministro de agua' && svcBody?.quantity === '2' && svcBody?.cost === '3500' && svcBody?.price === '3000' && svcBody?.details?.plates === 'QA-123-X' && !('evidence' in svcBody) && !('folio' in svcBody), `${svcKey} · ${JSON.stringify(svcBody).slice(0, 240)}`);
-    check('guardado: «Servicio SRV-… guardado en MariaDB, vinculado a la requisición…» y avisa que los 3 archivos (2 evidencias + autorización) se suben en la segunda entrega',
-      flat(await T('sf-saved').innerText()) === flat(`✅ Servicio ${expFolio} guardado en MariaDB, vinculado a la requisición ${folio} (estatus ${svcBody?.status}). Los 3 archivo(s) adjunto(s) todavía no se suben: se cargarán en la segunda entrega.`), await T('sf-saved').innerText());
+    check('guardado: «Servicio SRV-… guardado correctamente, vinculado a la requisición…» y avisa que los 3 archivos (2 evidencias + autorización) no se guardaron',
+      flat(await T('sf-saved').innerText()) === flat(`✅ Servicio ${expFolio} guardado correctamente, vinculado a la requisición ${folio} (estatus ${svcBody?.status}). Los 3 archivo(s) adjunto(s) no se guardaron: la carga de archivos todavía no está disponible.`), await T('sf-saved').innerText());
     check('después de guardar: botón «Servicio guardado» deshabilitado, sin Limpiar y con «Ver en la Matriz de servicios»', (await T('sf-save').innerText()).includes('Servicio guardado') && await T('sf-save').isDisabled() && !(await T('sf-clear').count()) && await T('sf-see-matrix').count() === 1);
     const sm = flat(await T('sf-summary').innerText());
-    check('resumen del expediente (folio, requisición, tipo, cliente, autorización, importes, datos específicos, evidencias)', [expFolio, folio, 'Suministro de agua', `${c0.code} · ${c0.name}`, 'Autorizada / recibida', 'Ejecución interna', '2 servicio', 'costo $3,500.00', 'venta $3,000.00', 'margen $-500.00', 'legacy_suministro_de_agua · 1/9 capturados', '2 archivo(s), pendientes de subir (segunda entrega)'].every(x => sm.includes(x)), sm.slice(0, 500));
+    check('resumen del expediente (folio, requisición, tipo, cliente, autorización, importes, datos específicos, evidencias)', [expFolio, folio, 'Suministro de agua', `${c0.code} · ${c0.name}`, 'Autorizada / recibida', 'Ejecución interna', '2 servicio', 'costo $3,500.00', 'venta $3,000.00', 'margen $-500.00', '1/9 capturados', '2 archivo(s), pendientes de subir'].every(x => sm.includes(x)) && !/legacy_|segunda entrega/.test(sm), sm.slice(0, 500));
     check('avisos: margen negativo y autorización sin referencia (hay documento → no)', (await T('sf-warnings').innerText()).includes('Margen negativo') && !(await T('sf-warnings').innerText()).includes('sin número / referencia ni documento'));
     await shot(page, 'sf-result', true);
     await T('sf-price').fill('6500');

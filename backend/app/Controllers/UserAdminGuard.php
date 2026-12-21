@@ -98,15 +98,15 @@ trait UserAdminGuard
     private function accountError(Throwable $e): ?ResponseInterface
     {
         if ($e instanceof RuntimeException && $e->getMessage() === 'USERADMIN_NOT_PROVISIONED') {
-            return $this->fail(503, 'USERADMIN_NOT_PROVISIONED', 'La administración de accesos aún no está habilitada en este equipo (falta la cuenta supplyflow_useradmin_local). No se aplicaron cambios.');
+            return $this->fail(503, 'USERADMIN_NOT_PROVISIONED', 'La administración de usuarios y roles no está disponible en este equipo. Para habilitarla, contacta al administrador del sistema. No se aplicaron cambios.');
         }
         if ($e instanceof mysqli_sql_exception) {
             $n = $e->getCode();
             if (in_array($n, [1044, 1045, 1698], true)) {
-                return $this->fail(503, 'USERADMIN_ACCOUNT_REJECTED', 'MariaDB rechazó la cuenta de administración de usuarios (no existe o su contraseña no coincide). No se aplicaron cambios.');
+                return $this->fail(503, 'USERADMIN_ACCOUNT_REJECTED', 'La administración de usuarios y roles no está disponible por un problema de configuración. Contacta al administrador del sistema. No se aplicaron cambios.');
             }
             if (in_array($n, [1142, 1143], true)) {
-                return $this->fail(503, 'USERADMIN_GRANTS_INCOMPLETE', 'A la cuenta de administración de usuarios le faltan permisos en MariaDB. No se aplicaron cambios.');
+                return $this->fail(503, 'USERADMIN_GRANTS_INCOMPLETE', 'La administración de usuarios y roles no está disponible por un problema de configuración. Contacta al administrador del sistema. No se aplicaron cambios.');
             }
         }
         return null;

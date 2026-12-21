@@ -42,7 +42,8 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const first = page.waitForResponse(r => /\/api\/v1\/purchase-orders\?page=1&page_size=1&/.test(r.url()));
     await page.locator('nav button').filter({ hasText: /Órdenes de Compra$/ }).click();
     check('matriz consulta OC (200)', (await first).status() === 200);
-    check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
+    check('sin aviso de "módulo en preparación"', await page.getByText('Módulo en preparación').count() === 0);
+    check('sin detalles técnicos (21 dic 2026): sin la pastilla «Fuente: MariaDB»', await page.getByText('Fuente: MariaDB').count() === 0);
     for (const t of ['Emisión de orden de compra', 'Matriz de órdenes', 'Control de autorización', 'Modificaciones / Enmiendas', 'Revisión y autorización', 'Formato de Orden de Compra'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
     // 2 · Matriz (diseño): compradores → matriz paginada del comprador elegido
@@ -78,7 +79,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await page.getByTestId('po-range').filter({ hasText: `de ${head.total} órdenes de compra` }).waitFor();
     check('encabezado: "Todas las órdenes de compra" con registros y compradores', (await page.getByTestId('po-buyer-head').innerText()).replace(/\s+/g, ' ').includes(`${head.total} registros de ${comp(nB)}`));
     check('rango "Mostrando 1–N de N órdenes de compra"', (await page.getByTestId('po-range').innerText()).trim() === `Mostrando 1–${Math.min(15, head.total)} de ${head.total} órdenes de compra`);
-    check('aviso de acciones del diseño', (await mx.innerText()).includes('SOLICITAR MODIFICACIÓN registra en MariaDB una solicitud pendiente para quien autoriza (la OC no cambia) y requiere su aprobación previa. Solo después se habilita MODIFICAR OC'));
+    check('aviso de acciones del diseño', (await mx.innerText()).includes('SOLICITAR MODIFICACIÓN registra una solicitud pendiente para quien autoriza (la OC no cambia) y requiere su aprobación previa. Solo después se habilita MODIFICAR OC'));
     // Las OC sintéticas de escritura (OC-QA-W###) se agregan al inicio: con más de 15 OC se muestran 50 filas para ver las fijas.
     const rows50 = async () => { const r = page.waitForResponse(x => /page_size=50/.test(x.url())); await mx.getByRole('combobox', { name: 'Filas por página' }).selectOption('50'); await r; };
     if (head.total > 15) await rows50();
@@ -158,7 +159,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const wst = await api('/api/v1/purchase-orders/write-status');
     check('aviso de guardado según write-status', (await page.getByTestId('po-write-status').count()) === (wst.enabled ? 0 : 1), JSON.stringify(wst.code));
     await page.getByTestId('po-request-msg').waitFor();
-    check('envío válido: sin respuesta (POST abortado por la prueba) → reintento sin duplicar', (await page.getByTestId('po-request-msg').innerText()).includes('No se confirmó el registro (sin respuesta del servidor)'));
+    check('envío válido: sin respuesta (POST abortado por la prueba) → reintento sin duplicar', (await page.getByTestId('po-request-msg').innerText()).includes('No se confirmó el registro (sin respuesta del sistema)'));
     await rq.getByRole('button', { name: /Enviar para aprobación/ }).click();
     await page.waitForFunction(() => !document.querySelector('[data-testid="po-request"] button[aria-busy="true"]'));
     check('reintento: misma Idempotency-Key en ambos envíos', keys.length === 2 && keys[0] && keys[0] === keys[1], JSON.stringify(keys));
@@ -221,11 +222,11 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     check('formato: sin confirmación no se envía nada (campo marcado)', (await page.getByTestId('po-sign-msg').innerText()).includes('Marca la confirmación de «Compró / Comprador»: la firma es de QA Comprador') && writes.length === 0, writes.join(', '));
     await consent.locator('input[type=checkbox]').check();
     await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
-    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del servidor' }).waitFor();
+    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del sistema' }).waitFor();
     check('formato: POST de la firma del comprador abortado → «sin respuesta», reintento con la misma clave', writes.length === 1 && writes[0] === `POST /api/v1/purchase-orders/${p3.id}/signatures/buyer` && /^[0-9a-f-]{36}$/.test(keys[0]), writes.join(', '));
     await fc.getByRole('button', { name: /Guardar firmas digitales/ }).click();
     await page.waitForFunction(() => !document.querySelector('[data-testid="po-sign-save"]')?.getAttribute('aria-busy'));
-    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del servidor' }).waitFor();
+    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del sistema' }).waitFor();
     check('formato: el reintento repite la misma Idempotency-Key (no duplica)', writes.length === 2 && keys[1] === keys[0], keys.join(', '));
     writes.splice(0, writes.length, ...prevWrites); keys.splice(0, keys.length, ...prevKeys); // el total final cuenta solo la solicitud de modificación
     await shot(page, 'oc_6_formato');
@@ -247,7 +248,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const iss = await api('/api/v1/purchase-orders/issuance');
     const ib = page.getByTestId('po-issuance');
     await ib.waitFor();
-    await page.waitForFunction(() => !document.querySelector('[data-testid="po-issuance"]')?.innerText.includes('Consultando MariaDB'));
+    await page.waitForFunction(() => !document.querySelector('[data-testid="po-issuance"]')?.innerText.includes('Cargando…'));
     const ibt = (await ib.innerText()).replace(/\s+/g, ' ');
     check('emisión: textos del diseño', ['Orden de compra', 'Las nuevas OC se generan desde la adjudicación definitiva', 'Paso 5 · Orden de compra', 'Órdenes de Compra por proveedor adjudicado', 'Las cotizaciones perdedoras no aparecen aquí.', '1 requisición → 1 OC por proveedor', 'La requisición debe tener aprobación del cliente y adjudicación definitiva por partida.', 'No se seleccionan cotizaciones individuales. Se utiliza el proveedor ganador de cada partida.'].every(x => ibt.includes(x)), ibt.slice(0, 300));
     check('emisión: regla de emisión fija', await ib.getByRole('textbox', { name: 'Regla de emisión' }).inputValue() === 'Agrupar todas las partidas ganadas del mismo proveedor en una sola OC');

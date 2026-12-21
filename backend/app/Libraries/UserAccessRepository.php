@@ -191,7 +191,7 @@ final class UserAccessRepository
     {
         $r = $this->one("SELECT id FROM roles WHERE organization_id=? AND code='master_admin'", [$org]);
         if (! $r) {
-            throw new UserAccessConflict('ROLE_MISSING', 'El rol Master Admin no existe en esta base.');
+            throw new UserAccessConflict('ROLE_MISSING', 'El rol Master Admin no existe en el sistema.');
         }
         return (int) $r['id'];
     }
@@ -210,7 +210,7 @@ final class UserAccessRepository
             $old = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=? FOR UPDATE', [$org, $actor, $endpoint, $keyHash]);
             if ($old) {
                 if (! hash_equals((string) $old['request_sha256'], $requestHash)) {
-                    throw new UserAccessConflict('IDEMPOTENCY_CONFLICT', 'La clave ya se usó con otro contenido.');
+                    throw new UserAccessConflict('IDEMPOTENCY_CONFLICT', 'La solicitud anterior se envió con otros datos. Recarga la ficha y vuelve a intentarlo.');
                 }
                 $this->db->commit();
                 $replay = json_decode((string) $old['response_json'], true, 512, JSON_THROW_ON_ERROR);

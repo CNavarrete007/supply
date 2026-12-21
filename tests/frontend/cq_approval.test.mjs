@@ -34,6 +34,8 @@ test('importadas, enviadas o sin asignar: sin control interno en SupplyFlow', ()
 test('constancia, motivo y respuestas del servidor', () => {
   assert.match(stepStatement('review', row(), 'Revisora B'), /Revisora B firma electrónicamente la revisión de COT-2026-0031 \(Rev\. 0\)/);
   assert.match(stepStatement('review', row(), 'Revisora B'), /por \$9,000\.00 MXN\./, 'importe con formato de moneda');
+  assert.match(stepStatement('review', row(), 'Revisora B'), /La firma queda ligada al contenido exacto de la cotización\.$/);
+  assert.doesNotMatch(stepStatement('review', row(), 'Revisora B') + stepStatement('review', row(), 'B', true), /SHA-256|huella|fingerprint/, 'sin detalles técnicos (21 dic 2026)');
   assert.match(stepStatement('return', row()), /vuelve a borrador/);
   assert.equal(validReason('ok'), false); assert.equal(validReason('  Ajustar margen  '), true);
   assert.match(stepResult(200, { folio: 'COT-1', status: 'En revisión interna', version: 3 }, 'validate-buyer').text, /Validar comprador: COT-1 queda «En revisión interna» \(versión 3\)/);
@@ -41,6 +43,8 @@ test('constancia, motivo y respuestas del servidor', () => {
   assert.equal(stepResult(412, {}, 'review').kind, 'warn');
   assert.equal(stepResult(409, { error: { code: 'NOT_ASSIGNED_SIGNER', message: 'Solo X puede' } }, 'review').text, 'Solo X puede');
   assert.equal(stepResult(503, { error: { code: 'QUOTE_WRITE_GRANTS_INCOMPLETE', message: 'Faltan permisos.' } }, 'review').kind, 'warn');
+  assert.equal(stepResult(503, { error: { code: 'QUOTE_WRITE_GRANTS_INCOMPLETE', message: 'Faltan permisos.' } }, 'review').text, 'Faltan permisos.', 'sin la ruta de la guía');
+  assert.match(stepResult(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED' } }, 'review').text, /Contacta al administrador del sistema/);
 });
 
 test('marca BORRADOR en el formato mientras no esté autorizada internamente', () => {

@@ -139,7 +139,7 @@ test('firmas: mensaje de éxito (una o varias) y repetición', () => {
 });
 
 test('firmas: errores del servidor → mensaje, campo, reintento y recarga', () => {
-  const e0 = signError(0, {}); assert.equal(e0.retry, true); assert.match(e0.text, /sin respuesta del servidor/);
+  const e0 = signError(0, {}); assert.equal(e0.retry, true); assert.match(e0.text, /sin respuesta del sistema/);
   assert.match(signError(401, {}).text, /sesión expiró/);
   assert.match(signError(403, { error: { code: 'FORBIDDEN' } }).text, /Solo un Master Admin puede registrar las firmas/);
   assert.match(signError(403, { error: { code: 'CSRF_INVALID' } }).text, /sesión de seguridad/);

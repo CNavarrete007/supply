@@ -139,7 +139,7 @@ test('cuerpo del POST: partidas incluidas, responsables, firmas con confirmació
 
 test('mensaje tras guardar: folio, firmado y bloqueado', () => {
   const r = { folio: 'ENT-2026-0001', client: { id: 'c1', name: 'Cliente Uno' }, type: 'partial', acceptance: 'partial_open', requisitions: ['QA-REQ-1'], lines: [{}, {}], photos: [{}], replayed: false };
-  assert.equal(deliverySavedText(r), 'Formato de entrega ENT-2026-0001 guardado, firmado y bloqueado en MariaDB: 2 partida(s) de QA-REQ-1 para Cliente Uno, entrega parcial, recibido parcial sin cierre, 2 firmas y 1 fotografía(s).');
+  assert.equal(deliverySavedText(r), 'Formato de entrega ENT-2026-0001 guardado, firmado y bloqueado correctamente: 2 partida(s) de QA-REQ-1 para Cliente Uno, entrega parcial, recibido parcial sin cierre, 2 firmas y 1 fotografía(s).');
   assert.match(deliverySavedText({ ...r, replayed: true }), /ya estaba guardado/);
-  assert.match(deliverySavedText(r, true), /^Delivery format ENT-2026-0001 saved, signed and locked in MariaDB: 2 line\(s\) of QA-REQ-1 for Cliente Uno/);
+  assert.match(deliverySavedText(r, true), /^Delivery format ENT-2026-0001 saved, signed and locked successfully: 2 line\(s\) of QA-REQ-1 for Cliente Uno/);
 });

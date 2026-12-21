@@ -180,7 +180,7 @@ Interfaz:
 
 - `src/views/settings/api.js`: `getWriteStatus`, `saveSettings` y `newKey`.
 - `settingsModel.mjs`: `writeMode`, `saveResult`, `savedText` y las cargas útiles.
-- `Configuration.jsx`: aviso según el modo; «Guardando…»; mensaje verde «Guardado en MariaDB…»; «Recargar pestaña» ante 412. Si la
+- `Configuration.jsx`: aviso según el modo; «Guardando…»; mensaje verde «Guardado correctamente: <pestaña>.» (antes del 21 dic 2026, «Guardado en MariaDB…»); «Recargar pestaña» ante 412. Si la
   respuesta se pierde, el reintento conserva la clave.
 
 ## Activación en la PC (requiere tu autorización)
@@ -289,14 +289,14 @@ $compose += @('-f', (Join-Path $root 'compose.supply-settingswrite.yml'))
 1. Con tu sesión de Administrador abre `http://localhost:8080/api/v1/settings/write-status`. Debe decir `"enabled":true`,
    `"code":"OK"`, `"expected_grants":14` y `"can_write":true`.
 2. Recarga Configuración con **Ctrl+F5**. El aviso verde superior «Datos de MariaDB (solo lectura)» **desaparece** (con el guardado
-   habilitado no se muestra ningún aviso arriba de las tarjetas) y «Guardar» guarda cada pestaña con el mensaje «Guardado en MariaDB».
+   habilitado no se muestra ningún aviso arriba de las tarjetas) y «Guardar» guarda cada pestaña con el mensaje «Guardado correctamente: <pestaña>.».
 
 Desde ahora, el arranque normal (`CLAUDE.md`, `SupplyFlow-Restore-INT03.ps1`) agrega `compose.supply-settingswrite.yml`
 automáticamente si existe su secreto.
 
 **Primera prueba recomendada.** Las pruebas de escritura se hicieron con datos sintéticos. En tu base cambia algo fácil de revertir:
 
-1. Pestaña 5: cambia «Máximo de destinatarios», presiona «Guardar correos automáticos» y espera «✅ Guardado en MariaDB». Después
+1. Pestaña 5: cambia «Máximo de destinatarios», presiona «Guardar correos automáticos» y espera «✅ Guardado correctamente: Correos automáticos.». Después
    regresa el valor original y guarda otra vez.
 2. **Cuidado con la pestaña 3**: cada cambio de regla, moneda o límites crea una versión nueva de la política que Cotizaciones aplica
    desde ese día. Cámbiala solo cuando sea una decisión real.

@@ -235,5 +235,21 @@ foreach (ActionNoticeRules::all() as $r) {
 }
 $check('el tipo que se deduce del título coincide con el de la regla en todas las peticiones', $titles === [], implode(' | ', $titles));
 
+// Sin detalles técnicos (21 dic 2026, pedido del usuario: «mostrar detalles técnicos como MariaDB, SQL o endpoints no aporta valor»).
+$tech = [];
+foreach (ActionNoticeRules::all() as $r) {
+    $path = str_replace(['{u}', '{role}', '{tab}', '{code}'], [$U, 'buyer', 'identity', 'F-1'], $r['path']);
+    $rule = ActionNoticeRules::match($r['method'], $path);
+    foreach ($r['code'] === 'user.status' ? ['block', 'activate', 'delete'] : ($r['code'] === 'user.access' ? ['grant_master_admin', 'revoke_master_admin', 'reset_password'] : ['']) as $act) {
+        $x = ActionNoticeRules::text($rule, 'F-1', ['action' => $act], ['action' => $act, 'code' => 'F-1', 'name' => 'F-1', 'counts' => ['created' => 1]]);
+        if (preg_match('/MariaDB|\bSQL\b|\bAPI\b|endpoint|CSRF|Idempotency|If-Match|\bfilas?\b(?! no guardad)|notifywrite|overlay|secreto|servidor/iu', $x['title'] . ' ' . $x['message'])) {
+            $tech[] = $r['code'] . ($act !== '' ? ":$act" : '') . ' «' . $x['title'] . ' / ' . $x['message'] . '»';
+        }
+    }
+}
+$check('títulos y mensajes sin detalles técnicos (MariaDB, SQL, filas, servidor…)', $tech === [], implode(' | ', $tech));
+$a = ActionNoticeRules::text(ActionNoticeRules::match('DELETE', 'api/v1/invoices/' . $U), 'FAC-1', [], []);
+$check('factura eliminada: lógica y el registro se conserva (sin «fila»)', str_contains($a['message'], 'eliminación lógica: el registro se conserva') && ! str_contains($a['message'], 'fila'), $a['message']);
+
 printf("\nReglas de la campana en tiempo real: %d/%d PASS\n", $pass, $pass + $fail);
 exit($fail === 0 ? 0 : 1);

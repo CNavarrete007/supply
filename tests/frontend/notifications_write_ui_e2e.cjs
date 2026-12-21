@@ -148,7 +148,7 @@ const category = (page, op, data) => page.evaluate(async ({ op, data }) => {
     await p3.getByTestId('screen-toast').first().waitFor({ timeout: 5000 });
     check('sin cuenta: Exportar CSV muestra su aviso temporal', flat(await p3.getByTestId('screen-toast').first().innerText()).includes('Exportar CSV'));
     await p3.getByTestId('nb-button').click(); await p3.getByTestId('nb-panel').waitFor();
-    check('nota: explica que el guardado no está habilitado (cuenta notifywrite)', flat(await p3.getByTestId('nb-note').innerText()).includes('no está habilitado en este equipo'));
+    check('nota: explica que el guardado no está disponible, sin detalles técnicos', flat(await p3.getByTestId('nb-note').innerText()).includes('no está disponible en este equipo') && !/MariaDB|notifywrite/.test(await p3.getByTestId('nb-note').innerText()));
     check('sin «En esta sesión» ni botones «Marcar leída»', await p3.getByTestId('nb-local').count() === 0 && await p3.getByTestId('nb-read').count() === 0);
     if (SHOTS) await p3.screenshot({ path: path.join(SHOTS, 'campana_4_sin_cuenta.png') });
     await ctx3.close();

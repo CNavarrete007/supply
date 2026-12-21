@@ -42,7 +42,7 @@ export function ValidationRegister({ en = false, notify = () => {}, onGo, edit =
     const data = reviewPayload(f);
     const sig = JSON.stringify([base?.id || '', base?.version || 0, data]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
-    setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving to MariaDB…') });
+    setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando…', 'Saving…') });
     let r;
     try { r = base ? await updateReview({ id: base.id, version: base.version, data, key: pending.current.key }) : await createReview({ data, key: pending.current.key }); }
     catch { r = { ok: false, status: 0, data: {} }; }
@@ -84,7 +84,7 @@ export function ValidationRegister({ en = false, notify = () => {}, onGo, edit =
       : <div data-testid="validation-mode" className="flex items-center gap-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-xs font-black text-emerald-900"><span className="w-5 h-5 rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 shadow-inner shrink-0" />{tx('Modo nueva captura activo. Completa la información y presiona Guardar. Al terminar, el formulario se limpiará y bloqueará.', 'New capture mode active. Fill in the information and press Save. When finished, the form will be cleared and locked.')}</div>}
     <MgmtWriteStatus en={en} />
     {locked && <p role="alert" data-testid="validation-imported" className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-900">{locked}</p>}
-    {setup.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+    {setup.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando información…', 'Loading information…')}</p>}
     {setup.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{setup.error.message}</p>}
 
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -105,7 +105,7 @@ export function ValidationRegister({ en = false, notify = () => {}, onGo, edit =
 
     {!f.requisition ? <div className="bg-blue-50/70 border-l-4 border-blue-600 rounded-xl p-3.5 text-xs text-slate-700">{tx('Selecciona una requisición para revisar su contexto.', 'Select a requisition to review its context.')}</div>
       : <div data-testid="validation-context" className="space-y-3">
-        {detail.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+        {detail.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando información…', 'Loading information…')}</p>}
         {detail.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{detail.error.message}</p>}
         {d && <>
           <div className="bg-blue-50/70 border-l-4 border-blue-600 rounded-xl p-3.5 text-xs text-slate-700 leading-relaxed"><strong className="text-slate-900">{d.item.folio}</strong> · {d.item.client_name} · {d.item.project || DASH} · {tx('Solicitada', 'Requested')}: {ymd(d.item.request_date)} · {tx('Requerida', 'Needed')}: {ymd(d.item.need_date)} · {tx('Prioridad', 'Priority')}: {d.item.priority} · {tx('Presupuesto', 'Budget')}: {money(d.item.budget_amount, d.item.currency)} · {tx('Solicitante', 'Requester')}: {d.item.requester_name || DASH} · {tx('Entrega', 'Delivery')}: {d.item.delivery_place || DASH}

@@ -115,7 +115,7 @@ async function signIn(browser, email, password) {
     const me = await (await pc.request.get(UI + '/api/v1/auth/me')).json();
     check('guarda la nueva contraseña y entra como Master Admin', JSON.stringify(me.user.roles.map(r => r.code)) === '["master_admin"]');
     await pc.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
-    await pc.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await pc.getByText('Cargando información…').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await pc.locator('#reqSubnav').getByRole('button', { name: /Control de cambios/ }).click();
     await pc.getByTestId('change-control').waitFor({ timeout: 15000 });
     check('el nuevo Master Admin abre Control de cambios', await pc.getByTestId('change-control').isVisible());

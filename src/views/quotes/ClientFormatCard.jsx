@@ -87,7 +87,7 @@ export function ClientFormatCard({ en = false, notify, selectedId = '', onSelect
       let r;
       try { r = await customerQuoteClient({ id: current.id, action: 'issue', version: current.version, key: pending.current.key, data: pending.current.data }); } catch { r = { ok: false, status: 0, data: {} }; }
       const res = clientResult(r.status, r.data, 'issue', en);
-      if (r.ok && r.data?.pdf_sha256 !== pending.current.sha) res.text += tx(' Atención: la huella registrada no coincide con la del archivo generado; descarga el PDF oficial y revísalo.', ' Warning: the recorded fingerprint does not match the generated file; download the official PDF and check it.');
+      if (r.ok && r.data?.pdf_sha256 !== pending.current.sha) res.text += tx(' Atención: el PDF oficial registrado no coincide con el archivo generado; descárgalo y revísalo.', ' Warning: the recorded official PDF does not match the generated file; download it and check it.');
       if (!res.retry) pending.current = null;
       setIssueMsg(res);
       notify?.(tx('Emitir PDF oficial', 'Issue official PDF'), res.text, res.kind === 'ok' ? 'success' : 'warning');
@@ -117,19 +117,20 @@ export function ClientFormatCard({ en = false, notify, selectedId = '', onSelect
       <div className="relative text-xs font-medium"><Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" /><input type="search" aria-label={tx('Buscar cotización', 'Search quote')} value={input} onChange={e => setInput(e.target.value)} maxLength={120} placeholder={tx('Buscar folio, serie, requisición o cliente…', 'Search folio, series, requisition or client…')} className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500" /></div>
       <p className="text-[10.5px] text-slate-400">{tx(`${list.data?.total ?? '…'} revisión(es) registradas${(list.data?.total || 0) > items.length ? `; se muestran ${items.length}, usa la búsqueda` : ''}.`, `${list.data?.total ?? '…'} recorded revision(s)${(list.data?.total || 0) > items.length ? `; showing ${items.length}, use search` : ''}.`)}</p>
     </div>
-    {(list.status === 'loading' || det.status === 'loading') && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+    {(list.status === 'loading' || det.status === 'loading') && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
     {(list.error || det.error) && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{(list.error || det.error).message}</p>}
     {list.status === 'ready' && !items.length && !selectedId && <div className="p-10 border border-dashed border-slate-200 rounded-2xl text-center text-xs text-slate-500">{q ? tx('Ninguna cotización coincide con la búsqueda.', 'No quote matches the search.') : tx('No hay cotizaciones al cliente registradas.', 'No client quotes recorded.')}</div>}
     {current && det.status !== 'loading' && <div data-testid="format-delivery" data-stage={stage} className={`p-4 rounded-2xl border text-xs space-y-1.5 ${issued ? 'border-emerald-200 bg-emerald-50/60 text-emerald-950' : stage === 'authorized' ? 'border-purple-200 bg-purple-50/60 text-purple-950' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
       <h4 className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5">{issued ? <FileCheck2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}{tx('Entrega al cliente', 'Client delivery')}</h4>
       {issued ? <>
         <p>{tx('PDF oficial emitido el', 'Official PDF issued on')} <strong>{utcToLocalText(issued.at, en)}</strong> · {(Number(issued.size || 0) / 1024).toFixed(0)} KB · {tx('es el archivo que se entrega al cliente; la revisión ya no se edita (cambios con EDITAR → nueva revisión).', 'this is the file delivered to the client; the revision is no longer edited (changes with EDIT → new revision).')}</p>
-        <p className="font-mono text-[10px] break-all text-emerald-900/80">SHA-256 {issued.sha256}</p>
+        {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+        {/* <p className="font-mono text-[10px] break-all text-emerald-900/80">SHA-256 {issued.sha256}</p> */}
         {sent ? <p data-testid="format-sent">{tx('Enviada', 'Sent')} {sent.at} · {chan(sent.channel)} · {sent.recipient}{sent.recipient_contact ? ` (${sent.recipient_contact})` : ''} · {tx('registró', 'recorded by')} {sent.recorded_by || '—'}</p>
           : <p>{tx('Siguiente paso: registra el envío en la tarjeta 9 «Decisión del cliente» (ENVIAR AL CLIENTE). SupplyFlow no envía correos.', 'Next step: record the delivery in card 9 "Client decision" (SEND TO CLIENT). SupplyFlow does not send e-mails.')}</p>}
         {lastDecision && <p>{tx('Decisión del cliente', 'Client decision')}: <strong>{label(lastDecision.decision_code, en)}</strong> · {String(lastDecision.decision_at || '').slice(0, 16)}</p>}
       </> : stage === 'authorized'
-        ? <p>{tx('Autorizada internamente. Revisa el formato y pulsa «Emitir PDF oficial»: se guardará este PDF con su huella SHA-256 y será el único archivo que se registre como enviado al cliente.', 'Internally authorized. Review the format and press "Issue official PDF": this PDF is stored with its SHA-256 fingerprint and will be the only file recorded as sent to the client.')}</p>
+        ? <p>{tx('Autorizada internamente. Revisa el formato y pulsa «Emitir PDF oficial»: se guardará este PDF y será el único archivo que se registre como enviado al cliente.', 'Internally authorized. Review the format and press "Issue official PDF": this PDF is stored and will be the only file recorded as sent to the client.')}</p>
         : <p>{issueBlock || tx('Sin PDF oficial emitido.', 'No official PDF issued.')}{stage !== 'imported' ? '' : ` ${tx('«Descargar PDF» genera una copia de consulta.', '"Download PDF" produces a reference copy.')}`}</p>}
       {issueMsg && !confirm && <p role="alert" data-testid="format-issue-result" data-kind={issueMsg.kind} className={`p-2.5 rounded-lg border ${issueMsg.kind === 'ok' ? 'bg-white border-emerald-200 text-emerald-900' : issueMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>{issueMsg.text}</p>}
     </div>}
@@ -138,10 +139,10 @@ export function ClientFormatCard({ en = false, notify, selectedId = '', onSelect
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3"><h3 id="sf-cq-issue" className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-purple-600" />{tx('Emitir PDF oficial', 'Issue official PDF')} · {current.folio}</h3>
           <button type="button" onClick={() => setConfirm(false)} disabled={issuing} aria-label={tx('Cerrar', 'Close')} className="p-1.5 rounded-lg hover:bg-slate-100"><X className="w-4 h-4" /></button></div>
         <div className="p-5 space-y-2.5 text-xs text-slate-700">
-          <p>{tx(`Se generará el PDF de ${current.folio} Rev. ${current.revision ?? Math.max(0, (current.version_number || 1) - 1)} tal como se ve en la vista previa y se guardará en SupplyFlow con su huella SHA-256.`, `The PDF of ${current.folio} Rev. ${current.revision ?? Math.max(0, (current.version_number || 1) - 1)} will be generated exactly as previewed and stored in SupplyFlow with its SHA-256 fingerprint.`)}</p>
+          <p>{tx(`Se generará el PDF de ${current.folio} Rev. ${current.revision ?? Math.max(0, (current.version_number || 1) - 1)} tal como se ve en la vista previa y se guardará en SupplyFlow.`, `The PDF of ${current.folio} Rev. ${current.revision ?? Math.max(0, (current.version_number || 1) - 1)} will be generated exactly as previewed and stored in SupplyFlow.`)}</p>
           <ul className="list-disc pl-5 space-y-1 text-slate-600">
             <li>{tx('La revisión queda bloqueada: cualquier cambio posterior se hace con EDITAR (nueva revisión).', 'The revision is locked: any later change is made with EDIT (new revision).')}</li>
-            <li>{tx('El servidor comprueba que los datos siguen siendo los autorizados internamente.', 'The server checks that the data is still what was internally authorized.')}</li>
+            <li>{tx('El sistema comprueba que los datos siguen siendo los autorizados internamente.', 'The system checks that the data is still what was internally authorized.')}</li>
             <li>{tx('SupplyFlow no envía el correo: después registra el envío en la tarjeta 9.', 'SupplyFlow does not send the e-mail: then record the delivery in card 9.')}</li>
           </ul>
           {issueMsg && <p role="alert" data-testid="format-issue-result" data-kind={issueMsg.kind} className={`p-2.5 rounded-lg border ${issueMsg.kind === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>{issueMsg.text}</p>}

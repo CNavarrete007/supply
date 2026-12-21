@@ -170,6 +170,6 @@ td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-align: top; } 
 <div class="box"><h3>${L('Resumen ejecutivo', 'Executive summary')}</h3><p>${escapeHtml(executiveSummary(m, en))}</p></div>
 <table><thead><tr>${cols.map(c => `<th>${escapeHtml(c[0])}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>
 <div class="box" style="margin-top:15px"><h3>${L('Conclusiones', 'Conclusions')}</h3><ul>${conclusions(m, en).map(c => `<li>${escapeHtml(c.text)}</li>`).join('')}</ul></div>
-<p class="note">${L('Fuente: MariaDB (solo lectura). Montos por moneda, sin conversión. Comprado = OC vigentes (última versión, sin canceladas/sustituidas), contadas una vez. Ahorro/desviación solo sobre requisiciones con presupuesto y OC en la misma moneda.', 'Source: MariaDB (read-only). Amounts per currency, no conversion. Purchased = current POs (latest version, excluding cancelled/superseded), counted once. Savings/variance only over requisitions with budget and POs in the same currency.')}</p>
+<p class="note">${L('Montos por moneda, sin conversión. Comprado = OC vigentes (última versión, sin canceladas/sustituidas), contadas una vez. Ahorro/desviación solo sobre requisiciones con presupuesto y OC en la misma moneda.', 'Amounts per currency, no conversion. Purchased = current POs (latest version, excluding cancelled/superseded), counted once. Savings/variance only over requisitions with budget and POs in the same currency.')}</p>
 </body></html>`;
 }

@@ -4,7 +4,7 @@ async function getJson(path, signal) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(response.status === 403 ? 'Tu sesión no tiene permiso para consultar usuarios.' : response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : body?.error?.message || 'No se pudieron consultar los datos de MariaDB.');
+    const error = new Error(response.status === 403 ? 'Tu sesión no tiene permiso para consultar usuarios.' : response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : body?.error?.message || 'No fue posible cargar la información. Intenta de nuevo.');
     error.status = response.status; error.code = body?.error?.code;
     throw error;
   }

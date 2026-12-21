@@ -124,12 +124,12 @@ export function reviewSavedText(out, req, f, buyerName, en = false) {
   if (Array.isArray(out.changed)) {
     const labels = FIELDS.filter(([k]) => out.changed.includes(SERVER_FIELD[k] || k)).map(([, es, e]) => (en ? e : es));
     return out.changed.length
-      ? (en ? `Changes to ${clean(out.folio)} saved to MariaDB (${labels.join(', ')}); version ${out.version}.` : `Cambios de ${clean(out.folio)} guardados en MariaDB (${labels.join(', ')}); versión ${out.version}.`)
+      ? (en ? `Changes to ${clean(out.folio)} saved successfully (${labels.join(', ')}); version ${out.version}.` : `Cambios de ${clean(out.folio)} guardados correctamente (${labels.join(', ')}); versión ${out.version}.`)
       : (en ? 'No changes to save.' : 'No había cambios por guardar.');
   }
   return en
-    ? `Internal validation ${clean(out.folio)} of ${clean(req?.folio || out.requisition)} saved to MariaDB (${parts.join(', ')}).`
-    : `Validación interna ${clean(out.folio)} de ${clean(req?.folio || out.requisition)} guardada en MariaDB (${parts.join(', ')}).`;
+    ? `Internal validation ${clean(out.folio)} of ${clean(req?.folio || out.requisition)} saved successfully (${parts.join(', ')}).`
+    : `Validación interna ${clean(out.folio)} de ${clean(req?.folio || out.requisition)} guardada correctamente (${parts.join(', ')}).`;
 }
 const SERVER_FIELD = { buyer: 'buyer', minQuotes: 'min_quotes' };
 const FORM_FIELD = { requisition_id: 'requisition', buyer_id: 'buyer', min_quotes: 'minQuotes', technical: 'technical', contract: 'contract', budget: 'budget', strategy: 'strategy', deadline: 'deadline', criteria: 'criteria', notes: 'notes' };
@@ -138,14 +138,14 @@ const FORM_FIELD = { requisition_id: 'requisition', buyer_id: 'buyer', min_quote
 export function reviewSaveError(status, body, en = false) {
   const m = (es, e) => (en ? e : es);
   const code = body?.error?.code; const message = body?.error?.message; const field = FORM_FIELD[body?.error?.field] || null;
-  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del sistema). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('registrar validaciones', 'record validations'), en) };
   const cfg = mgmtConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (status === 412) return { kind: 'warn', text: m('Otra persona modificó la validación. Ciérrala y vuelve a abrirla desde la matriz.', 'Someone else changed the validation. Reopen it from the matrix.') };
-  if (status === 422) return { kind: 'error', text: code === 'BUYER_UNAVAILABLE' ? message : m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field.'), field };
+  if (status === 422) return { kind: 'error', text: code === 'BUYER_UNAVAILABLE' ? message : m('Revisa el campo marcado: el sistema no lo aceptó.', 'Check the highlighted field.'), field };
   if (status === 404 || status === 409) return { kind: 'error', text: message || m('No se pudo guardar.', 'Could not save.') };
-  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.`, 'The save was not confirmed. Press Save again.'), retry: true };
+  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del sistema'}). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.`, 'The save was not confirmed. Press Save again.'), retry: true };
 }
 
 /** "Siguiente paso": only when the captured validation lets the requisition move to quoting. '' = can continue. */

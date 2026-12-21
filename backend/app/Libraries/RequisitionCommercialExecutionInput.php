@@ -50,7 +50,7 @@ final class RequisitionCommercialExecutionInput
         if(!is_int($av)||$av<1||$av>999999998||!is_int($rv)||$rv<1||$rv>999999999)
             throw new InvalidArgumentException('Versiones de conciliación inválidas.');
         if(!is_string($sha)||preg_match('/^[a-f0-9]{64}$/D',$sha)!==1)
-            throw new InvalidArgumentException('Huella de inventario inválida.');
+            throw new InvalidArgumentException('Referencia de inventario inválida.');
         return ['assessment_version'=>$av,'requisition_version'=>$rv,'inventory_sha256'=>$sha];
     }
     public static function record(mixed $data):array
@@ -92,6 +92,6 @@ final class RequisitionCommercialExecutionInput
     {
         $expected=self::ACTIONS[$kind][$action]??null;
         if($expected===null||($assessment['treatments'][$kind]['action']??null)!==$expected)
-            throw new RequisitionChangeConflict('TREATMENT_MISMATCH','La acción no corresponde al tratamiento vigente de R3C2.');
+            throw new RequisitionChangeConflict('TREATMENT_MISMATCH','La acción no corresponde al tratamiento vigente de la evaluación comercial.');
     }
 }

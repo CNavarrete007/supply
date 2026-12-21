@@ -7,24 +7,24 @@ export const MGMT_BLOCKING_CODES = ['MGMT_WRITE_NOT_PROVISIONED', 'MGMT_WRITE_AC
 export function mgmtNotice(status, en = false) {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
-  const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
   switch (status.code) {
+    // Textos sin detalles técnicos (21 dic 2026, pedido del usuario): la causa técnica queda en el código del aviso y en la guía
+    // MGMT_GUIDE para el administrador; la persona solo ve qué puede hacer y a quién acudir.
     case 'MGMT_WRITE_NOT_PROVISIONED':
       return { code: status.code, title: m('El guardado de Gestión del Contratista no está habilitado en este equipo', 'Saving Contractor Management is not enabled on this computer'),
-        text: m('La API se inició sin la cuenta de escritura de Gestión del Contratista (overlay compose.supply-mgmtwrite.yml y su secreto). Puedes consultar y validar la captura, pero la validación y la estrategia no se guardarán en MariaDB.',
-          'The API was started without the Contractor Management write account (compose.supply-mgmtwrite.yml overlay and its secret). You can browse and check the entry, but validations and strategies will not be saved to MariaDB.'),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${MGMT_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${MGMT_GUIDE} (backup first, with authorization).`) };
+        text: m('Puedes consultar la información y validar la captura, pero la validación y la estrategia no se guardarán.',
+          'You can browse the information and check the entry, but validations and strategies will not be saved.'),
+        action: m('Para habilitarlo, contacta al administrador del sistema.', 'Contact the system administrator to enable it.') };
     case 'MGMT_WRITE_ACCOUNT_REJECTED':
-      return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura de Gestión del Contratista', 'MariaDB rejected the Contractor Management write account'),
-        text: m('La cuenta supplyflow_mgmtwrite_local no existe en esta base o su contraseña no coincide con el secreto. La validación y la estrategia no se guardarán.', 'The supplyflow_mgmtwrite_local account does not exist in this database or its password does not match the secret. Nothing will be saved.'),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${MGMT_GUIDE}).`, `The administrator must run the account's provision and verify steps (${MGMT_GUIDE}).`) };
     case 'MGMT_WRITE_GRANTS_INCOMPLETE':
-      return { code: status.code, title: m('A la cuenta de escritura de Gestión del Contratista le faltan permisos', 'The Contractor Management write account is missing privileges'),
-        text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). Algunos guardados fallarán.`, `${missing.length} of ${status.expected_grants || '?'} privileges are missing. Some saves will fail.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${MGMT_GUIDE}).`, `The administrator must run provision again (${MGMT_GUIDE}).`) };
+      return { code: status.code, title: m('El guardado de Gestión del Contratista no está disponible por un problema de configuración', 'Saving in Contractor Management is not available due to a configuration problem'),
+        text: status.code === 'MGMT_WRITE_GRANTS_INCOMPLETE'
+          ? m('Algunos guardados de la validación y la estrategia pueden fallar.', 'Some validation and strategy saves may fail.')
+          : m('La validación y la estrategia no se guardarán.', 'Validations and strategies will not be saved.'),
+        action: m('Contacta al administrador del sistema.', 'Contact the system administrator.') };
     default:
       return { code: status.code || 'MGMT_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Gestión del Contratista', 'Could not check whether Contractor Management can save'),
-        text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
+        text: m('No fue posible comprobar si el guardado está disponible. Si al guardar aparece un error, intenta de nuevo más tarde.', 'Could not check whether saving is available. If saving fails, please try again later.'), action: '' };
   }
 }
 

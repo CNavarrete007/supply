@@ -180,12 +180,14 @@ export function matrixPrintHtml(rows = [], { en = false, clientTitle = '', day =
   const title = en ? 'General Process Matrix' : 'Matriz general del proceso';
   const head = cols.map(c => `<th>${escapeHtml(c[0])}</th>`).join('');
   const body = rows.map(r => `<tr>${cols.map(c => `<td>${escapeHtml(c[1](r))}</td>`).join('')}</tr>`).join('');
+  // Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz): el encabezado impreso ya no
+  // incluye «· Fuente: MariaDB» (antes: `· ${en ? 'Source: MariaDB' : 'Fuente: MariaDB'}` entre el total y la fecha).
   return `<!DOCTYPE html><html lang="${en ? 'en' : 'es'}"><head><meta charset="utf-8"><title>${escapeHtml(title)} - ${escapeHtml(clientTitle)}</title><style>
 @page { size: landscape; margin: 1cm; } body { font-family: Arial, sans-serif; font-size: 9px; color: #1e293b; margin: 0; padding: 10px; }
 .header { margin-bottom: 15px; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; } .header h1 { font-size: 14px; margin: 0; color: #0f172a; text-transform: uppercase; }
 .header p { margin: 3px 0 0 0; color: #64748b; } table { width: 100%; border-collapse: collapse; }
 th { background-color: #f8fafc; color: #334155; font-weight: bold; text-transform: uppercase; font-size: 8px; border-bottom: 2px solid #cbd5e1; padding: 6px 8px; text-align: left; }
 td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-align: top; } td:first-child { font-weight: bold; }
-</style></head><body><div class="header"><h1>Grupo Gerez | ${en ? 'Purchasing' : 'Compras'}</h1><p><strong>${en ? 'Client' : 'Cliente'}:</strong> ${escapeHtml(clientTitle)} | <strong>${escapeHtml(title)}</strong> (${rows.length} ${en ? 'requisitions' : 'requisiciones'}) · ${en ? 'Source: MariaDB' : 'Fuente: MariaDB'} · ${escapeHtml(day)}</p></div>
+</style></head><body><div class="header"><h1>Grupo Gerez | ${en ? 'Purchasing' : 'Compras'}</h1><p><strong>${en ? 'Client' : 'Cliente'}:</strong> ${escapeHtml(clientTitle)} | <strong>${escapeHtml(title)}</strong> (${rows.length} ${en ? 'requisitions' : 'requisiciones'}) · ${escapeHtml(day)}</p></div>
 <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
 }

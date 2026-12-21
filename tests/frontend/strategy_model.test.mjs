@@ -117,7 +117,7 @@ test('guardar estrategia (cuerpo, mensajes) y siguiente RFQ que no se abre', () 
   assert.equal(body.items.length, D.items.length);
   assert.ok(body.items.every(i => i.lot === '' ? i.strategy === NO_RFQ : st.lots.some(l => l.key === i.lot)));
   assert.ok(body.lots.every(l => l.suppliers.every(s => s.selected || s.suggested)));
-  assert.match(strategySavedText({ requisition: 'REQ-2', plan_version: 2, lots: 2, suppliers: 3, rfq_lines: 3, no_rfq_lines: 0 }), /^Estrategia de REQ-2 guardada en MariaDB como versión 2 \(2 lote\(s\), 3 proveedor\(es\) seleccionado\(s\), 3 partida\(s\) por RFQ y 0 por precio histórico\)\. Las versiones anteriores y sus RFQ se conservan\.$/);
+  assert.match(strategySavedText({ requisition: 'REQ-2', plan_version: 2, lots: 2, suppliers: 3, rfq_lines: 3, no_rfq_lines: 0 }), /^Estrategia de REQ-2 guardada correctamente como versión 2 \(2 lote\(s\), 3 proveedor\(es\) seleccionado\(s\), 3 partida\(s\) por RFQ y 0 por precio histórico\)\. Las versiones anteriores y sus RFQ se conservan\.$/);
   assert.equal(strategySaveError(412, {}).reload, true);
   assert.equal(strategySaveError(409, { error: { code: 'LINES_CHANGED' } }).reload, true);
   assert.equal(strategySaveError(0, {}).retry, true);
@@ -130,5 +130,5 @@ test('guardar estrategia (cuerpo, mensajes) y siguiente RFQ que no se abre', () 
   const p = initialState(PLAN, SUP);
   assert.match(nextRfq(p, 'L1', { detail: PLAN, suppliers: SUP }).error, /todas las RFQ de los proveedores seleccionados ya están creadas/);
   assert.match(nextRfq(addLot(st), 'N3', ctx).error, /no tiene partidas que requieran RFQ/);
-  assert.match(strategySavedText({ requisition: 'REQ-2', plan_version: 1, lots: 1, suppliers: 1, rfq_lines: 1, no_rfq_lines: 0 }, true), /^Strategy of REQ-2 saved to MariaDB as version 1/);
+  assert.match(strategySavedText({ requisition: 'REQ-2', plan_version: 1, lots: 1, suppliers: 1, rfq_lines: 1, no_rfq_lines: 0 }, true), /^Strategy of REQ-2 saved successfully as version 1/);
 });

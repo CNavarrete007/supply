@@ -52,7 +52,7 @@ async function login(page, email) {
     await T('nb-panel').waitFor();
     if (all.items.length) await T('nb-item').first().waitFor();
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'notifications_panel.png') });
-    check('resumen: "N sin leer · M en MariaDB"', flat(await T('nb-summary').innerText()) === `${all.summary.unread} sin leer · ${all.summary.total} en MariaDB`);
+    check('resumen: "N sin leer · M en total" (sin MariaDB)', flat(await T('nb-summary').innerText()) === `${all.summary.unread} sin leer · ${all.summary.total} en total`);
     const items = await T('nb-item').allInnerTexts();
     check('lista = primera página del usuario (título y mensaje reales)', items.length === all.items.length && all.items.every((x, k) => flat(items[k]).includes(x.title) && (!x.message || flat(items[k]).includes(flat(x.message)))));
     const readFlags = await T('nb-item').evaluateAll(els => els.map(e => e.dataset.read));
@@ -69,7 +69,7 @@ async function login(page, email) {
       ? kinds[k][0] === x.kind && kinds[k][1] === LABEL[x.kind] : kinds[k][0] === '' && kinds[k][1] === '')), JSON.stringify(kinds.slice(0, 6)));
     check('lista: solo acciones de registrar/actualizar/eliminar (ninguna de flujo como la clave del portal)', all.items.every(x => !String(x.type || '').startsWith('action.') || ['create', 'update', 'delete'].includes(x.kind)));
     const ws = await (await page.request.get(UI + '/api/v1/notifications/write-status')).json();
-    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Solo se notifica al registrar, actualizar o eliminar en cada módulo' : 'no está habilitado en este equipo'));
+    check('nota honesta según el guardado de la campana (cuenta notifywrite)', flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Solo se notifica al registrar, actualizar o eliminar en cada módulo' : 'no está disponible en este equipo') && !/MariaDB|notifywrite/.test(await T('nb-note').innerText()));
     check('"Ver más" solo si hay más de una página', (await T('nb-more').count() > 0) === (all.total > all.items.length));
 
     // Filtro "No leídas"
@@ -105,7 +105,7 @@ async function login(page, email) {
 
     // Inglés
     await page.locator('header button').filter({ hasText: 'English' }).click(); await T('nb-button').click(); await T('nb-panel').waitFor();
-    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} in MariaDB` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Only registering, updating or deleting in each module is notified' : 'not enabled'));
+    check('idioma inglés', flat(await T('nb-summary').innerText()) === `${all.summary.unread} unread · ${all.summary.total} total` && flat(await T('nb-note').innerText()).includes(ws.enabled ? 'Only registering, updating or deleting in each module is notified' : 'not available'));
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     check('Escape cierra el panel', await T('nb-panel').count() === 0);
     await page.locator('header button').filter({ hasText: 'Español' }).click();

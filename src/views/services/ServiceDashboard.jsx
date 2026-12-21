@@ -73,7 +73,7 @@ export function ServiceDashboard({ en = false, t }) {
         <div>
           <h3 className="text-base font-bold text-slate-900">{t.title}</h3>
           <p className="text-xs text-slate-400">{t.subtitle}</p>
-          {data && <p data-testid="sd-source" className="text-[10px] text-slate-500 mt-1">{tx(`${d.total} servicio(s) en el periodo · ${data.total} con este cliente/servicio en MariaDB`, `${d.total} service(s) in the period · ${data.total} for this client/service in MariaDB`)}{data.rows.length < data.total ? tx(` · se analizan ${data.rows.length}`, ` · ${data.rows.length} analyzed`) : ''}</p>}
+          {data && <p data-testid="sd-source" className="text-[10px] text-slate-500 mt-1">{tx(`${d.total} servicio(s) en el periodo · ${data.total} con este cliente/servicio`, `${d.total} service(s) in the period · ${data.total} for this client/service`)}{data.rows.length < data.total ? tx(` · se analizan ${data.rows.length}`, ` · ${data.rows.length} analyzed`) : ''}</p>}
         </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto text-xs font-medium">
           <select data-testid="sd-period" value={period} onChange={e => setPeriod(e.target.value)} className={sel}>{PERIODS.map(([k, es, e]) => <option key={k} value={k}>{en ? e : es}</option>)}</select>
@@ -94,7 +94,7 @@ export function ServiceDashboard({ en = false, t }) {
           {![401, 403].includes(load.error?.status) && <button type="button" data-testid="sd-retry" onClick={() => setReload(n => n + 1)} className="px-4 h-9 rounded-xl bg-white border border-rose-200 text-rose-700"><span className="font-black text-[12px]">{tx('Reintentar', 'Retry')}</span></button>}
         </div>
       )}
-      {!ready && load.status !== 'error' && <div data-testid="sd-loading" className="rounded-2xl border border-slate-200 bg-white px-5 py-6 text-[13px] text-slate-500">{tx('Cargando servicios de MariaDB…', 'Loading services from MariaDB…')}</div>}
+      {!ready && load.status !== 'error' && <div data-testid="sd-loading" className="rounded-2xl border border-slate-200 bg-white px-5 py-6 text-[13px] text-slate-500">{tx('Cargando servicios…', 'Loading services…')}</div>}
 
       {ready && (
         <>

@@ -9,17 +9,21 @@ test('aviso: nada cuando está habilitado o se desconoce; explica cada causa de 
   assert.equal(invoiceNotice({ enabled: true, code: 'OK', expected_grants: 43, missing_grants: [] }), null);
   for (const code of INVOICE_BLOCKING_CODES) {
     const n = invoiceNotice({ enabled: false, code, expected_grants: 43, missing_grants: ['SELECT invoices'] });
-    assert.equal(n.code, code); assert.ok(n.title && n.text); assert.ok(n.action.includes(INVOICE_GUIDE), code);
+    assert.equal(n.code, code); assert.ok(n.title && n.text); assert.match(n.action, /administrador del sistema/, code);
+    // Sin detalles técnicos (21 dic 2026): ni cuenta, overlay, secreto, permisos SQL, carpeta de la API ni ruta de la guía.
+    assert.doesNotMatch(`${n.title} ${n.text} ${n.action}`, /MariaDB|\bAPI\b|overlay|compose\.|secreto|supplyflow_\w+_local|provision|volumen|writable|SELECT|docs\//, code);
+    assert.ok(!`${n.title} ${n.text} ${n.action}`.includes(INVOICE_GUIDE), code);
   }
-  assert.match(invoiceNotice({ enabled: false, code: 'INVOICE_WRITE_NOT_PROVISIONED' }).text, /compose\.supply-invoicewrite\.yml/);
-  assert.match(invoiceNotice({ enabled: false, code: 'INVOICE_WRITE_GRANTS_INCOMPLETE', expected_grants: 43, missing_grants: ['a', 'b'] }).text, /Faltan 2 de 43/);
+  assert.match(invoiceNotice({ enabled: false, code: 'INVOICE_WRITE_NOT_PROVISIONED' }).text, /Puedes consultar, capturar y validar, pero las facturas y sus archivos no se guardarán/);
+  assert.match(invoiceNotice({ enabled: false, code: 'INVOICE_WRITE_GRANTS_INCOMPLETE', expected_grants: 43, missing_grants: ['a', 'b'] }).title, /problema de configuración/);
   assert.match(invoiceNotice({ enabled: false, code: 'FORBIDDEN' }).text, /Master Admin/);
   assert.match(invoiceNotice({ enabled: false, code: 'X' }).title, /No se pudo comprobar/);
-  assert.match(invoiceNotice({ enabled: false, code: 'INVOICE_WRITE_NOT_PROVISIONED' }, true).title, /not enabled/);
+  assert.match(invoiceNotice({ enabled: false, code: 'INVOICE_WRITE_NOT_PROVISIONED' }, true).title, /not available/);
+  assert.doesNotMatch(invoiceNotice({ enabled: false, code: 'X' }).text, /MariaDB|\bAPI\b/);
 });
 
 test('errores de configuración al guardar: «No se guardó nada» + qué hacer', () => {
-  assert.match(invoiceConfigErrorText('INVOICE_WRITE_ACCOUNT_REJECTED'), /No se guardó nada\. .*provision/);
+  assert.match(invoiceConfigErrorText('INVOICE_WRITE_ACCOUNT_REJECTED'), /No se guardó nada\. Contacta al administrador del sistema\./);
   assert.equal(invoiceConfigErrorText('DUPLICATE_NUMBER'), null);
   assert.equal(invoiceSaveError(503, { error: { code: 'INVOICE_WRITE_NOT_PROVISIONED' } }).kind, 'warn');
 });

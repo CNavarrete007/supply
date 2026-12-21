@@ -102,8 +102,8 @@ export function lifecycleDone(out, en = false) {
   const m = (es, e) => (en ? e : es);
   const who = `${out?.name || ''} (${out?.email || ''})`;
   const closed = out?.sessions_revoked > 0 ? m(` Se cerraron ${out.sessions_revoked} sesión(es) abierta(s).`, ` ${out.sessions_revoked} open session(s) were closed.`) : '';
-  if (out?.action === 'block') return m(`Usuario bloqueado en MariaDB: ${who}. No podrá iniciar sesión; sus documentos e historial se conservan.${closed}`, `User blocked in MariaDB: ${who}. They cannot sign in; documents and history are kept.${closed}`);
-  if (out?.action === 'activate') return m(`Usuario activado en MariaDB: ${who}.${out?.access_enabled ? '' : ' Aún no tiene acceso al sistema: habilítalo en su ficha si lo necesita.'}`, `User activated in MariaDB: ${who}.${out?.access_enabled ? '' : ' They still have no system access: enable it in their record if needed.'}`);
+  if (out?.action === 'block') return m(`Usuario bloqueado correctamente: ${who}. No podrá iniciar sesión; sus documentos e historial se conservan.${closed}`, `User blocked successfully: ${who}. They cannot sign in; documents and history are kept.${closed}`);
+  if (out?.action === 'activate') return m(`Usuario activado correctamente: ${who}.${out?.access_enabled ? '' : ' Aún no tiene acceso al sistema: habilítalo en su ficha si lo necesita.'}`, `User activated successfully: ${who}.${out?.access_enabled ? '' : ' They still have no system access: enable it in their record if needed.'}`);
   return m(`Usuario eliminado: ${who}. Ya no aparece en las listas, su correo quedó libre y la bitácora conserva su alta y su eliminación.${closed}`, `User deleted: ${who}. It no longer appears in lists, its email was released and the log keeps its creation and deletion.${closed}`);
 }
 
@@ -117,6 +117,6 @@ export function lifecycleError(res, en = false) {
   if (res?.status === 404) return m('El usuario ya no existe (pudo eliminarse en otra sesión). Se actualizó la matriz.', 'The user no longer exists. The matrix was refreshed.');
   if (res?.status === 401) return m('Tu sesión terminó. Inicia sesión de nuevo; no se aplicaron cambios.', 'Your session ended. Sign in again; no changes were applied.');
   if (res?.status === 403) return m('Solo un Master Admin bloquea, activa o elimina usuarios. No se aplicaron cambios.', 'Only a Master Admin can block, activate or delete users. No changes were applied.');
-  if (!res?.status) return m('Sin conexión con la API. No se aplicaron cambios; puedes reintentar.', 'No connection with the API. No changes were applied; you can retry.');
+  if (!res?.status) return m('No fue posible conectar con el sistema. No se aplicaron cambios; puedes reintentar.', 'Could not connect to the system. No changes were applied; you can retry.');
   return m('No se pudo aplicar el cambio. No se confirmaron cambios; intenta de nuevo.', 'The change could not be applied. Nothing was saved; try again.');
 }

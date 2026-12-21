@@ -123,13 +123,16 @@ test('cotización existente: importada/enviada bloquea; borrador de SupplyFlow s
 });
 
 test('mensajes de resultado y errores del servidor', () => {
-  assert.match(cqSavedText({ folio: 'COT-2026-0009', revision: 0, version: 1, lines: 2, total: 1234.5, currency: 'MXN' }), /COT-2026-0009 \(Rev\. 0\) guardada en MariaDB como borrador interno: 2 partida\(s\), total \$1,234\.50 MXN/);
-  assert.match(cqSavedText({ folio: 'COT-2026-0009', revision: 0, version: 2, total: 10, currency: 'USD' }), /actualizado en MariaDB: total \$10\.00 USD; versión 2/);
+  assert.match(cqSavedText({ folio: 'COT-2026-0009', revision: 0, version: 1, lines: 2, total: 1234.5, currency: 'MXN' }), /COT-2026-0009 \(Rev\. 0\) guardada correctamente como borrador interno: 2 partida\(s\), total \$1,234\.50 MXN/);
+  assert.match(cqSavedText({ folio: 'COT-2026-0009', revision: 0, version: 2, total: 10, currency: 'USD' }), /actualizado correctamente: total \$10\.00 USD; versión 2/);
+  assert.doesNotMatch(cqSavedText({ folio: 'C', revision: 0, version: 1, lines: 1, total: 1, currency: 'MXN' }, true), /MariaDB/);
   assert.deepEqual(cqSaveError(0, {}).retry, true);
   assert.equal(cqSaveError(500, { error: { message: 'x' } }).retry, true);
   assert.equal(cqSaveError(401, {}).retry, undefined);
   assert.match(cqSaveError(403, {}).text, /Master Admin/);
   assert.equal(cqSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED', message: 'No habilitado.' } }).kind, 'warn');
+  assert.equal(cqSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED', message: 'No habilitado.' } }).text, 'No habilitado.', 'sin la ruta de la guía');
+  assert.match(cqSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED' } }).text, /Contacta al administrador del sistema; no se guardó nada/);
   assert.equal(cqSaveError(412, {}).kind, 'warn');
   assert.deepEqual(cqSaveError(422, { error: { code: 'INVALID_CUSTOMER_QUOTE', field: 'preparer_id' } }).field, 'preparer');
   assert.equal(cqSaveError(422, { error: { code: 'SEGREGATION_REQUIRED', message: 'x', field: 'approver_id' } }).field, 'approver');

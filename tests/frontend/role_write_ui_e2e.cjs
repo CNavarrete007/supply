@@ -71,7 +71,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     await page.locator('nav button').first().waitFor({ timeout: 20000 });
     await openRoles();
     const before = Object.keys(await apiRoles()).length;
-    check('aviso: roles habilitados y sin aviso de permisos faltantes', /crear, editar y eliminar roles/.test(await page.getByTestId('users-lock').innerText()) && await page.getByTestId('role-write-status').count() === 0);
+    check('aviso: roles habilitados, sin aviso técnico superior ni de permisos faltantes', await page.getByTestId('users-lock').count() === 0 && await page.getByTestId('role-write-status').count() === 0);
 
     // --- ALTA
     await page.getByLabel('Nombre del rol').fill(NAME);
@@ -90,7 +90,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     const s201 = await confirmSave(PASSWORD);
     await card(CODE).waitFor({ timeout: 20000 });
     const created = (await apiRoles())[CODE];
-    check('alta guardada (201): aviso con el código y el rol en el catálogo', s201 === 201 && (await msg.innerText()).includes(`registrado en MariaDB con el código ${CODE}`) && !!created, await msg.innerText());
+    check('alta guardada (201): aviso con el código y el rol en el catálogo', s201 === 201 && (await msg.innerText()).includes(`registrado correctamente con el código ${CODE}`) && !!created, await msg.innerText());
     check('reintento tras el 403 con la MISMA Idempotency-Key; cuerpo sin campos extra', sent.length === 2 && sent[0].headers['idempotency-key'] === sent[1].headers['idempotency-key']
       && !sent[0].headers['if-match'] && Object.keys(sent[1].body).sort().join() === 'actor_password,can_edit,can_manage_users,description,name,reason,sections', JSON.stringify(sent.map(x => x.headers['idempotency-key'])));
     check('MariaDB: configuración registrada (4 secciones + edición)', created && created.configured && created.config.can_edit && !created.config.can_manage_users
@@ -116,7 +116,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     const edited = (await apiRoles())[CODE];
     const upd = sent[sent.length - 1];
     check('edición guardada (200) con If-Match de la versión anterior', s200 === 200 && upd.path === `/api/v1/roles/${CODE}` && upd.headers['if-match'] === `"${created.version}"`
-      && (await msg.innerText()).includes('actualizado en MariaDB') && edited.version !== created.version, `${s200} ${upd.headers['if-match']}`);
+      && (await msg.innerText()).includes('actualizado correctamente') && edited.version !== created.version, `${s200} ${upd.headers['if-match']}`);
     check('MariaDB: Factura sí, Reportes no; la pantalla sigue en edición con lo guardado', edited.config.sections.factura && !edited.config.sections.reportes && edited.description === 'Rol sintético de logística, editado (QA).'
       && /Modo edición/.test(await page.getByTestId('role-mode').innerText()) && await page.getByLabel('Factura', { exact: true }).isChecked());
 
@@ -162,7 +162,7 @@ const PERMS = Object.fromEntries(['customer_quote.prepare', 'customer_quote.revi
     await card(CODE).getByRole('button', { name: 'Eliminar' }).click();
     const s200d = await fillDel();
     await card(CODE).waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
-    check('ELIMINAR sin usuarios (200): se cierra el diálogo, aviso y el rol sale del catálogo', del.status() === 200 && s200d === 200 && await dlg.count() === 0 && (await page.getByTestId('catalog-msg').innerText()).includes('eliminado de MariaDB')
+    check('ELIMINAR sin usuarios (200): se cierra el diálogo, aviso y el rol sale del catálogo', del.status() === 200 && s200d === 200 && await dlg.count() === 0 && (await page.getByTestId('catalog-msg').innerText()).includes('eliminado correctamente')
       && await card(CODE).count() === 0 && (await page.getByTestId('roles-badge').innerText()) === `${before} roles` && !(CODE in await apiRoles()));
     await shot(page, 'roles_3_eliminado');
 

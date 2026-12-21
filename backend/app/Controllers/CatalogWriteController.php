@@ -29,7 +29,7 @@ abstract class CatalogWriteController extends BaseController
     protected const INVALID_MESSAGE = 'Revisa los datos capturados.';
     protected const NOT_FOUND_MESSAGE = 'Registro no encontrado.';
     protected const IF_MATCH_MESSAGE = 'Se necesita la versión vigente del registro.';
-    protected const NOT_PROVISIONED_MESSAGE = 'El guardado del catálogo aún no está habilitado en este equipo (falta aprovisionar la cuenta de escritura del catálogo). No se guardaron cambios.';
+    protected const NOT_PROVISIONED_MESSAGE = 'El guardado del catálogo no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se guardaron cambios.';
     protected const UNAVAILABLE_CODE = 'CATALOG_WRITE_UNAVAILABLE';
     protected const UNAVAILABLE_MESSAGE = 'No se pudo guardar. No se confirmaron cambios parciales.';
     /** If-Match "version": business_entities.row_version (≤ 9 digits); subclasses may allow longer tokens. */
@@ -187,19 +187,19 @@ abstract class CatalogWriteController extends BaseController
         }
         // Causas de configuración (no se arreglan reintentando): se informan con su propio código para que la pantalla lo diga.
         if ($e instanceof CatalogWriteUnavailable && $e->getMessage() === 'CATALOG_WRITE_ACCOUNT_REJECTED') {
-            return $this->fail(503, 'CATALOG_WRITE_ACCOUNT_REJECTED', 'MariaDB rechazó la cuenta de escritura del catálogo (no existe o su contraseña no coincide con el secreto). No se guardaron cambios.');
+            return $this->fail(503, 'CATALOG_WRITE_ACCOUNT_REJECTED', 'El guardado del catálogo no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardaron cambios.');
         }
         // Llave foránea: un valor que no existe en su catálogo (p. ej. una moneda que esta base no tiene dada de alta). Es un dato a
         // corregir, no una falla: 422 con el campo, para que la pantalla lo marque y no pida «intentar de nuevo».
         if ($e instanceof \mysqli_sql_exception && (int) $e->getCode() === 1452) {
             if (preg_match('/fk_\w*currency/i', $e->getMessage()) === 1) {
-                return $this->fail(422, 'INVALID_VALUE', 'La moneda elegida no está dada de alta en el catálogo de monedas de esta base. Elige una de la lista; no se guardaron cambios.', ['field' => 'currency']);
+                return $this->fail(422, 'INVALID_VALUE', 'La moneda elegida no está dada de alta en el catálogo de monedas. Elige una de la lista; no se guardaron cambios.', ['field' => 'currency']);
             }
-            return $this->fail(422, 'INVALID_VALUE', 'Un valor elegido no existe en su catálogo de MariaDB. Revisa los campos de selección; no se guardaron cambios.');
+            return $this->fail(422, 'INVALID_VALUE', 'Un valor elegido no existe en su catálogo. Revisa los campos de selección; no se guardaron cambios.');
         }
         if ($e instanceof \mysqli_sql_exception && in_array((int) $e->getCode(), [1044, 1142, 1143], true)) {
             log_message('error', 'SupplyFlow catalog write: missing table privilege (errno ' . (string) $e->getCode() . ').');
-            return $this->fail(503, 'CATALOG_WRITE_GRANTS_INCOMPLETE', 'A la cuenta de escritura del catálogo le faltan permisos en MariaDB. No se guardaron cambios.');
+            return $this->fail(503, 'CATALOG_WRITE_GRANTS_INCOMPLETE', 'El guardado del catálogo no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardaron cambios.');
         }
         log_message('error', 'SupplyFlow catalog write failed: ' . get_class($e) . ' code ' . (string) $e->getCode());
         return $this->fail(503, static::UNAVAILABLE_CODE, static::UNAVAILABLE_MESSAGE);

@@ -6,11 +6,17 @@ import { serviceNotice, serviceConfigErrorText, serviceSaveError, SERVICE_BLOCKI
 test('aviso según GET /services/write-status', () => {
   assert.equal(serviceNotice(null), null, 'sin respuesta (401/403/red) no avisa');
   assert.equal(serviceNotice({ enabled: true, code: 'OK' }), null);
-  assert.match(serviceNotice({ enabled: false, code: 'SERVICE_WRITE_NOT_PROVISIONED' }).text, /compose\.supply-servicewrite\.yml/);
-  assert.match(serviceNotice({ enabled: false, code: 'SERVICE_WRITE_ACCOUNT_REJECTED' }).text, /supplyflow_servicewrite_local/);
+  // Sin detalles técnicos (21 dic 2026): ni cuenta, overlay, secreto, permisos SQL ni ruta de la guía; solo a quién acudir.
+  assert.match(serviceNotice({ enabled: false, code: 'SERVICE_WRITE_NOT_PROVISIONED' }).text, /Puedes capturar y validar, pero la requisición de servicio y el expediente no se guardarán/);
+  assert.match(serviceNotice({ enabled: false, code: 'SERVICE_WRITE_NOT_PROVISIONED' }).action, /contacta al administrador del sistema/);
+  assert.match(serviceNotice({ enabled: false, code: 'SERVICE_WRITE_ACCOUNT_REJECTED' }).title, /problema de configuración/);
   const g = serviceNotice({ enabled: false, code: 'SERVICE_WRITE_GRANTS_INCOMPLETE', expected_grants: 18, missing_grants: ['INSERT service_orders', 'SELECT clients'] });
-  assert.match(g.text, /^Faltan 2 de 18 permisos \(INSERT service_orders, SELECT clients\)/);
-  assert.ok(g.action.includes(SERVICE_GUIDE));
+  assert.match(g.title, /problema de configuración/); assert.match(g.action, /administrador del sistema/);
+  for (const code of [...SERVICE_BLOCKING_CODES, 'X']) for (const en of [false, true]) {
+    const n = serviceNotice({ enabled: false, code, expected_grants: 18, missing_grants: ['INSERT service_orders'] }, en);
+    assert.doesNotMatch(`${n.title} ${n.text} ${n.action}`, /MariaDB|\bAPI\b|overlay|compose\.|secreto|supplyflow_\w+_local|provision|INSERT|service_orders|docs\//, code);
+    assert.ok(!`${n.title} ${n.text} ${n.action}`.includes(SERVICE_GUIDE), code);
+  }
   assert.match(serviceNotice({ enabled: false, code: 'X' }).title, /No se pudo comprobar/);
   assert.deepEqual(SERVICE_BLOCKING_CODES, ['SERVICE_WRITE_NOT_PROVISIONED', 'SERVICE_WRITE_ACCOUNT_REJECTED', 'SERVICE_WRITE_GRANTS_INCOMPLETE']);
   assert.equal(serviceConfigErrorText('DUPLICATE_FOLIO'), null);

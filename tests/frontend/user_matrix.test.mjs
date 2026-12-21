@@ -64,13 +64,13 @@ test('bloquear / activar / eliminar: acción, validación y cuerpo para el servi
 });
 
 test('bloquear / activar / eliminar: mensajes de éxito y de error seguros', () => {
-  assert.match(lifecycleDone({ action: 'block', name: 'QA', email: 'q@x.invalid', sessions_revoked: 2 }), /bloqueado.*2 sesión/);
-  assert.match(lifecycleDone({ action: 'activate', name: 'QA', email: 'q@x.invalid', access_enabled: false }), /activado.*Aún no tiene acceso/);
+  assert.match(lifecycleDone({ action: 'block', name: 'QA', email: 'q@x.invalid', sessions_revoked: 2 }), /^Usuario bloqueado correctamente: .*2 sesión/);
+  assert.match(lifecycleDone({ action: 'activate', name: 'QA', email: 'q@x.invalid', access_enabled: false }), /^Usuario activado correctamente: .*Aún no tiene acceso/);
   assert.match(lifecycleDone({ action: 'delete', name: 'QA', email: 'q@x.invalid', sessions_revoked: 0 }), /eliminado.*correo quedó libre/);
   const hist = { ok: false, status: 409, data: { error: { code: 'USER_HAS_HISTORY', message: 'No se elimina: tiene historial (órdenes de compra: 2).' } } };
   assert.match(lifecycleError(hist), /órdenes de compra: 2/);
   assert.match(lifecycleError({ status: 404, data: {} }), /ya no existe/);
-  assert.match(lifecycleError({ status: 0, data: {} }), /Sin conexión/);
+  assert.match(lifecycleError({ status: 0, data: {} }), /No fue posible conectar con el sistema/); assert.doesNotMatch(lifecycleError({ status: 0, data: {} }, true), /\bAPI\b/);
   // un código desconocido no expone el mensaje interno
   assert.doesNotMatch(lifecycleError({ status: 503, data: { error: { code: 'X', message: 'SQLSTATE detalle interno' } } }), /SQLSTATE/);
 });

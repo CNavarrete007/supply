@@ -87,9 +87,9 @@ final class RequisitionChangeController extends BaseController
     {
         if(!$this->csrf())throw new RequisitionChangeHttpError(403,'CSRF_INVALID','Solicitud no autorizada.');
         $key=$this->request->getHeaderLine('Idempotency-Key');
-        if(!RequisitionRecoveryInput::uuid($key))throw new RequisitionChangeHttpError(422,'IDEMPOTENCY_REQUIRED','Se necesita Idempotency-Key UUID.');
+        if(!RequisitionRecoveryInput::uuid($key))throw new RequisitionChangeHttpError(422,'IDEMPOTENCY_REQUIRED','Falta la identificación de la solicitud.');
         if(!preg_match('/^"([1-9][0-9]{0,8})"$/D',$this->request->getHeaderLine('If-Match'),$m))
-            throw new RequisitionChangeHttpError(428,'VERSION_REQUIRED','Se necesita If-Match con la versión vigente.');
+            throw new RequisitionChangeHttpError(428,'VERSION_REQUIRED','Se necesita la versión vigente.');
         return [strtolower($key),(int)$m[1]];
     }
     private function execute(callable $fn):ResponseInterface

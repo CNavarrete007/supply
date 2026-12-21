@@ -72,7 +72,7 @@ export function RfqRequestCard({ en = false, notify, onOpenMatrix, refresh = 0, 
     const data = rfqPayload(form, items.filter(i => selected.includes(i.id)).map(i => i.id));
     const sig = JSON.stringify(data);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
-    setSaving(true); setMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving to MariaDB…') });
+    setSaving(true); setMsg({ kind: 'info', text: tx('Guardando…', 'Saving…') });
     let r;
     try { r = await createRfq({ data, key: pending.current.key }); } catch { r = { ok: false, status: 0, data: {} }; } finally { setSaving(false); }
     if (r.ok) {
@@ -130,7 +130,7 @@ export function RfqRequestCard({ en = false, notify, onOpenMatrix, refresh = 0, 
     </div>
     <div className="p-3 bg-emerald-50/40 border-l-4 border-l-emerald-500 border border-emerald-100 rounded-xl text-xs text-slate-700 font-medium"><span className="font-bold text-slate-800">{tx('Paso 1:', 'Step 1:')} </span>{tx('Completa los datos de la solicitud y haz clic en', 'Complete the request details and click')} <strong className="text-purple-700">"{tx('Generar', 'Generate')}"</strong> {tx('para habilitar la selección de partidas y visualizar la vista previa del documento.', 'to enable item selection and see the document preview.')}</div>
     <QuoteWriteStatus en={en} />
-    {setup.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}{loadErr(setup)}
+    {setup.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}{loadErr(setup)}
     {msg && <div role="status" data-testid="rfq-result" data-kind={msg.kind} className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : msg.kind === 'info' ? 'bg-slate-50 border-slate-200 text-slate-700' : msg.kind === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-rose-50 border-rose-300 text-rose-900'}`}>
       {msg.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : msg.kind === 'info' ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <AlertCircle className="w-4 h-4 shrink-0" />}<span className="flex-1">{msg.text}</span>
       {msg.kind === 'ok' && <button type="button" onClick={() => onOpenMatrix?.()} className="px-2.5 py-1 bg-white border border-emerald-300 rounded-lg font-bold shrink-0">{tx('Ver en la matriz', 'View in matrix')}</button>}
@@ -209,7 +209,7 @@ export function RfqRequestCard({ en = false, notify, onOpenMatrix, refresh = 0, 
           <button type="button" onClick={() => onOpenMatrix?.()} className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5"><ClipboardList className="w-3.5 h-3.5" />{tx('Ver matriz', 'View matrix')}</button>
           <button type="button" onClick={print} disabled={!selected.length} className="px-3.5 py-2 bg-white hover:bg-slate-50 text-blue-700 rounded-xl border border-blue-200 shadow-2xs flex items-center gap-1.5 disabled:opacity-50"><Printer className="w-3.5 h-3.5" />{tx('Imprimir vista previa', 'Print preview')}</button>
         </div>
-        <p data-testid="rfq-save-note" className="text-[10.5px] text-slate-600 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />{tx('«Guardar y siguiente RFQ» registra esta RFQ en MariaDB con su folio definitivo y el estatus elegido (Borrador o Enviada). SupplyFlow no envía correos: imprime el formato desde la Matriz de RFQ (Ver) y envíalo al proveedor desde tu correo; si la guardas como Borrador, márcala como enviada en la Matriz de RFQ cuando la mandes.', '"Save and next RFQ" records this RFQ in MariaDB with its final folio and the chosen status (Draft or Sent). SupplyFlow does not send e-mails: print the form from the RFQ Matrix (View) and e-mail it to the supplier; if you save it as Draft, mark it as sent in the RFQ Matrix when you send it.')}</p>
+        <p data-testid="rfq-save-note" className="text-[10.5px] text-slate-600 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />{tx('«Guardar y siguiente RFQ» registra esta RFQ con su folio definitivo y el estatus elegido (Borrador o Enviada). SupplyFlow no envía correos: imprime el formato desde la Matriz de RFQ (Ver) y envíalo al proveedor desde tu correo; si la guardas como Borrador, márcala como enviada en la Matriz de RFQ cuando la mandes.', '"Save and next RFQ" records this RFQ with its final folio and the chosen status (Draft or Sent). SupplyFlow does not send e-mails: print the form from the RFQ Matrix (View) and e-mail it to the supplier; if you save it as Draft, mark it as sent in the RFQ Matrix when you send it.')}</p>
       </div>
 
       <div className="p-4 sm:p-6 bg-slate-100/70 border border-slate-200/80 rounded-2xl space-y-4 shadow-2xs">

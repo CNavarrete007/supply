@@ -24,7 +24,7 @@ final class CategoryWriteController extends CatalogWriteController
     protected const INVALID_MESSAGE = 'Revisa los datos de la categoría.';
     protected const NOT_FOUND_MESSAGE = 'Categoría no encontrada.';
     protected const IF_MATCH_MESSAGE = 'Se necesita la versión vigente de la categoría.';
-    protected const NOT_PROVISIONED_MESSAGE = 'El guardado de categorías aún no está habilitado en este equipo (falta aprovisionar la cuenta de escritura del catálogo). No se guardaron cambios.';
+    protected const NOT_PROVISIONED_MESSAGE = 'El guardado de categorías no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se guardaron cambios.';
     protected const UNAVAILABLE_CODE = 'CATEGORY_WRITE_UNAVAILABLE';
     protected const UNAVAILABLE_MESSAGE = 'No se pudo guardar la categoría. No se confirmaron cambios parciales.';
     private const CATEGORY_VERSION = '/^"([0-9a-f]{16})"$/D';

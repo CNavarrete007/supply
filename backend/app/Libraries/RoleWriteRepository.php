@@ -133,7 +133,7 @@ final class RoleWriteRepository
         $old = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=? FOR UPDATE', [$org, $actor, $endpoint, $keyHash]);
         if ($old) {
             if (! hash_equals((string) $old['request_sha256'], $reqHash)) {
-                throw new UserAccessConflict('IDEMPOTENCY_CONFLICT', 'La clave de la solicitud ya se usó con otro contenido. Recarga los roles y vuelve a intentarlo.');
+                throw new UserAccessConflict('IDEMPOTENCY_CONFLICT', 'La solicitud anterior se envió con otros datos. Recarga los roles y vuelve a intentarlo.');
             }
             if ($old['state_code'] !== 'done' || $old['response_json'] === null) {
                 throw new UserAccessConflict('IDEMPOTENCY_IN_PROGRESS', 'La misma solicitud todavía se está procesando. Espera un momento.');
@@ -175,7 +175,7 @@ final class RoleWriteRepository
     {
         $r = $this->one('SELECT id,code,name,description,is_system,legacy_id FROM roles WHERE organization_id=? AND code=? FOR UPDATE', [$org, $code]);
         if (! $r) {
-            throw new UserAccessConflict('NOT_FOUND', 'El rol no existe en MariaDB (pudo eliminarse). Recarga los roles.', 404);
+            throw new UserAccessConflict('NOT_FOUND', 'El rol no existe (pudo eliminarse). Recarga los roles.', 404);
         }
         return $r;
     }

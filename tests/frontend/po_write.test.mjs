@@ -12,17 +12,23 @@ test('aviso de write-status: nada cuando está habilitado o se desconoce', () =>
 test('aviso de write-status: cuenta no aprovisionada, rechazada, permisos incompletos y desconocido', () => {
   const n = poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' });
   assert.equal(n.code, 'PO_WRITE_NOT_PROVISIONED');
-  assert.match(n.text, /compose\.supply-powrite\.yml/);
-  assert.ok(n.action.includes(PO_GUIDE));
-  assert.match(poWriteNotice({ enabled: false, code: 'PO_WRITE_ACCOUNT_REJECTED' }).text, /supplyflow_powrite_local/);
+  // Sin detalles técnicos (21 dic 2026): ni cuenta, overlay, secreto, permisos SQL ni ruta de la guía; solo a quién acudir.
+  const tech = /MariaDB|\bAPI\b|overlay|compose\.|secreto|supplyflow_\w+_local|provision|INSERT|SELECT|docs\//;
+  assert.match(n.title, /no está disponible en este equipo/); assert.match(n.text, /Puedes capturar y validar la solicitud, pero no se guardará/);
+  assert.match(n.action, /contacta al administrador del sistema/);
+  const r = poWriteNotice({ enabled: false, code: 'PO_WRITE_ACCOUNT_REJECTED' });
+  assert.match(r.title, /problema de configuración/); assert.match(r.text, /No se guardará nada/);
   const g = poWriteNotice({ enabled: false, code: 'PO_WRITE_GRANTS_INCOMPLETE', expected_grants: 14, missing_grants: ['INSERT notifications', 'INSERT audit_events'] });
-  assert.match(g.text, /Faltan 2 de 14 permisos \(INSERT notifications, INSERT audit_events\)/);
+  assert.equal(g.code, 'PO_WRITE_GRANTS_INCOMPLETE'); assert.match(g.title, /problema de configuración/);
+  for (const x of [n, r, g, poWriteNotice({ enabled: false }), poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' }, true)]) {
+    assert.doesNotMatch(`${x.title} ${x.text} ${x.action}`, tech); assert.ok(!`${x.title} ${x.text} ${x.action}`.includes(PO_GUIDE));
+  }
   assert.equal(poWriteNotice({ enabled: false, code: 'X' }).code, 'X');
   assert.equal(poWriteNotice({ enabled: false }).code, 'PO_WRITE_UNAVAILABLE');
-  assert.match(poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' }, true).title, /not enabled/);
+  assert.match(poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' }, true).title, /not available/);
   const sn = poWriteNotice({ enabled: false, code: 'PO_WRITE_NOT_PROVISIONED' }, false, 'sign');
-  assert.match(sn.title, /El registro de las firmas del Formato de OC no está habilitado/); assert.match(sn.text, /validar la firma/); assert.ok(sn.action.includes(PO_SIGN_GUIDE));
-  assert.ok(poWriteNotice({ enabled: false, code: 'PO_WRITE_GRANTS_INCOMPLETE', expected_grants: 19, missing_grants: ['INSERT files'] }, false, 'sign').action.includes(PO_SIGN_GUIDE));
+  assert.match(sn.title, /El registro de las firmas del Formato de OC no está disponible/); assert.match(sn.text, /validar la firma/); assert.ok(!sn.action.includes(PO_SIGN_GUIDE));
+  assert.match(poWriteNotice({ enabled: false, code: 'PO_WRITE_GRANTS_INCOMPLETE', expected_grants: 19, missing_grants: ['INSERT files'] }, false, 'sign').action, /administrador del sistema/);
 });
 
 test('cuerpo del POST: solo las claves que acepta el servidor, textos recortados y referencia vacía = null', () => {

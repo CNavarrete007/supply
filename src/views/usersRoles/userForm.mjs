@@ -66,18 +66,18 @@ export function companyControl(catalog, listState, editing = null, me = null, en
   const org = catalog?.active_contractor || null;
   const opt = catalog?.organization_option || null;
   const orgReason = !org ? '' : opt?.enabled ? ''
-    : opt?.code === 'U2_MIGRATION_REQUIRED' || !opt ? m(`Para elegir ${org.name} (la organización, contratista activo) como opción propia falta aplicar una sola vez la migración U2 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md).`, `Choosing ${org.name} (the organization, active contractor) as its own option requires applying the U2 migration once on this computer.`)
-      : m('La cuenta useradmin aún no tiene el permiso de la migración U2: ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 'The useradmin account lacks the U2 permission: run «useradmin-db-tools provision» once.');
+    : opt?.code === 'U2_MIGRATION_REQUIRED' || !opt ? m(`Para elegir ${org.name} (la organización, contratista activo) como opción propia se requiere una actualización del sistema. Contacta al administrador del sistema.`, `Choosing ${org.name} (the organization, active contractor) as its own option requires a system update. Contact the system administrator.`)
+      : m('Esta opción no está disponible por un problema de configuración. Contacta al administrador del sistema.', 'This option is not available due to a configuration problem. Contact the system administrator.');
   const orgOption = org ? [{ id: org.id, kind: 'organization', disabled: !!orgReason && org.id !== current, reason: orgReason,
-    name: `${org.name} ${opt?.enabled ? m('(contratista activo)', '(active contractor)') : m('(contratista activo · requiere U2)', '(active contractor · requires U2)')}` }] : [];
+    name: `${org.name} ${opt?.enabled ? m('(contratista activo)', '(active contractor)') : m('(contratista activo · requiere actualización)', '(active contractor · update required)')}` }] : [];
   const options = [...orgOption, ...(catalog?.items || []).map(c => ({ id: c.id, kind: 'company', name: c.status === 'active' ? c.name : `${c.name} ${m('(inactiva)', '(inactive)')}`, disabled: c.status !== 'active' && c.id !== current }))];
   const active = org?.name || '';
   const organization = org ? { id: org.id, name: org.name, enabled: !orgReason, reason: orgReason } : null;
   const off = reason => ({ enabled: false, reason, options, active, organization });
   if (!catalog) return off(m('No se pudo consultar el catálogo de empresas de Contratista; la empresa no se puede cambiar ahora.', 'The Contratista company catalog could not be read; the company cannot be changed now.'));
-  if (catalog.code === 'C1_MIGRATION_REQUIRED') return off(m('Contratista aún no registra empresas en MariaDB (migración C1): solo aplica el uso general.', 'Contratista does not register companies in MariaDB yet (C1 migration): only general use applies.'));
-  if (catalog.code === 'U1_MIGRATION_REQUIRED') return off(m('Para asignar una empresa registrada en Contratista falta aplicar una sola vez la migración U1 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). Mientras tanto la persona queda en uso general.', 'Assigning a company registered in Contratista requires applying the U1 migration once on this computer. Meanwhile the person stays in general use.'));
-  if (!catalog.enabled) return off(m('La cuenta useradmin aún no tiene los 2 permisos de la migración U1: ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).', 'The useradmin account lacks the 2 U1 permissions: run «useradmin-db-tools provision» once.'));
+  if (catalog.code === 'C1_MIGRATION_REQUIRED') return off(m('Asignar una empresa requiere una actualización del sistema; contacta al administrador. Mientras tanto solo aplica el uso general.', 'Assigning a company requires a system update; contact the administrator. Meanwhile only general use applies.'));
+  if (catalog.code === 'U1_MIGRATION_REQUIRED') return off(m('Para asignar una empresa registrada en Contratista se requiere una actualización del sistema; contacta al administrador. Mientras tanto la persona queda en uso general.', 'Assigning a company registered in Contratista requires a system update; contact the administrator. Meanwhile the person stays in general use.'));
+  if (!catalog.enabled) return off(m('La asignación de empresa no está disponible por un problema de configuración. Contacta al administrador del sistema.', 'Company assignment is not available due to a configuration problem. Contact the system administrator.'));
   if (listState && listState !== 'U1_APPLIED') return off(m('No se pudo leer la empresa registrada de cada usuario; recarga la página antes de cambiarla.', 'The registered company of each user could not be read; reload the page before changing it.'));
   if (editing && me && editing.id === me.public_id) return off(m('Tu propia empresa la cambia otro Master Admin.', 'Another Master Admin changes your own company.'));
   return { enabled: true, reason: '', options, active, organization };
@@ -162,7 +162,7 @@ export function validateUser(f, { users = [], editing = null, original = null, m
     else if (opt?.disabled) errors.company = opt.reason || m('La empresa elegida está inactiva en Contratista: elige otra o «uso general».', 'The chosen company is inactive in Contratista: choose another or general use.');
   }
   if (!f.role) errors.role = m('Selecciona el rol de acceso.', 'Select the access role.');
-  else if (roles.length && !roles.some(r => r.code === f.role)) errors.role = m('El rol seleccionado no existe en MariaDB.', 'The selected role does not exist in MariaDB.');
+  else if (roles.length && !roles.some(r => r.code === f.role)) errors.role = m('El rol seleccionado no existe.', 'The selected role does not exist.');
   if (!STATUSES.some(s => s[0] === f.status)) errors.status = m('Selecciona el estatus.', 'Select the status.');
   const pw = String(f.password ?? '');
   if (f.access) {
@@ -224,14 +224,14 @@ export function userPayload(f, needDistinct, original = null) {
 /** Server error → [tone, message] (Spanish first). */
 export function saveError(status, code, message, en = false) {
   const m = (es, e) => (en ? e : es);
-  if (!status) return ['danger', m(`No se confirmó el resultado (${message || 'sin respuesta'}). Pulsa «Guardar usuario» para reintentar la MISMA operación: no se duplicará.`, 'The result was not confirmed. Press "Save user" to retry the SAME operation; it will not be duplicated.')];
+  if (!status) return ['danger', m('No se confirmó el resultado (sin respuesta del sistema). Pulsa «Guardar usuario» para reintentar la MISMA operación: no se duplicará.', 'The result was not confirmed. Press "Save user" to retry the SAME operation; it will not be duplicated.')];
   if (status === 401) return ['danger', m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.')];
   if (code === 'REAUTH_FAILED') return ['danger', m('Tu contraseña no es correcta. No se guardó nada.', 'Your password is not correct. Nothing was saved.')];
   if (code === 'TOO_MANY_ATTEMPTS') return ['danger', m('Demasiados intentos de confirmación. Espera 15 minutos.', 'Too many confirmation attempts. Wait 15 minutes.')];
   if (status === 403) return ['danger', message || m('Solo un Master Admin registra usuarios.', 'Only a Master Admin records users.')];
   if (code === 'STALE_VERSION') return ['warn', m('El usuario cambió desde que se abrió (otra persona lo guardó). Se recargó la ficha: revisa y vuelve a guardar.', 'The user changed since it was opened. The record was reloaded: review and save again.')];
   if (code === 'IDEMPOTENCY_CONFLICT') return ['warn', m('La solicitud anterior se envió con otros datos. Vuelve a pulsar «Guardar usuario».', 'The previous request had other data. Press "Save user" again.')];
-  if (['USERADMIN_NOT_PROVISIONED', 'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'].includes(code)) return ['danger', `${message} ${m('Pasos: docs/usuarios/ALTA_USUARIOS.md.', 'Steps: docs/usuarios/ALTA_USUARIOS.md.')}`];
+  if (['USERADMIN_NOT_PROVISIONED', 'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'].includes(code)) return ['danger', message || m('El guardado de usuarios no está disponible. Contacta al administrador del sistema.', 'User saving is not available. Contact the system administrator.')];
   return [status >= 500 ? 'danger' : 'warn', message || m('No se pudo guardar el usuario.', 'The user could not be saved.')];
 }
 
@@ -239,8 +239,8 @@ export function saveError(status, code, message, en = false) {
 export function saveDone(out, en = false, fields = []) {
   const m = (es, e) => (en ? e : es);
   const what = fields.length ? `: ${fields.join(', ')}` : '';
-  const parts = [out.action === 'create' ? m(`Usuario registrado en MariaDB: ${out.name} (${out.email}).`, `User recorded in MariaDB: ${out.name} (${out.email}).`)
-    : m(`Cambios guardados en MariaDB: ${out.name} (versión ${out.version})${what}.`, `Changes saved in MariaDB: ${out.name} (version ${out.version})${what}.`)];
+  const parts = [out.action === 'create' ? m(`Usuario registrado correctamente: ${out.name} (${out.email}).`, `User recorded successfully: ${out.name} (${out.email}).`)
+    : m(`Cambios guardados correctamente: ${out.name} (versión ${out.version})${what}.`, `Changes saved successfully: ${out.name} (version ${out.version})${what}.`)];
   if (out.credential_mode === 'permanent') parts.push(m('Contraseña definitiva registrada: la persona ya puede iniciar sesión con ella. Entrégala por un canal seguro.', 'Permanent password recorded: the person can now sign in with it. Deliver it securely.'));
   if (out.temporary_password_set) parts.push(m(`Contraseña temporal registrada: entrégala por un canal seguro; al iniciar sesión deberá cambiarla${out.temporary_password_expires_at ? ` (vence ${new Date(out.temporary_password_expires_at).toLocaleString('es-MX')})` : ''}.`, 'Temporary password recorded: deliver it securely; it must be changed at sign-in.'));
   if (out.action === 'create' && !out.access_enabled) parts.push(m('Sin acceso al sistema (personal operativo).', 'No system access (operational staff).'));

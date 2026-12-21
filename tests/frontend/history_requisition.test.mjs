@@ -115,7 +115,7 @@ test('alta real: cuerpo del POST (el historial solo envía referencia, cantidad 
   assert.ok(!('unit_price' in p.items[0]) && !('cost' in p.items[0]) && !('supplier' in p.items[0]));
   assert.deepEqual(p.items[1], { origin: 'new', description: lines[1].description, quantity: lines[1].quantity, unit: lines[1].unit, category: lines[1].category, price_mode: 'requote', sourcing_mode: 'requote' });
   assert.match(createdText({ folio: 'QA01-REQ-2026-0007', line_count: 2, history_lines: 1, new_lines: 1, fixed_price_lines: 1, reuse_supplier_lines: 1 }, 'Cliente Uno'),
-    /^Requisición QA01-REQ-2026-0007 creada en MariaDB para «Cliente Uno»: 2 partida\(s\) \(1 del historial y 1 nueva\(s\); precio fijo 1, proveedor reutilizado 1\)\. Ya aparece en la Matriz/);
+    /^Requisición QA01-REQ-2026-0007 creada correctamente para «Cliente Uno»: 2 partida\(s\) \(1 del historial y 1 nueva\(s\); precio fijo 1, proveedor reutilizado 1\)\. Ya aparece en la Matriz/);
   assert.equal(historySaveError(undefined, undefined, 'Failed to fetch').retry, true);
   assert.match(historySaveError(undefined, undefined, 'x').text, /^No se confirmó el resultado/);
   assert.equal(historySaveError(409, 'HISTORY_CHANGED', 'Partida 1: el historial cambió.').reload, true);

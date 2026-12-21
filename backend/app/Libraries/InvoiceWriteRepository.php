@@ -228,15 +228,16 @@ final class InvoiceWriteRepository
             return;
         }
         $cap = $this->uuidCapacity();
-        $fu1 = ' Para capturar cualquier carácter sin límite, el administrador debe aplicar la migración FU1 (docs/facturas/GUARDADO_FACTURAS.md).';
+        // Mensajes sin detalles técnicos (21 dic 2026, pedido del usuario): sin la migración FU1 ni la columna; el administrador sabe ampliarlo.
+        $admin = ' Contacta al administrador para ampliarlo.';
         if ($cap['ascii'] && preg_match_all('/[^\x20-\x7E]/u', $u, $m) > 0) {
-            throw new InvoiceConflict('UUID_COLUMN_LIMIT', 'Esta base de datos todavía guarda «UUID / Folio fiscal» solo con letras sin acento, números y signos comunes; revisa: «'
-                . implode('», «', array_slice(array_values(array_unique($m[0])), 0, 6)) . '».' . $fu1, 422, 'uuid');
+            throw new InvoiceConflict('UUID_COLUMN_LIMIT', 'El «UUID / Folio fiscal» tiene caracteres que el sistema aún no admite; revisa: «'
+                . implode('», «', array_slice(array_values(array_unique($m[0])), 0, 6)) . '».' . $admin, 422, 'uuid');
         }
         $chars = mb_strlen($u, 'UTF-8');
         if (($cap['max_chars'] !== null && $chars > $cap['max_chars']) || strlen($u) > $cap['max_bytes']) {
-            throw new InvoiceConflict('UUID_COLUMN_LIMIT', 'Esta base de datos todavía guarda «UUID / Folio fiscal» con máximo ' . ($cap['max_chars'] ?? $cap['max_bytes'])
-                . ' caracteres; tiene ' . $chars . '.' . $fu1, 422, 'uuid');
+            throw new InvoiceConflict('UUID_COLUMN_LIMIT', 'El «UUID / Folio fiscal» es más largo de lo que admite el sistema (máximo ' . ($cap['max_chars'] ?? $cap['max_bytes'])
+                . ' caracteres; tiene ' . $chars . ').' . $admin, 422, 'uuid');
         }
     }
 
@@ -264,7 +265,7 @@ final class InvoiceWriteRepository
         }
         $row = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=?', [$org, $actor, $endpoint, $digest]);
         if (! $row || ! hash_equals((string) $row['request_sha256'], $hash)) {
-            throw new InvoiceConflict('IDEMPOTENCY_CONFLICT', 'La clave de solicitud ya se usó para otro contenido.');
+            throw new InvoiceConflict('IDEMPOTENCY_CONFLICT', 'Ese envío ya se usó con otros datos. Vuelve a intentarlo para registrarlo como un envío nuevo.');
         }
         if ($row['state_code'] !== 'done') {
             throw new InvoiceConflict('IDEMPOTENCY_PENDING', 'La operación sigue en proceso. Reintenta en unos segundos.');

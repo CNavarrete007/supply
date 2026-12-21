@@ -109,12 +109,13 @@ test('cuerpos de la solicitud: 19 secciones, banderas, motivo y nombre limpios',
 });
 
 test('mensajes del servidor: solo los conocidos; clave de idempotencia', () => {
-  assert.match(roleDone({ action: 'create', name: 'Compras Norte', code: 'compras_norte', config: CONFIGURED.config, users_affected: 0 }), /registrado en MariaDB con el código compras_norte y 3 sección/);
+  assert.match(roleDone({ action: 'create', name: 'Compras Norte', code: 'compras_norte', config: CONFIGURED.config, users_affected: 0 }), /registrado correctamente con el código compras_norte y 3 sección/);
   assert.match(roleDone({ action: 'update', name: 'Compras Norte', config: CONFIGURED.config, users_affected: 2 }), /actualizado .* Afecta a 2 usuario/);
-  assert.match(roleDone({ action: 'delete', name: 'Consulta', code: 'consulta' }), /eliminado de MariaDB/);
+  assert.match(roleDone({ action: 'delete', name: 'Consulta', code: 'consulta' }), /eliminado correctamente/);
+  assert.doesNotMatch(['create', 'update', 'delete'].map(action => roleDone({ action, name: 'R', code: 'r', config: CONFIGURED.config })).join(' '), /MariaDB/);
   assert.equal(roleError({ status: 409, data: { error: { code: 'ROLE_IN_USE', message: 'Rol en uso por 1 usuario(s)' } } }), 'Rol en uso por 1 usuario(s)');
   assert.doesNotMatch(roleError({ status: 500, data: { error: { code: 'X', message: 'SQLSTATE secreto' } } }), /SQLSTATE/);
-  assert.match(roleError({ status: 0, data: {} }), /Sin conexión/);
+  assert.match(roleError({ status: 0, data: {} }), /No fue posible conectar con el sistema/); assert.doesNotMatch(roleError({ status: 0, data: {} }, true), /\bAPI\b/);
   assert.equal(roleKeepKey({ status: 403, data: { error: { code: 'REAUTH_FAILED' } } }), true);
   assert.equal(roleKeepKey({ status: 0 }), true);
   assert.equal(roleKeepKey({ status: 409, data: { error: { code: 'ROLE_IN_USE' } } }), false);

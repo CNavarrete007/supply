@@ -59,7 +59,7 @@ export function deliveryFormatHtml(d, en = false, { logoUrl = '/image_923273.svg
   const e = escapeHtml;
   const rows = f.rows.map(r => `<tr><td>${e(r.req)}</td><td class="sm">${e(r.oc)}</td><td class="c">${e(r.item)}</td><td>${e(r.desc)}</td><td class="c">${e(r.unit)}</td><td class="n">${e(r.requested)}</td><td class="n b">${e(r.delivered)}</td><td class="n">${e(r.balance)}</td></tr>`).join('')
     || `<tr><td colspan="8" class="c muted">${L('Sin partidas registradas.', 'No lines recorded.')}</td></tr>`;
-  const signer = s => `<div class="sig"><div class="st">${e(s.title)}</div><div class="mark">${s.sig ? `${s.sig.image ? `<img class="sigimg" alt="${e(L('Firma', 'Signature'))}" src="${s.sig.image}">` : `<div class="ok">✔ ${e(s.sig.text)}</div>`}<div class="muted">${e(s.sig.when)}${s.sig.method ? ` · ${e(s.sig.method)}` : ''}</div>${s.sig.hash ? `<div class="mono">SHA-256 ${e(s.sig.hash.slice(0, 16))}…</div>` : ''}` : `<div class="muted">[ ${L('Sin firma registrada', 'No signature recorded')} ]</div>`}</div><div class="line"></div><div class="sn">${e(s.name)}</div><div class="sp">${e(s.position || '—')}</div></div>`;
+  const signer = s => `<div class="sig"><div class="st">${e(s.title)}</div><div class="mark">${s.sig ? `${s.sig.image ? `<img class="sigimg" alt="${e(L('Firma', 'Signature'))}" src="${s.sig.image}">` : `<div class="ok">✔ ${e(s.sig.text)}</div>`}<div class="muted">${e(s.sig.when)}${s.sig.method ? ` · ${e(s.sig.method)}` : ''}</div>${s.sig.hash ? `<div class="mono">${e(L('Código de integridad', 'Integrity code'))} ${e(s.sig.hash.slice(0, 16))}…</div>` : ''}` : `<div class="muted">[ ${L('Sin firma registrada', 'No signature recorded')} ]</div>`}</div><div class="line"></div><div class="sn">${e(s.name)}</div><div class="sp">${e(s.position || '—')}</div></div>`;
   return `<!DOCTYPE html><html lang="${en ? 'en' : 'es'}"><head><meta charset="utf-8"><title>${e(f.folio)}</title><style>
 @page { size: letter; margin: 1.2cm; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; padding: 24px 30px; font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10px; background: #fff; }
@@ -91,7 +91,7 @@ td { padding: 9px 5px; border: 1px solid #94a3b8; vertical-align: top; } .c { te
 <div class="box ctl"><div class="lbl">${L('Control electrónico e integridad', 'Electronic control and integrity')}</div>
 <div class="id">${L('ID de control', 'Control ID')}: ${e(f.control.id)}</div>
 <div>${f.control.signedAt ? `${L('Firmado', 'Signed')}: ${e(f.control.signedAt)} · ${L('Método', 'Method')}: ${e(f.control.method || '—')}` : L('Sin firma registrada.', 'No signature recorded.')}</div>
-<div class="mono">${L('SHA-256 expediente', 'Record SHA-256')}: ${e(f.control.hash || '—')}</div>
+<div class="mono">${L('Código de integridad del expediente', 'Record integrity code')}: ${e(f.control.hash || '—')}</div>
 <div class="${f.locked ? '' : 'warn'}">${f.locked ? L('Documento firmado y bloqueado.', 'Signed and locked document.') : L('Registro sin bloqueo de firma.', 'Record not signature-locked.')}</div></div>
 <div class="foot">${e(PO_FORMAT.company)} · ${e(PO_FORMAT.address)} · ${e(PO_FORMAT.site)}</div>
 </body></html>`;
@@ -168,11 +168,11 @@ export function buildDeliveryPdf(JsPDF, d, en = false, logo = null, images = {})
     let drawn = false;
     if (s.sig?.image) { try { doc.addImage(s.sig.image, 'PNG', mid - 60, y + 18, 120, 40); drawn = true; } catch { /* sin imagen: texto */ } }
     if (s.sig && drawn) {
-      font(6, 'normal', GRAY); doc.text(`${s.sig.when}${s.sig.hash ? ` · SHA-256 ${s.sig.hash.slice(0, 16)}…` : ''}`, mid, y + 68, { align: 'center' });
+      font(6, 'normal', GRAY); doc.text(`${s.sig.when}${s.sig.hash ? ` · ${L('Código de integridad', 'Integrity code')} ${s.sig.hash.slice(0, 16)}…` : ''}`, mid, y + 68, { align: 'center' });
     } else if (s.sig) {
       font(7.5, 'bold', [4, 120, 87]); doc.text(doc.splitTextToSize(s.sig.text, sw - 24), mid, y + 34, { align: 'center' });
       font(6.5, 'normal', GRAY); doc.text(doc.splitTextToSize(`${s.sig.when}${s.sig.method ? ` · ${s.sig.method}` : ''}`, sw - 24), mid, y + 52, { align: 'center' });
-      if (s.sig.hash) { font(6, 'normal', GRAY); doc.text(`SHA-256 ${s.sig.hash.slice(0, 16)}…`, mid, y + 62, { align: 'center' }); }
+      if (s.sig.hash) { font(6, 'normal', GRAY); doc.text(`${L('Código de integridad', 'Integrity code')} ${s.sig.hash.slice(0, 16)}…`, mid, y + 62, { align: 'center' }); }
     } else { font(7, 'italic', GRAY); doc.text(`[ ${L('Sin firma registrada', 'No signature recorded')} ]`, mid, y + 46, { align: 'center' }); }
     doc.setDrawColor(...NAVY); doc.setLineWidth(0.7); doc.line(x + 24, y + 78, x + sw - 24, y + 78); doc.setLineWidth(0.6);
     font(8, 'bold'); doc.text(doc.splitTextToSize(s.name, sw - 24)[0], mid, y + 92, { align: 'center' });
@@ -181,7 +181,7 @@ export function buildDeliveryPdf(JsPDF, d, en = false, logo = null, images = {})
   y += 128;
 
   // Control electrónico e integridad
-  const hashLines = doc.splitTextToSize(`${L('SHA-256 expediente', 'Record SHA-256')}: ${f.control.hash || '—'}`, CW - 18);
+  const hashLines = doc.splitTextToSize(`${L('Código de integridad del expediente', 'Record integrity code')}: ${f.control.hash || '—'}`, CW - 18);
   const kh = 62 + hashLines.length * 9;
   room(kh); doc.setFillColor(...SOFT); doc.setDrawColor(...LINE); doc.rect(M, y, CW, kh, 'FD');
   font(7, 'bold', NAVY); doc.text(L('CONTROL ELECTRÓNICO E INTEGRIDAD', 'ELECTRONIC CONTROL AND INTEGRITY'), M + 9, y + 12);

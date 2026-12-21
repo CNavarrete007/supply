@@ -76,7 +76,7 @@ export function DefinitiveAwardCard({ en = false, notify, refresh = 0, onOpenCom
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
       <div className="lg:col-span-2 p-4 sm:p-5 rounded-2xl border border-slate-200/80 space-y-2.5">
         <h4 className="text-sm sm:text-base font-black text-slate-900">{tx('Cotizaciones aceptadas elegibles', 'Eligible accepted quotes')}</h4>
-        {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+        {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
         {list.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{list.error.message}</p>}
         {rows.map(r => { const b = awardBadge(r, en); const on = picked?.id === r.id; return <button key={r.id} type="button" data-testid="award-eligible" data-folio={r.folio} aria-pressed={on} onClick={() => pick(r)}
           className={`w-full text-left grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] items-center gap-2 p-3.5 rounded-xl border transition-all cursor-pointer ${on ? 'border-purple-400 ring-2 ring-purple-100 bg-purple-50/30' : 'border-slate-200 hover:border-slate-300 bg-white'}`}>
@@ -146,7 +146,7 @@ export function DefinitiveAwardCard({ en = false, notify, refresh = 0, onOpenCom
     <div className="rounded-2xl border border-slate-200/80">
       <span className="block text-xs font-bold"><button type="button" aria-expanded={showAwards} onClick={() => setShowAwards(x => !x)} className="w-full flex items-center justify-between gap-2 px-4 py-3 text-slate-700 hover:bg-slate-50 rounded-2xl">{tx('Adjudicaciones vigentes registradas', 'Current recorded awards')}<ChevronDown className={`w-4 h-4 transition-transform ${showAwards ? 'rotate-180' : ''}`} /></button></span>
       {showAwards && <div className="px-4 pb-4 space-y-2" data-testid="award-current">
-        {awards.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+        {awards.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
         {awards.error && <p role="alert" className="text-xs text-rose-700">{awards.error.message}</p>}
         {awards.data && <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full text-left border-collapse min-w-[900px] text-[11px]">
           <thead><tr className="bg-slate-50 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider border-b border-slate-200">{[tx('Requisición', 'Requisition'), tx('Partida', 'Item'), tx('Proveedor ganador', 'Winning supplier'), tx('Cotización', 'Quote'), tx('Cantidad', 'Qty'), tx('Precio unitario', 'Unit price'), tx('Importe', 'Amount'), tx('Origen', 'Source'), 'OC'].map(h => <th key={h} className="py-2.5 px-3">{h}</th>)}</tr></thead>

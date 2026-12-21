@@ -114,7 +114,7 @@ export function useCatalogAutosave({ kind, ficha, setSelectedId, onSaved, notify
           return 'saved';
         }
         const code = r.data?.error?.code;
-        if (r.status === 422 && r.data?.error?.field) setErrors(x => ({ ...x, [serverField(r.data.error.field)]: tx('Valor no aceptado por el servidor.', 'Value rejected by the server.') }));
+        if (r.status === 422 && r.data?.error?.field) setErrors(x => ({ ...x, [serverField(r.data.error.field)]: tx('Valor no aceptado; revisa este campo.', 'Value not accepted; check this field.') }));
         if (code === 'CODE_TAKEN') setErrors(x => ({ ...x, code: tx('Número ya registrado.', 'Number already registered.') }));
         // 4xx: el contenido debe corregirse (nueva clave); 5xx/en proceso: se reintenta con la misma clave.
         if (r.status < 500 && !String(code).startsWith('IDEMPOTENCY')) keyFor.current = { sig: '', key: '' };
@@ -123,7 +123,7 @@ export function useCatalogAutosave({ kind, ficha, setSelectedId, onSaved, notify
         return 'failed';
       } catch {
         setAuto({ state: 'error' });
-        setSaveMsg({ kind: 'error', text: tx('Sin conexión con el servidor. Puedes reintentar con el botón Guardar: no se duplicará el registro.', 'No connection to the server. Retry with the Save button: the record will not be duplicated.') });
+        setSaveMsg({ kind: 'error', text: tx('No fue posible guardar en este momento. Intenta de nuevo con el botón Guardar: no se duplicará el registro.', 'Could not save right now. Please try again with the Save button: the record will not be duplicated.') });
         return 'failed';
       } finally {
         setSaving(false); inFlight.current = null;
@@ -169,7 +169,7 @@ export function useCatalogAutosave({ kind, ficha, setSelectedId, onSaved, notify
     const hhmm = d => d.toLocaleTimeString(en ? 'en-US' : 'es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const btn = en ? 'Save' : `Guardar ${text.entity}`;
     switch (auto.state) {
-      case 'saving': return tx('Guardando en MariaDB…', 'Saving to MariaDB…');
+      case 'saving': return tx('Guardando…', 'Saving…');
       case 'dirty': {
         const m = missingRequired(form, en);
         return m.length ? tx(`Cambios sin guardar · para guardar completa: ${m.join(', ')}.`, `Unsaved changes · to save, fill in: ${m.join(', ')}.`)

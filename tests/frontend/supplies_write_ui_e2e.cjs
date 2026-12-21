@@ -89,7 +89,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const created = await pr.json();
     await page.getByTestId('form-mode').filter({ hasText: `Editando · ${name}` }).waitFor();
     await page.getByTestId('save-status').filter({ hasText: '✓ Guardado en la matriz' }).waitFor();
-    check('mensaje de alta', (await page.getByTestId('save-message').innerText()).includes(`Suministro "${name}" registrado en MariaDB y agregado a la matriz.`));
+    check('mensaje de alta', (await page.getByTestId('save-message').innerText()).includes(`Suministro "${name}" registrado correctamente y agregado a la matriz.`));
     const d1 = (await api(`/api/v1/catalogs/supplier-offerings/${created.id}`)).item;
     check('MariaDB: datos guardados (tipo nuevo y categoría del diseño como texto)', d1.supplier_id === supplierId && d1.name === name && d1.type === 'Grúa titán' && d1.category === 'Transporte y logística' && d1.brand === 'MarcaQA' && d1.model === 'GT-80' && d1.description.startsWith('Servicio de grúa'), JSON.stringify(d1).slice(0, 300));
     check('MariaDB: condiciones comerciales sin precios', Number(d1.lead_time_value) === 3 && d1.lead_time_unit === 'semanas' && d1.credit_type === 'Crédito' && d1.credit_days === 45 && d1.currency === 'USD' && d1.minimum_order === '1 servicio' && d1.valid_until === '2027-03-31' && d1.coverage === 'Tamaulipas' && d1.status === 'active' && !Object.keys(d1).some(k => /price/.test(k)));

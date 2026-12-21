@@ -205,7 +205,7 @@ final class AuthController extends BaseController
             return $this->response->setJSON(['status' => 'password_changed']);
         } catch (Throwable $e) {
             if ($e instanceof RuntimeException && $e->getMessage() === 'USERADMIN_NOT_PROVISIONED') {
-                return $this->fail(503, 'USERADMIN_NOT_PROVISIONED', 'El cambio de contraseña aún no está habilitado en este equipo (falta la cuenta de administración de usuarios). Pide al administrador que la active.');
+                return $this->fail(503, 'USERADMIN_NOT_PROVISIONED', 'El cambio de contraseña no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se aplicaron cambios.');
             }
             log_message('error', 'SupplyFlow password change failed: {code}', ['code' => get_class($e)]);
             return $this->fail(503, 'AUTH_UNAVAILABLE', 'No se pudo cambiar la contraseña. No se aplicaron cambios.');

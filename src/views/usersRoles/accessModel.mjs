@@ -56,13 +56,13 @@ export const accessPayload = (f, action) => ({ action, actor_password: f.passwor
 /** Server error → [tone, message]. */
 export function accessError(status, code, message, en = false) {
   const m = (es, e) => (en ? e : es);
-  if (!status) return ['danger', m(`No se confirmó el resultado (${message || 'sin respuesta'}). Pulsa «Aplicar» para reintentar la MISMA operación; no se duplicará. Si se generó una contraseña temporal no se volverá a mostrar: en ese caso usa «Restablecer contraseña temporal».`, 'The result was not confirmed. Apply again to retry the same operation.')];
+  if (!status) return ['danger', m(`No se confirmó el resultado (sin respuesta del sistema). Pulsa «Aplicar» para reintentar la MISMA operación; no se duplicará. Si se generó una contraseña temporal no se volverá a mostrar: en ese caso usa «Restablecer contraseña temporal».`, 'The result was not confirmed. Apply again to retry the same operation.')];
   if (status === 401) return ['danger', m('Tu sesión expiró. Inicia sesión nuevamente; no se aplicaron cambios.', 'Your session expired; nothing was changed.')];
   if (code === 'REAUTH_FAILED') return ['danger', m('Tu contraseña no es correcta. No se aplicaron cambios.', 'Your password is not correct. Nothing was changed.')];
   if (code === 'TOO_MANY_ATTEMPTS') return ['danger', m('Demasiados intentos de confirmación. Espera 15 minutos.', 'Too many confirmation attempts. Wait 15 minutes.')];
   if (code === 'STALE_VERSION') return ['warn', m('El usuario cambió desde que abriste la ficha. Se recargó; revisa y vuelve a aplicar.', 'The user changed. It was reloaded; review and apply again.')];
-  if (['USERADMIN_NOT_PROVISIONED', 'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'].includes(code)) return ['warn', `${message} ${m('Pasos: docs/usuarios/SEGUNDO_MASTER_ADMIN.md (con respaldo previo y autorización).', 'Steps: docs/usuarios/SEGUNDO_MASTER_ADMIN.md.')}`];
-  if (status === 403 && code === 'CSRF_INVALID') return ['danger', m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.')];
+  if (['USERADMIN_NOT_PROVISIONED', 'USERADMIN_ACCOUNT_REJECTED', 'USERADMIN_GRANTS_INCOMPLETE'].includes(code)) return ['warn', message || m('La administración de usuarios no está disponible. Contacta al administrador del sistema.', 'User administration is not available. Contact the system administrator.')];
+  if (status === 403 && code === 'CSRF_INVALID') return ['danger', m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security session changed. Try again.')];
   if (status === 403) return ['danger', m('Solo un Master Admin administra accesos.', 'Only a Master Admin manages access.')];
   return ['danger', message || m('No se pudo aplicar el cambio de acceso.', 'The access change could not be applied.')];
 }

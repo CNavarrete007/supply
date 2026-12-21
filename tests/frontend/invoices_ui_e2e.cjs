@@ -51,7 +51,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const first = page.waitForResponse(r => /\/api\/v1\/invoices\?page=1/.test(r.url()));
     await page.locator('nav button').filter({ hasText: /^.{0,3}Factura$/ }).click();
     check('matriz consulta MariaDB (200)', (await first).status() === 200);
-    check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
+    check('sin aviso de "módulo en preparación"', await page.getByText('Módulo en preparación').count() === 0);
     for (const t of ['Registro de factura', 'Matriz de facturas', 'Control de facturación']) check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
     check('sin aviso de modo consulta (guardado habilitado: write-status OK)', await page.getByText(/Modo consulta MariaDB/).count() === 0 && await page.getByTestId('invoice-write-notice').count() === 0);
     const f1 = inv('FAC-QA-0001');
@@ -176,7 +176,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     const EX = '6F9619FF-8B86-D011-B42D-00C04FC964FF'; const leave = () => form.getByLabel('Número de factura', { exact: true }).focus();
     await page.waitForFunction(() => document.querySelector('[data-testid="invoice-uuid-hint"]')?.dataset.fu1 !== '', null, { timeout: 10000 }).catch(() => {});
     const FU1 = await uuidHint.getAttribute('data-fu1') === '1'; console.log(`  · base ${FU1 ? 'CON' : 'SIN'} la migración FU1`);
-    check('UUID: ayuda de captura libre con el campo vacío (sin maxlength)', (await uuidHint.innerText()).includes(FU1 ? 'Captura libre: cualquier carácter, sin límite' : 'falta la migración FU1') && await uuidIn.getAttribute('maxlength') === null);
+    check('UUID: ayuda de captura libre con el campo vacío (sin maxlength)', (await uuidHint.innerText()).includes(FU1 ? 'Captura libre: cualquier carácter, sin límite' : 'por ahora el sistema admite hasta 64 caracteres') && await uuidIn.getAttribute('maxlength') === null);
     const paste = async t => { await uuidIn.fill(''); await page.evaluate(x => navigator.clipboard.writeText(x), t); await uuidIn.focus(); await page.keyboard.press('Control+V'); return uuidIn.inputValue(); };
     const pasted = [];
     for (const t of [' 6F9619FF-8B86-D011-B42D-00C04FC964FF', '6f9619ff-8b86-d011-\nb42d-00c04fc964ff ', '6F9619FF–8B86–D011–B42D–00C04FC964FF', 'UUID: 6F9619FF-8B86-D011-B42D-00C04FC964FF', '6F9619FF8B86D011B42D00C04FC964FF']) pasted.push(await paste(t));
@@ -196,9 +196,9 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
         && (await uuidHint.innerText()).includes('Texto libre · 14,999 caracteres'), await uuidHint.innerText());
     } else {
       await uuidIn.fill('X'.repeat(70)); await leave();
-      check('sin FU1 · más de 64 caracteres: no se recorta; al salir del campo explica el límite de esta base y la migración FU1', (await uuidIn.inputValue()).length === 70 && await form.getByRole('alert').filter({ hasText: /máximo 64 caracteres; tiene 70.*FU1/ }).count() === 1);
+      check('sin FU1 · más de 64 caracteres: no se recorta; al salir del campo explica el límite de esta base y la migración FU1', (await uuidIn.inputValue()).length === 70 && await form.getByRole('alert').filter({ hasText: /máximo 64 caracteres; tiene 70.*Contacta al administrador/ }).count() === 1);
       await uuidIn.fill('Folio en trámite'); await leave();
-      check('sin FU1 · acento: señala el carácter y la migración FU1', await form.getByRole('alert').filter({ hasText: /revisa: «á».*FU1/ }).count() === 1);
+      check('sin FU1 · acento: señala el carácter y la migración FU1', await form.getByRole('alert').filter({ hasText: /revisa: «á».*Contacta al administrador/ }).count() === 1);
     }
     await uuidIn.fill(''); await leave();
     check('UUID vacío: sin error (es opcional) y vuelve la ayuda', await form.getByRole('alert').count() === 0 && (await uuidHint.innerText()).includes('Captura libre'));
@@ -261,7 +261,7 @@ const money = (v, c) => `$${new Intl.NumberFormat('es-MX', { minimumFractionDigi
     await form.getByRole('button', { name: /Guardar factura/ }).click();
     await page.getByTestId('invoice-save-msg').filter({ hasText: 'No se confirmó el guardado' }).waitFor();
     const nm = flat(await page.getByTestId('invoice-save-msg').innerText());
-    check('Guardar envía el POST real (aquí abortado por la prueba): sin respuesta → reintentar sin duplicar', nm.includes('No se confirmó el guardado (sin respuesta del servidor)') && writes.includes('POST /api/v1/invoices'), nm);
+    check('Guardar envía el POST real (aquí abortado por la prueba): sin respuesta → reintentar sin duplicar', nm.includes('No se confirmó el guardado (sin respuesta del sistema)') && writes.includes('POST /api/v1/invoices'), nm);
     check('tras el corte el formulario conserva lo capturado (no se bloquea)', await iv('Número de factura') === 'QA-E2E-1058' && await form.getByRole('button', { name: /Guardar factura/ }).isEnabled());
     } else check('sin requisiciones listas en la base sintética: no se intenta el POST', true);
     postTried = !!ready;

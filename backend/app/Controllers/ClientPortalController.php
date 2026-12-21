@@ -190,7 +190,7 @@ final class ClientPortalController extends BaseController
         } catch (Throwable $e) {
             log_message('error', 'SupplyFlow client portal logout failed: ' . get_class($e));
             setcookie(self::COOKIE, '', $this->cookieOptions(time() - 3600));
-            return $this->fail(503, 'PORTAL_NOT_AVAILABLE', 'No se pudo cerrar la sesión en el servidor; la cookie se borró de este navegador.');
+            return $this->fail(503, 'PORTAL_NOT_AVAILABLE', 'No fue posible cerrar la sesión en el sistema; se cerró en este navegador.');
         }
         setcookie(self::COOKIE, '', $this->cookieOptions(time() - 3600));
         return $this->reply(200, ['status' => 'signed_out']);

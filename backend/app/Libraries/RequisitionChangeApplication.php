@@ -33,7 +33,7 @@ final class RequisitionChangeApplication
             $schema=(int)($change['snapshot_schema_version']??0);
             $isAdd=($change['target_kind']??null)==='item' && ($change['change_kind']??null)==='add';
             if(($schema!==1 && $schema!==2) || ($schema===2)!==$isAdd || ($change['resolution_status']??null)!=='proposed')
-                throw new RequisitionChangeConflict('BAD_SNAPSHOT','El cambio no es una propuesta R3A/R3C intacta.');
+                throw new RequisitionChangeConflict('BAD_SNAPSHOT','El cambio no coincide con la propuesta registrada.');
             $prior=json_decode((string)($change['before_snapshot']??''),true);
             $next=json_decode((string)($change['after_snapshot']??''),true);
             if(!is_array($prior)||!is_array($next)||array_is_list($prior)||array_is_list($next))

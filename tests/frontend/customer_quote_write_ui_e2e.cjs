@@ -130,7 +130,7 @@ const fmt = n => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, m
     check('el navegador no envía precios, totales ni estatus', p2 && !/unit_price|subtotal|"total|status|cost/.test(JSON.stringify(p2.body)) && p2.body.requisition_id === req.id && p2.body.lines.length === 2, JSON.stringify(p2 && p2.body).slice(0, 300));
     check('el servidor recalcula el mismo total que la tarjeta', Math.abs(Number(out.total) - t.total) < 0.005, `${out.total} vs ${t.total}`);
     await page.locator('[data-testid="cq-result"][data-kind="ok"]').waitFor();
-    check('mensaje: guardada como borrador interno, no enviada', flat(await page.getByTestId('cq-result').innerText()).includes(`${out.folio} (Rev. 0) guardada en MariaDB como borrador interno`) && flat(await page.getByTestId('cq-result').innerText()).includes('No se envió a revisión ni al cliente'));
+    check('mensaje: guardada como borrador interno, no enviada', flat(await page.getByTestId('cq-result').innerText()).includes(`${out.folio} (Rev. 0) guardada correctamente como borrador interno`) && flat(await page.getByTestId('cq-result').innerText()).includes('No se envió a revisión ni al cliente'));
     // 2) Se reabre como borrador editable (versión 1).
     await page.getByTestId('cq-edit-banner').waitFor();
     await page.locator(`select[aria-label="Requisición del cliente"] option[value="${req.id}"][data-kind="draft"]`).waitFor({ state: 'attached' });
@@ -154,7 +154,7 @@ const fmt = n => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, m
     const t2 = cq.cqTotals(priced.map((l, i) => (i ? { ...l, margin: '25' } : l)), f);
     check('edición: PUT con If-Match "1" → 200 versión 2, total recalculado', ur.status() === 200 && put1.headers['if-match'] === '"1"' && uo.version === 2 && Math.abs(Number(uo.total) - t2.total) < 0.005 && !('requisition_id' in put1.body), JSON.stringify(uo));
     await page.locator('[data-testid="cq-edit-banner"]', { hasText: 'versión 2' }).waitFor();
-    check('mensaje de borrador actualizado', flat(await page.getByTestId('cq-result').innerText()).includes(`Borrador ${out.folio} (Rev. 0) actualizado en MariaDB`));
+    check('mensaje de borrador actualizado', flat(await page.getByTestId('cq-result').innerText()).includes(`Borrador ${out.folio} (Rev. 0) actualizado correctamente`));
     const draft = await api(`/api/v1/quotes/customer-quotes/${out.id}/draft`);
     check('GET …/draft: margen 25 en la partida 2, total del servidor', draft.item.version === 2 && Number(draft.items.find(i => Number(i.line_number) === 2).margin) === 25 && Math.abs(Number(draft.item.total_amount) - t2.total) < 0.005);
 

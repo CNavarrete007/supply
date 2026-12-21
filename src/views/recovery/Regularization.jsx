@@ -50,8 +50,8 @@ export class Regularization extends React.Component {
   async file(event) {
     const file = event.target.files?.[0]; event.target.value = '';
     if (!file || this.state.pending) return;
-    if (file.size > REG_FILE_LIMIT) { this.setState({ error: 'Límite técnico de este piloto local: 8 MiB por archivo. No se cambió una regla del original.' }); return; }
-    if (!REG_FILE_TYPES.includes(file.type)) { this.setState({ error: 'Selecciona un PDF o una imagen PNG, JPEG o WebP. DOC/DOCX siguen pendientes de un contrato de almacenamiento revisado.' }); return; }
+    if (file.size > REG_FILE_LIMIT) { this.setState({ error: 'El archivo supera el límite de 8 MiB. Selecciona un archivo más pequeño.' }); return; }
+    if (!REG_FILE_TYPES.includes(file.type)) { this.setState({ error: 'Selecciona un PDF o una imagen PNG, JPEG o WebP (por ahora no se admiten DOC/DOCX).' }); return; }
     this.setState({ busy: true });
     try {
       const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.onerror = () => reject(new Error('No se pudo leer el archivo.')); r.readAsDataURL(file); });
@@ -97,7 +97,7 @@ export class Regularization extends React.Component {
         <div className="field"><label>Fecha de recepción / validación</label><div>{reg.date}</div></div>
         <div className="field span2"><label>Folio / referencia documental</label><div style={{ overflowWrap: 'anywhere' }}>{reg.reference}</div></div>
         {reg.notes && <div className="field span2"><label>Observaciones</label><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reg.notes}</div></div>}
-        <div className="field span2"><label>Evidencia de regularización</label>{ev ? <div style={{ overflowWrap: 'anywhere' }}>{ev.name} · {fileSize(ev.size)} · SHA-256 {String(ev.sha256 || '').slice(0, 12)}… <a href={regularizationDocumentUrl(row.id)} download>⬇️ Descargar evidencia</a></div> : <div>Sin archivo: base contractual registrada por referencia.</div>}</div>
+        <div className="field span2"><label>Evidencia de regularización</label>{ev ? <div style={{ overflowWrap: 'anywhere' }}>{ev.name} · {fileSize(ev.size)} <a href={regularizationDocumentUrl(row.id)} download>⬇️ Descargar evidencia</a></div> : <div>Sin archivo: base contractual registrada por referencia.</div>}</div>
         {reg.regularized_at_utc && <div className="field span2"><label>Registrada (UTC)</label><div>{reg.regularized_at_utc}</div></div>}
       </div>
       <p className="sf-prov179-small" style={{ marginTop: 8 }}>Evidencia documentada en SupplyFlow con auditoría; no equivale a una confirmación externa del cliente.</p>
@@ -117,14 +117,14 @@ export class Regularization extends React.Component {
             <label htmlFor="reg-file">Evidencia de regularización</label>
             <input id="reg-file" type="file" accept={REG_FILE_TYPES.join(',')} onChange={e => this.file(e)} style={{ marginTop: 6 }} />
             <div className="sf-prov179-small" data-testid="reg-file-summary" style={{ marginTop: 6 }}>{f.evidence ? `${f.evidence.name} · ${fileSize(f.evidence.size)}` : 'Sin archivo seleccionado.'}{f.method === 'contract' ? ' Opcional para Contrato / Call-off vigente.' : ''}</div>
-            <div className="sf-prov179-small">PDF, PNG, JPEG o WebP · máx. 8 MiB · almacenamiento privado con huella SHA-256.</div>
+            <div className="sf-prov179-small">PDF, PNG, JPEG o WebP · máx. 8 MiB · almacenamiento privado.</div>
             <div className="toolbar" style={{ margin: '8px 0 0' }}><button type="button" className="btn sm ghost" disabled={!s.fileUrl} onClick={() => window.open(s.fileUrl, '_blank', 'noopener,noreferrer')}>👁 Ver</button><button type="button" className="btn sm danger" disabled={!f.evidence} onClick={this.removeFile}>Quitar</button></div>
           </div>
         </div>
         {mismatch && <div className="sf-prov179-banner warn">El expediente requería requisición formal. Con este método quedará como <b>Regularizada · Evidencia alternativa</b>.</div>}
         <div className="sf-prov179-banner warn" data-testid="reg-control"><b>Control:</b> {CONTROL}</div>
       </fieldset>
-      {s.pending && <div className="note warn" style={{ marginTop: 12 }}>Solicitud protegida: se reintentará exactamente el mismo contenido (clave {s.pending.key.slice(0, 8)}…). La captura queda bloqueada hasta obtener un resultado definitivo.</div>}
+      {s.pending && <div className="note warn" style={{ marginTop: 12 }}>Solicitud protegida: se reintentará exactamente el mismo contenido, sin duplicarlo. La captura queda bloqueada hasta obtener un resultado definitivo.</div>}
       <div className="sf-prov179-modal-foot" style={{ margin: '16px -20px -18px' }}>
         <button type="button" className="btn light" onClick={this.close} disabled={s.busy}>Cancelar</button>
         <button type="submit" className="btn primary" disabled={s.busy}>{s.busy ? 'Registrando…' : s.pending ? '🔁 Reintentar registro' : '💾 Cerrar regularización'}</button>
@@ -140,7 +140,7 @@ export class Regularization extends React.Component {
         <div className="sf-prov179-modal-body">
           {s.error && <div className="note danger" role="alert" style={{ marginBottom: 12 }}>{s.error}</div>}
           {s.notice && <div className="note ok" role="status" style={{ marginBottom: 12 }}>{s.notice}</div>}
-          {s.loading ? <p className="sf-prov179-small">Consultando estado vigente en MariaDB…</p>
+          {s.loading ? <p className="sf-prov179-small">Cargando el estado vigente…</p>
             : !s.detail ? <div className="toolbar"><button className="btn ghost" type="button" onClick={() => this.openRow(row)}>Reintentar</button></div>
             : reg ? this.renderDone(row, reg)
             : !s.detail.is_provisional ? <div className="note">El expediente no es provisional; no requiere regularización.</div>

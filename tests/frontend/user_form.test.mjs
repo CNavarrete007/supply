@@ -139,17 +139,18 @@ test('nuevo Master Admin: la casilla «persona distinta» de la ficha es obligat
 });
 
 test('mensajes del guardado sin contraseñas', () => {
-  assert.match(saveError(0, null, 'Failed to fetch')[1], /MISMA operación/);
+  assert.match(saveError(0, null, 'Failed to fetch')[1], /MISMA operación/); assert.match(saveError(0, null, 'Failed to fetch')[1], /sin respuesta del sistema/); assert.doesNotMatch(saveError(0, null, 'Failed to fetch')[1], /Failed to fetch/);
   assert.match(saveError(403, 'REAUTH_FAILED', '')[1], /no es correcta/);
   assert.equal(saveError(412, 'STALE_VERSION', '')[0], 'warn');
-  assert.match(saveError(503, 'USERADMIN_GRANTS_INCOMPLETE', 'Faltan permisos.')[1], /ALTA_USUARIOS\.md/);
+  assert.equal(saveError(503, 'USERADMIN_GRANTS_INCOMPLETE', 'No disponible por un problema de configuración.')[1], 'No disponible por un problema de configuración.', 'sin rutas de documentación (21 dic 2026)');
+  assert.match(saveError(503, 'USERADMIN_NOT_PROVISIONED', '')[1], /contacta al administrador del sistema/i);
   assert.equal(saveError(409, 'EMAIL_TAKEN', 'Ya existe un usuario con ese correo.')[1], 'Ya existe un usuario con ese correo.');
   const done = saveDone({ action: 'create', name: 'Valeria', email: 'v@x.invalid', access_enabled: true, temporary_password_set: true, temporary_password_expires_at: '2026-12-12T20:00:00Z', sessions_revoked: 0 });
-  assert.match(done, /Usuario registrado en MariaDB/); assert.match(done, /Contraseña temporal registrada/);
+  assert.match(done, /Usuario registrado correctamente/); assert.match(done, /Contraseña temporal registrada/);
   assert.match(saveDone({ action: 'update', name: 'V', version: 3, sessions_revoked: 2, replayed: true }), /versión 3.*2 sesión.*no se duplicó/);
   const perm = saveDone({ action: 'create', name: 'Valeria', email: 'v@x.invalid', access_enabled: true, credential_mode: 'permanent', temporary_password_set: false, sessions_revoked: 0 });
   assert.match(perm, /Contraseña definitiva registrada: la persona ya puede iniciar sesión con ella/); assert.doesNotMatch(perm, /temporal/);
-  assert.match(saveDone({ action: 'update', name: 'V', version: 4 }, false, ['puesto', 'empresa / contratista']), /^Cambios guardados en MariaDB: V \(versión 4\): puesto, empresa \/ contratista\.$/, 'guardado directo: lista lo guardado');
+  assert.match(saveDone({ action: 'update', name: 'V', version: 4 }, false, ['puesto', 'empresa / contratista']), /^Cambios guardados correctamente: V \(versión 4\): puesto, empresa \/ contratista\.$/, 'guardado directo: lista lo guardado');
 });
 
 // Empresa / contratista (U1, 10 dic 2026).
@@ -182,18 +183,20 @@ test('empresa U2: la organización es la primera opción, con su nombre, y se pu
 test('empresa U2: sin la migración o sin su permiso la organización no se puede elegir (y se explica)', () => {
   const pre = companyControl({ ...CAT, organization_option: { enabled: false, code: 'U2_MIGRATION_REQUIRED', migration: 'U2_PENDING' } }, 'U1_APPLIED', B, A);
   assert.equal(pre.enabled, true, 'las empresas registradas siguen disponibles');
-  assert.equal(pre.options[0].disabled, true); assert.match(pre.options[0].name, /requiere U2/); assert.match(pre.organization.reason, /migración U2/);
+  assert.equal(pre.options[0].disabled, true); assert.match(pre.options[0].name, /requiere actualización/); assert.match(pre.organization.reason, /actualización del sistema/);
+  assert.doesNotMatch(pre.options[0].name + pre.organization.reason, /U2|migraci|docs\//);
   const r = validateUser({ ...fromUser(B, ROLES), company: 'org' }, { users: USERS, editing: B, original: fromUser(B, ROLES), roles: ROLES, company: pre });
-  assert.match(r.errors.company, /migración U2/);
+  assert.match(r.errors.company, /actualización del sistema/);
   const grants = companyControl({ ...CAT, organization_option: { enabled: false, code: 'USERADMIN_GRANTS_INCOMPLETE', migration: 'U2_APPLIED' } }, 'U1_APPLIED', B, A);
-  assert.match(grants.options[0].reason, /useradmin-db-tools provision/);
+  assert.match(grants.options[0].reason, /problema de configuración/); assert.doesNotMatch(grants.options[0].reason, /useradmin|provision/);
   assert.equal(companyControl(CAT, 'U1_APPLIED', { ...B, company: { id: 'org', kind: 'organization' } }, A).options[0].disabled, false, 'la asignación actual se conserva');
 });
 
 test('empresa: estados que impiden cambiarla', () => {
-  assert.match(companyControl({ ...CAT, enabled: false, code: 'U1_MIGRATION_REQUIRED' }, 'U1_PENDING', B, A).reason, /migración U1/);
-  assert.match(companyControl({ ...CAT, enabled: false, code: 'C1_MIGRATION_REQUIRED', items: [] }, 'C1_PENDING', B, A).reason, /migración C1/);
-  assert.match(companyControl({ ...CAT, enabled: false, code: 'USERADMIN_GRANTS_INCOMPLETE' }, 'U1_APPLIED', B, A).reason, /useradmin-db-tools provision/);
+  assert.match(companyControl({ ...CAT, enabled: false, code: 'U1_MIGRATION_REQUIRED' }, 'U1_PENDING', B, A).reason, /actualización del sistema/);
+  assert.match(companyControl({ ...CAT, enabled: false, code: 'C1_MIGRATION_REQUIRED', items: [] }, 'C1_PENDING', B, A).reason, /actualización del sistema.*uso general/);
+  assert.match(companyControl({ ...CAT, enabled: false, code: 'USERADMIN_GRANTS_INCOMPLETE' }, 'U1_APPLIED', B, A).reason, /problema de configuración/);
+  for (const code of ['U1_MIGRATION_REQUIRED', 'C1_MIGRATION_REQUIRED', 'USERADMIN_GRANTS_INCOMPLETE']) assert.doesNotMatch(companyControl({ ...CAT, enabled: false, code }, 'U1_APPLIED', B, A).reason, /MariaDB|migraci|U1|C1|useradmin|docs\//);
   assert.equal(companyControl(null, 'U1_APPLIED', B, A).enabled, false, 'sin catálogo');
   assert.match(companyControl(CAT, 'UNAVAILABLE', B, A).reason, /recarga/, 'no se leyó la empresa de cada usuario');
   assert.match(companyControl(CAT, 'U1_APPLIED', { ...A, id: 'me' }, { public_id: 'me' }).reason, /otro Master Admin/, 'propia cuenta');
@@ -210,7 +213,7 @@ test('empresa: carga, cambios, validación y payload (solo se envía si cambia)'
   assert.match(validateUser({ ...o, company: CI }, { users: USERS, editing: B, original: o, roles: ROLES, company: ctl }).errors.company, /inactiva/);
   assert.match(validateUser({ ...o, company: '44444444-4444-4444-8444-444444444444' }, { users: USERS, editing: B, original: o, roles: ROLES, company: ctl }).errors.company, /ya no está registrada/);
   const off = companyControl({ ...CAT, enabled: false, code: 'U1_MIGRATION_REQUIRED' }, 'U1_PENDING', B, A);
-  assert.match(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, roles: ROLES, company: off }).errors.company, /migración U1/);
+  assert.match(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, roles: ROLES, company: off }).errors.company, /actualización del sistema/);
   assert.equal(validateUser(o, { users: USERS, editing: B, original: o, roles: ROLES, company: off }).errors.company, undefined, 'sin cambio no se valida');
   const me = { public_id: 'b' };
   assert.match(validateUser({ ...o, company: CB }, { users: USERS, editing: B, original: o, me, roles: ROLES }).errors.self, /solo puedes cambiar nombre/, 'propia cuenta');

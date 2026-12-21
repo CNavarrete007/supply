@@ -168,7 +168,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
       setLogoFile(file); setLogoNext({ data: c.dataUrl, name: c.name }); setLogoRemoved(false);
       setPreview(URL.createObjectURL(file));
       notify(isEs ? 'Identidad Visual' : 'Visual Identity', editing
-        ? (isEs ? `Imagen "${file.name}" lista. Se guarda en MariaDB con «Guardar contratista y logotipo».` : `Image "${file.name}" ready. It is saved with "Save Contractor & Logo".`)
+        ? (isEs ? `Imagen "${file.name}" lista. Se guarda con «Guardar contratista y logotipo».` : `Image "${file.name}" ready. It is saved with "Save Contractor & Logo".`)
         : (isEs ? `Imagen "${file.name}" vinculada a la captura.` : `Image "${file.name}" linked to the entry.`));
     } catch (err) {
       if (token !== logoToken.current) return;
@@ -229,13 +229,13 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
     const payload = companyPayload(formData, logoNext || (logoRemoved ? { remove: true } : null));
     const sig = JSON.stringify([editing ? editing.id : 'new', editing ? editing.version : 0, payload]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
-    setSaving(true); setFormMsg(['info', tx('Guardando en MariaDB…', 'Saving to MariaDB…')]);
+    setSaving(true); setFormMsg(['info', tx('Guardando…', 'Saving…')]);
     let res;
     try {
       res = editing ? await saveCompany({ id: editing.id, version: editing.version, payload, key: pending.current.key })
         : await createCompany({ payload, key: pending.current.key });
     } catch (err) {
-      res = { ok: false, status: 0, data: { error: { message: tx('sin conexión con la API', 'no connection to the API') } } };
+      res = { ok: false, status: 0, data: { error: { message: tx('sin conexión con el sistema', 'no connection to the system') } } };
     } finally { setSaving(false); }
     if (res.ok) {
       pending.current = null;
@@ -325,12 +325,12 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   {editing
-                    ? (isEs ? 'Editando los datos de tu empresa registrados en MariaDB. Al guardar se actualiza el registro y vuelves a la matriz.' : 'Editing your company data stored in MariaDB. Saving updates the record and returns to the matrix.')
-                    : (isEs ? 'Registro de una empresa contratista nueva: al guardar se registra en MariaDB y pasa a la matriz. Para actualizar una empresa existente, ábrela con EDITAR en la matriz.' : 'New contractor company: saving registers it in MariaDB and moves it to the matrix. To update an existing company, open it with EDIT in the matrix.')}
+                    ? (isEs ? 'Editando los datos registrados de tu empresa. Al guardar se actualiza el registro y vuelves a la matriz.' : 'Editing your company data. Saving updates the record and returns to the matrix.')
+                    : (isEs ? 'Registro de una empresa contratista nueva: al guardar se registra y pasa a la matriz. Para actualizar una empresa existente, ábrela con EDITAR en la matriz.' : 'New contractor company: saving registers it and moves it to the matrix. To update an existing company, open it with EDIT in the matrix.')}
                 </p>
               </div>
               <span data-testid="company-mode" className={`px-3 py-1 font-bold text-[10px] rounded-full border ${editing ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-100'}`}>
-                {editing ? (isEs ? 'Editando · MariaDB' : 'Editing · MariaDB') : (isEs ? 'Captura disponible' : 'Data Entry Available')}
+                {editing ? (isEs ? 'Editando' : 'Editing') : (isEs ? 'Captura disponible' : 'Data Entry Available')}
               </span>
             </div>
 
@@ -343,8 +343,8 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
               </span>
               <span className="font-medium">
                 {isEs
-                  ? 'Sus datos y logotipo se guardan en MariaDB. Los formatos impresos (órdenes de compra, cotizaciones, entregas y reportes) todavía usan la identidad institucional fija de Grupo Gerez.'
-                  : 'Its data and logo are saved to MariaDB. Printed formats (purchase orders, quotes, deliveries and reports) still use the fixed Grupo Gerez institutional identity.'}
+                  ? 'Sus datos y logotipo se guardan en el sistema. Los formatos impresos (órdenes de compra, cotizaciones, entregas y reportes) todavía usan la identidad institucional fija de Grupo Gerez.'
+                  : 'Its data and logo are saved in the system. Printed formats (purchase orders, quotes, deliveries and reports) still use the fixed Grupo Gerez institutional identity.'}
               </span>
             </div>
 
@@ -525,7 +525,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
               {STATUS_FILTERS.map(([v, es, en]) => <option key={v} value={v}>{isEs ? es : en}</option>)}
             </select>
 
-            {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+            {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando contratistas…', 'Loading contractors…')}</p>}
             {list.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{list.error.message}</p>}
             {actMsg && <p role="status" data-testid="contractors-msg" className="flex items-start gap-2 p-3 rounded-xl border text-xs bg-blue-50 border-blue-200 text-blue-900">{actMsg}</p>}
 
@@ -541,7 +541,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                   {items.map(c => { const v = contractorRow(c, !isEs); return (
                     <tr key={c.id} data-testid="contractor-row" className="align-top hover:bg-slate-50/60">
                       <td className="p-3"><div className="w-20 h-16 rounded-xl border border-slate-200 bg-white flex items-center justify-center p-1.5" title={v.logo.note}><RowLogo key={`${c.id}:${c.version}`} c={c} fallback={v.logo.src} alt={`${tx('Logotipo', 'Logo')} ${v.name}`} /></div></td>
-                      <td className="p-3 min-w-[170px]"><div className="font-black text-slate-900 text-xs leading-snug">{v.name}</div>{v.registered && <div data-testid="contractor-registered" className="text-[9.5px] text-amber-700 mt-1">{tx('Razón social registrada en MariaDB', 'Legal name recorded in MariaDB')}: {v.registered}</div>}<div className="text-[9.5px] text-slate-500 mt-1">{v.logo.note}</div></td>
+                      <td className="p-3 min-w-[170px]"><div className="font-black text-slate-900 text-xs leading-snug">{v.name}</div>{v.registered && <div data-testid="contractor-registered" className="text-[9.5px] text-amber-700 mt-1">{tx('Razón social registrada', 'Recorded legal name')}: {v.registered}</div>}<div className="text-[9.5px] text-slate-500 mt-1">{v.logo.note}</div></td>
                       <td className="p-3 font-medium text-slate-700 whitespace-nowrap">{v.taxId}</td>
                       <td className="p-3 text-slate-700 min-w-[150px]"><div>{v.phone || '—'}</div><div className="text-[10px] text-slate-500 break-all">{v.email || '—'}</div></td>
                       <td className="p-3 text-slate-700 min-w-[200px] max-w-[260px]">{v.address}</td>
@@ -559,7 +559,7 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                 </tbody>
               </table>
             </div>
-            <p className="text-[10px] text-slate-400 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0" />{tx('Fuente: MariaDB (organización de la sesión y empresas contratistas registradas). EDITAR guarda los datos y el logotipo de la empresa; «Guardar contratista» registra empresas nuevas. Activar o eliminar contratistas son escrituras bloqueadas hasta su autorización; el personal de cada empresa se asigna en Usuarios y roles.', 'Source: MariaDB (session organization and registered contractor companies). EDIT saves company data and logo; "Save contractor" registers new companies. Activating or deleting contractors are writes blocked until authorized; the staff of each company is assigned in Users and roles.')}</p>
+            <p className="text-[10px] text-slate-400 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0" />{tx('Contratistas: la organización de la sesión y las empresas contratistas registradas. EDITAR guarda los datos y el logotipo de la empresa; «Guardar contratista» registra empresas nuevas. Activar o eliminar contratistas siguen bloqueados hasta su autorización; el personal de cada empresa se asigna en Usuarios y roles.', 'Contractors: the session organization and the registered contractor companies. EDIT saves company data and logo; "Save contractor" registers new companies. Activating or deleting contractors remains blocked until authorized; the staff of each company is assigned in Users and roles.')}</p>
 
             {delDlg && <div role="dialog" aria-modal="true" aria-label={tx('Eliminar contratista', 'Delete contractor')} className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={() => setDelDlg(null)}>
               <div className="bg-white rounded-2xl w-full max-w-lg p-5 space-y-3" onClick={e => e.stopPropagation()}>
@@ -573,16 +573,16 @@ export function Contractors({ onNavigate = () => {}, onNotify, lang = 'es' }) {
               <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center justify-between gap-3 p-4 border-b border-slate-100"><div className="min-w-0"><h3 className="text-sm font-black text-slate-900">{tx('Personal / contactos', 'Personnel / contacts')} · {displayName(staff.contractor)}</h3><p className="text-[11px] text-slate-500" data-testid="contractor-personnel-note">{staff.data?.by_company
                   ? (staff.contractor?.kind === 'company'
-                    ? tx('Personas asignadas a esta empresa en Usuarios y roles (campo «Empresa / contratista»), MariaDB. El acceso proviene de su usuario del sistema.', 'People assigned to this company in Users and roles ("Company / contractor" field), MariaDB. Access comes from their system user.')
+                    ? tx('Personas asignadas a esta empresa en Usuarios y roles (campo «Empresa / contratista»). El acceso proviene de su usuario del sistema.', 'People assigned to this company in Users and roles ("Company / contractor" field). Access comes from their system user.')
                     : staff.data?.by_organization
-                      ? tx(`Personas asignadas a ${displayName(staff.contractor)} en Usuarios y roles (campo «Empresa / contratista») y su responsable, MariaDB.${staff.data?.general_use ? ` ${staff.data.general_use} persona(s) en «Sin empresa específica / uso general» no aparecen aquí: asígnalas en Usuarios y roles.` : ''} El acceso proviene de su usuario del sistema.`,
-                        `People assigned to ${displayName(staff.contractor)} in Users and roles ("Company / contractor" field) and its responsible person, MariaDB.${staff.data?.general_use ? ` ${staff.data.general_use} person(s) in "No specific company / general use" are not listed here: assign them in Users and roles.` : ''} Access comes from their system user.`)
-                      : tx('Personal del contratista activo en uso general (sin otra empresa asignada) y su responsable, MariaDB. El acceso proviene de su usuario del sistema.', 'Staff of the active contractor in general use (no other company assigned) and its responsible person, MariaDB. Access comes from their system user.'))
+                      ? tx(`Personas asignadas a ${displayName(staff.contractor)} en Usuarios y roles (campo «Empresa / contratista») y su responsable.${staff.data?.general_use ? ` ${staff.data.general_use} persona(s) en «Sin empresa específica / uso general» no aparecen aquí: asígnalas en Usuarios y roles.` : ''} El acceso proviene de su usuario del sistema.`,
+                        `People assigned to ${displayName(staff.contractor)} in Users and roles ("Company / contractor" field) and its responsible person.${staff.data?.general_use ? ` ${staff.data.general_use} person(s) in "No specific company / general use" are not listed here: assign them in Users and roles.` : ''} Access comes from their system user.`)
+                      : tx('Personal del contratista activo en uso general (sin otra empresa asignada) y su responsable. El acceso proviene de su usuario del sistema.', 'Staff of the active contractor in general use (no other company assigned) and its responsible person. Access comes from their system user.'))
                   : staff.contractor?.kind === 'company'
-                    ? tx('Sin la migración U1 las empresas registradas aún no tienen personal propio en SupplyFlow (docs/usuarios/EMPRESA_CONTRATISTA.md).', 'Without the U1 migration registered companies have no staff of their own in SupplyFlow yet.')
-                    : tx('Personas registradas en la organización (MariaDB). El acceso proviene de su usuario del sistema.', 'People registered in the organization (MariaDB). Access comes from their system user.')}</p></div><button type="button" aria-label={tx('Cerrar personal', 'Close personnel')} onClick={() => setStaff(null)} className="p-1.5 rounded-lg hover:bg-slate-100"><X className="w-4 h-4" /></button></div>
+                    ? tx('Las empresas registradas aún no tienen personal propio en SupplyFlow: esta opción requiere una actualización del sistema. Contacta al administrador del sistema.', 'Registered companies have no staff of their own in SupplyFlow yet: this option requires a system update. Contact the system administrator.')
+                    : tx('Personas registradas en la organización. El acceso proviene de su usuario del sistema.', 'People registered in the organization. Access comes from their system user.')}</p></div><button type="button" aria-label={tx('Cerrar personal', 'Close personnel')} onClick={() => setStaff(null)} className="p-1.5 rounded-lg hover:bg-slate-100"><X className="w-4 h-4" /></button></div>
                 <div className="p-4 overflow-auto space-y-3">
-                  {staff.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+                  {staff.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando personal…', 'Loading personnel…')}</p>}
                   {staff.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{staff.error.message}</p>}
                   {staff.data && <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full text-left text-[11px] min-w-[720px]" data-testid="contractor-personnel"><thead><tr className="bg-slate-50 text-[10px] font-black uppercase text-slate-600">{[tx('Nombre', 'Name'), tx('Puesto', 'Position'), tx('Correo', 'Email'), tx('Teléfono', 'Phone'), tx('Roles', 'Roles'), tx('Estado', 'State'), tx('Acceso', 'Access')].map(h => <th key={h} className="p-2.5 whitespace-nowrap">{h}</th>)}</tr></thead>
                     <tbody className="divide-y divide-slate-100">{staff.data.items.map(p => { const r = personRow(p, !isEs); return <tr key={p.id}><td className="p-2.5 font-bold text-slate-900">{r.name}{r.responsible && <span className="ml-1.5">{chip({ text: tx('Responsable', 'Manager'), tone: 'green' })}</span>}</td><td className="p-2.5">{r.position}</td><td className="p-2.5 break-all">{r.email}</td><td className="p-2.5">{r.phone}</td><td className="p-2.5">{r.roles}</td><td className="p-2.5">{chip(r.active)}</td><td className="p-2.5">{chip(r.access)}</td></tr>; })}

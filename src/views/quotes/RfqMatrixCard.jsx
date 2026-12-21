@@ -118,7 +118,7 @@ export function RfqMatrixCard({ en = false, notify, onNewRfq, docLang = 'es', on
         <div className="relative flex-1 text-sm font-medium"><Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" /><input type="search" aria-label={tx('Buscar contacto de compras', 'Search purchasing contact')} value={cq} onChange={e => setCq(e.target.value)} maxLength={120} placeholder={tx('Buscar contacto de compras, correo o teléfono...', 'Search purchasing contact, e-mail or phone...')} className="w-full pl-10 pr-3.5 py-3 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-purple-500" /></div>
         <span data-testid="rfq-contact-count" className="self-end sm:self-center px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-[10px] font-black whitespace-nowrap">{tx(`${cards.length} de ${total} contactos`, `${cards.length} of ${total} contacts`)}</span>
       </div>
-      {contacts.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+      {contacts.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
       {contacts.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{contacts.error.message}</p>}
       {contacts.data && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
         {!cq && card(all, true)}
@@ -136,7 +136,7 @@ export function RfqMatrixCard({ en = false, notify, onNewRfq, docLang = 'es', on
           <span className="text-xs font-bold"><button type="button" onClick={close} aria-label={tx('Cerrar matriz', 'Close matrix')} className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200"><X className="w-4 h-4" /></button></span>
         </div>
       </div>
-      {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+      {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
       {list.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{list.error.message}</p>}
       <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-2xs">
         <table className="w-full text-left border-collapse min-w-[1100px]">
@@ -186,7 +186,7 @@ export function RfqMatrixCard({ en = false, notify, onNewRfq, docLang = 'es', on
         <div className="bg-[#1e4a7a] px-5 py-3 flex justify-between items-center shrink-0 gap-3"><h2 className="text-white font-bold text-sm truncate">{tx('Solicitud de cotización', 'Request for quotation')} · {rfq.data?.item?.folio || '…'} · {docEn ? 'English' : 'Español'}</h2>
           <div className="flex gap-2 text-xs font-bold"><button type="button" disabled={!rfq.data} onClick={print} className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-1.5 rounded flex items-center gap-1.5 disabled:opacity-50"><Printer className="w-3.5 h-3.5" />{tx('Imprimir PDF', 'Print PDF')}</button><button type="button" onClick={() => setRfqId('')} className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 rounded flex items-center gap-1.5"><X className="w-3.5 h-3.5" />{tx('Cerrar', 'Close')}</button></div></div>
         <div className="flex-1 overflow-hidden bg-slate-200/50 p-3 sm:p-6">
-          {rfq.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+          {rfq.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
           {rfq.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{rfq.error.message}</p>}
           {html && <iframe title={tx('Formato de RFQ', 'RFQ format')} srcDoc={html} sandbox="" className="w-full h-full rounded-lg border border-slate-200 bg-white" />}
         </div>

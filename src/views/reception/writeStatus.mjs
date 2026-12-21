@@ -10,31 +10,26 @@ export const RECEPTION_BLOCKING_CODES = ['RECEPTION_WRITE_NOT_PROVISIONED', 'REC
 export function receptionNotice(status, en = false) {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
-  const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
+  // Textos sin detalles técnicos (21 dic 2026, pedido del usuario); la causa (cuenta, permisos, carpeta) queda en `code`.
+  const admin = m('Contacta al administrador del sistema.', 'Contact the system administrator.');
   switch (status.code) {
     case 'RECEPTION_WRITE_NOT_PROVISIONED':
-      return { code: status.code, title: m('El guardado de Recepción y Entrega no está habilitado en este equipo', 'Saving Reception and Delivery is not enabled on this computer'),
-        text: m('La API se inició sin la cuenta de escritura de Recepción (overlay compose.supply-receptionwrite.yml y su secreto). Puedes capturar y validar, pero las recepciones, los formatos de entrega y sus fotografías no se guardarán en MariaDB.',
-          'The API was started without the Reception write account (compose.supply-receptionwrite.yml overlay and its secret). You can fill in and check the data, but receipts, delivery formats and their photos will not be saved to MariaDB.'),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${RECEPTION_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${RECEPTION_GUIDE} (backup first, with authorization).`) };
+      return { code: status.code, title: m('El guardado de Recepción y Entrega no está disponible en este equipo', 'Saving Reception and Delivery is not available on this computer'),
+        text: m('Puedes capturar y validar, pero las recepciones, los formatos de entrega y sus fotografías no se guardarán.', 'You can fill in and check the data, but receipts, delivery formats and their photos will not be saved.'),
+        action: m('Para habilitarlo, contacta al administrador del sistema.', 'Contact the system administrator to enable it.') };
     case 'RECEPTION_WRITE_ACCOUNT_REJECTED':
-      return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura de Recepción y Entrega', 'MariaDB rejected the Reception and Delivery write account'),
-        text: m('La cuenta supplyflow_receptionwrite_local no existe en esta base o su contraseña no coincide con el secreto. No se guardará nada.', 'The supplyflow_receptionwrite_local account does not exist in this database or its password does not match the secret. Nothing will be saved.'),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${RECEPTION_GUIDE}).`, `The administrator must run the account's provision and verify steps (${RECEPTION_GUIDE}).`) };
     case 'RECEPTION_WRITE_GRANTS_INCOMPLETE':
-      return { code: status.code, title: m('A la cuenta de escritura de Recepción y Entrega le faltan permisos', 'The Reception and Delivery write account is missing privileges'),
-        text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). Algunos guardados fallarán.`, `${missing.length} of ${status.expected_grants || '?'} privileges are missing. Some saves will fail.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${RECEPTION_GUIDE}).`, `The administrator must run provision again (${RECEPTION_GUIDE}).`) };
+      return { code: status.code, title: m('El guardado de Recepción y Entrega no está disponible por un problema de configuración', 'Saving Reception and Delivery is not available due to a configuration problem'),
+        text: m('No se guardará nada.', 'Nothing will be saved.'), action: admin };
     case 'RECEPTION_STORAGE_UNAVAILABLE':
       return { code: status.code, title: m('El almacenamiento privado de imágenes de Recepción no está disponible', 'The private image storage for Reception is unavailable'),
-        text: m('La API no puede escribir en su carpeta privada de fotografías y firmas. No se guardará nada.', 'The API cannot write to its private photo and signature folder. Nothing will be saved.'),
-        action: m(`El administrador debe revisar el volumen writable de la API (${RECEPTION_GUIDE}).`, `The administrator must check the API writable volume (${RECEPTION_GUIDE}).`) };
+        text: m('No se pueden guardar las fotografías ni las firmas. No se guardará nada.', 'Photos and signatures cannot be stored. Nothing will be saved.'), action: admin };
     case 'FORBIDDEN':
       return { code: status.code, title: m('Tu usuario no puede guardar en Recepción y Entrega', 'Your user cannot save in Reception and Delivery'),
         text: forbiddenText(status.message, roleDenied('consultar ni guardar en Recepción y Entrega', 'view or save in Reception and Delivery'), en), action: '' };
     default:
       return { code: status.code || 'RECEPTION_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Recepción y Entrega', 'Could not check whether Reception and Delivery can save'),
-        text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
+        text: m('No fue posible comprobar si el guardado está disponible. Si al guardar aparece un error, intenta de nuevo más tarde.', 'Could not check whether saving is available. If saving fails, please try again later.'), action: '' };
   }
 }
 
@@ -58,7 +53,7 @@ export function fieldOf(field) {
 export function receptionSaveError(status, body, en = false, who = 'reception') {
   const m = (es, e) => (en ? e : es);
   const code = body?.error?.code; const message = body?.error?.message; const { field, line } = fieldOf(body?.error?.field);
-  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the server). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del sistema). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the system). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.')
     : forbiddenText(message, who === 'delivery' ? roleDenied('registrar formatos de entrega', 'record delivery formats') : roleDenied('registrar recepciones', 'record receipts'), en) };
@@ -66,8 +61,8 @@ export function receptionSaveError(status, body, en = false, who = 'reception') 
   const cfg = receptionConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (code === 'BUSY' || code === 'IDEMPOTENCY_PENDING') return { kind: 'warn', text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };
   const refresh = ['LINE_EXCEEDS_OUTSTANDING', 'PO_FULLY_RECEIVED', 'LINE_UNKNOWN', 'BALANCE_EXCEEDED', 'COMPLETE_MISMATCH', 'NOT_CURRENT_VERSION', 'PO_CLOSED'].includes(code);
-  if ([404, 409, 422].includes(status)) return { kind: 'error', text: message || m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field.'), field, line, refresh };
-  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona el botón otra vez: se repite la misma operación sin duplicarla.`, 'The save was not confirmed. Press the button again.'), retry: true };
+  if ([404, 409, 422].includes(status)) return { kind: 'error', text: message || m('Revisa el campo marcado: el sistema no lo aceptó.', 'Check the highlighted field.'), field, line, refresh };
+  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del sistema'}). Presiona el botón otra vez: se repite la misma operación sin duplicarla.`, 'The save was not confirmed. Press the button again.'), retry: true };
 }
 
 /** Clave nueva para una operación (Idempotency-Key). */

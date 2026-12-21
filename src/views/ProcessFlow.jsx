@@ -528,10 +528,10 @@ export function ProcessFlow({ onNavigate = () => {}, onNotify, lang = 'es' }) {
         </div>
       </div>
 
-      {/* Estado de la lectura de MariaDB */}
+      {/* Estado de la lectura de los datos */}
       {load.status === 'loading' && (
         <div role="status" data-testid="pf-status" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-600">
-          ⏳ {isEs ? 'Calculando etapas e indicadores con los datos de MariaDB...' : 'Computing stages and indicators from MariaDB...'}
+          ⏳ {isEs ? 'Calculando etapas e indicadores...' : 'Computing stages and indicators...'}
         </div>
       )}
       {load.status === 'error' && (
@@ -1829,7 +1829,7 @@ export function ProcessFlow({ onNavigate = () => {}, onNotify, lang = 'es' }) {
                   <p className="p-3 text-xs text-slate-500 bg-slate-50 rounded-xl">{isEs ? 'Sin procesos abiertos en esta ruta.' : 'No open processes on this route.'}</p>
                 )}
                 {!ready && (
-                  <p className="p-3 text-xs text-slate-500 bg-slate-50 rounded-xl">{load.status === 'error' ? (isEs ? 'Sin datos: no se pudo leer MariaDB.' : 'No data: MariaDB could not be read.') : (isEs ? 'Cargando...' : 'Loading...')}</p>
+                  <p className="p-3 text-xs text-slate-500 bg-slate-50 rounded-xl">{load.status === 'error' ? (isEs ? 'Sin datos: no fue posible cargar la información.' : 'No data: the information could not be loaded.') : (isEs ? 'Cargando...' : 'Loading...')}</p>
                 )}
                 {bottlenecks.map((item, idx) => (
                   <div

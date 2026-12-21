@@ -43,7 +43,7 @@ final class RequisitionHistoryInput
             'requester_name', 'requester_email', 'budget', 'currency', 'description', 'notes', 'items']);
         $items = $v['items'] ?? null;
         if (! is_array($items) || ! array_is_list($items) || count($items) < 1 || count($items) > 1000) {
-            throw new InvalidArgumentException('Agrega al menos una partida desde el historial o captura una nueva. Límite técnico: 1000.');
+            throw new InvalidArgumentException('Agrega al menos una partida desde el historial o captura una nueva (máximo 1000).');
         }
         $rf1Items = [];
         $routes = [];

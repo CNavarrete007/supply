@@ -120,7 +120,7 @@ final class RequisitionRecoveryController extends BaseController
         if(!$this->csrf())return $this->fail(403,'CSRF_INVALID','Solicitud no autorizada.');
         if(!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Requisición no encontrada.');
         if(!str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')),'application/json'))return $this->fail(415,'JSON_REQUIRED','Se requiere JSON.');
-        if(strlen((string)$this->request->getBody())>12582912)return $this->fail(413,'PAYLOAD_TOO_LARGE','El límite técnico de evidencia es 8 MiB.');
+        if(strlen((string)$this->request->getBody())>12582912)return $this->fail(413,'PAYLOAD_TOO_LARGE','La evidencia supera el límite de 8 MiB.');
         $key=$this->request->getHeaderLine('Idempotency-Key');
         if(!RequisitionRecoveryInput::uuid($key))return $this->fail(422,'IDEMPOTENCY_REQUIRED','Falta identificador de solicitud.');
         if(!preg_match('/^"([1-9][0-9]{0,8})"$/D',$this->request->getHeaderLine('If-Match'),$m))
@@ -141,7 +141,7 @@ final class RequisitionRecoveryController extends BaseController
         if($f=$this->authorize(true))return $f;
         if(!$this->csrf())return $this->fail(403,'CSRF_INVALID','Solicitud no autorizada.');
         if(!str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')),'application/json'))return $this->fail(415,'JSON_REQUIRED','Se requiere JSON.');
-        if(strlen((string)$this->request->getBody())>2097152)return $this->fail(413,'PAYLOAD_TOO_LARGE','La solicitud excede el límite técnico.');
+        if(strlen((string)$this->request->getBody())>2097152)return $this->fail(413,'PAYLOAD_TOO_LARGE','La solicitud excede el tamaño permitido.');
         $key=$this->request->getHeaderLine('Idempotency-Key');
         if(!RequisitionRecoveryInput::uuid($key))return $this->fail(422,'IDEMPOTENCY_REQUIRED','Falta la identificación de la solicitud.');
         try{
@@ -162,7 +162,7 @@ final class RequisitionRecoveryController extends BaseController
         if(!$this->csrf())return $this->fail(403,'CSRF_INVALID','Solicitud no autorizada.');
         if($id!==null&&!RequisitionRecoveryInput::uuid($id))return $this->fail(404,'NOT_FOUND','Requisición no encontrada.');
         if(!str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')),'application/json'))return $this->fail(415,'JSON_REQUIRED','Se requiere JSON.');
-        if(strlen((string)$this->request->getBody())>12582912)return $this->fail(413,'PAYLOAD_TOO_LARGE','El límite técnico local del archivo es 8 MiB.');
+        if(strlen((string)$this->request->getBody())>12582912)return $this->fail(413,'PAYLOAD_TOO_LARGE','El archivo supera el límite de 8 MiB.');
         $key=$this->request->getHeaderLine('Idempotency-Key');
         if(!RequisitionRecoveryInput::uuid($key))return $this->fail(422,'IDEMPOTENCY_REQUIRED','Falta la identificación de la solicitud.');
         $version=null;

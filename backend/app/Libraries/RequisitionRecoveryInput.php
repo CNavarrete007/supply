@@ -71,7 +71,7 @@ final class RequisitionRecoveryInput
             'owner'=>$provisional?self::text($source['owner']??null,255):null,
         ];
         $items=$v['items']??null;
-        if (!is_array($items) || !array_is_list($items) || count($items)<1 || count($items)>1000) throw new InvalidArgumentException('Agrega al menos una partida. Límite técnico de este piloto: 1000.');
+        if (!is_array($items) || !array_is_list($items) || count($items)<1 || count($items)>1000) throw new InvalidArgumentException('Agrega al menos una partida (máximo 1000).');
         $lines=[];$seen=[];
         foreach($items as $item){
             if(!is_array($item)||array_is_list($item))throw new InvalidArgumentException('Partida inválida.');
@@ -89,7 +89,7 @@ final class RequisitionRecoveryInput
             }else{
                 self::keys($document,['name','data']);
                 $name=self::text($document['name']??null,500,true);
-                if(!is_string($document['data']??null)||strlen($document['data'])>ceil(self::FILE_LIMIT/3)*4)throw new InvalidArgumentException('El límite técnico local del adjunto es 8 MiB.');
+                if(!is_string($document['data']??null)||strlen($document['data'])>ceil(self::FILE_LIMIT/3)*4)throw new InvalidArgumentException('El adjunto supera el límite de 8 MiB.');
                 $bytes=base64_decode($document['data'],true);
                 if($bytes===false||strlen($bytes)<1||strlen($bytes)>self::FILE_LIMIT)throw new InvalidArgumentException('No se pudo leer el archivo.');
                 $mime=(new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);

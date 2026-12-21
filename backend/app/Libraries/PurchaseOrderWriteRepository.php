@@ -188,7 +188,7 @@ final class PurchaseOrderWriteRepository
         }
         $row = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=?', [$org, $actor, $endpoint, $digest]);
         if (! $row || ! hash_equals((string) $row['request_sha256'], $hash)) {
-            throw new PurchaseOrderConflict('IDEMPOTENCY_CONFLICT', 'La clave de solicitud ya se usó para otro contenido.');
+            throw new PurchaseOrderConflict('IDEMPOTENCY_CONFLICT', 'Ese envío ya se usó con otros datos. Vuelve a intentarlo para registrarlo como un envío nuevo.');
         }
         if ($row['state_code'] !== 'done') {
             throw new PurchaseOrderConflict('IDEMPOTENCY_PENDING', 'La operación sigue en proceso. Reintenta en unos segundos.');
@@ -504,7 +504,7 @@ final class PurchaseOrderWriteRepository
         $path = $this->root . '/' . $s['storage_key'];
         $bytes = $s['storage_backend'] === self::PO_STORAGE && ! str_contains((string) $s['storage_key'], '..') && is_file($path) ? file_get_contents($path) : false;
         if (! is_string($bytes) || strlen($bytes) !== (int) $s['size_bytes'] || ! hash_equals((string) $s['sha256'], hash('sha256', $bytes, true)) || ! hash_equals((string) $s['signature_sha256'], hash('sha256', $bytes, true))) {
-            throw new PurchaseOrderConflict('SIGNATURE_FILE_UNAVAILABLE', 'La imagen de la firma registrada no está disponible en este equipo o no coincide con su huella.', 409);
+            throw new PurchaseOrderConflict('SIGNATURE_FILE_UNAVAILABLE', 'La imagen de la firma registrada no está disponible en este equipo o no se pudo verificar.', 409);
         }
         $signer = json_decode((string) $s['signer_snapshot'], true) ?: [];
         $captured = json_decode((string) $s['capture_actor_snapshot'], true) ?: [];

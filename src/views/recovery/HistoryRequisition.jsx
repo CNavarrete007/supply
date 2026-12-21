@@ -80,7 +80,7 @@ export function HistoryRequisition({ clients = [], categories = [], onMatrix, on
     const data = historyPayload(form, lines);
     const sig = JSON.stringify(data);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
-    setSaving(true); setMsg({ tone: 'warn', text: 'Creando la requisición en MariaDB…' });
+    setSaving(true); setMsg({ tone: 'warn', text: 'Creando la requisición…' });
     try {
       const out = await createFromHistory({ data, key: pending.current.key });
       pending.current = null;
@@ -101,7 +101,7 @@ export function HistoryRequisition({ clients = [], categories = [], onMatrix, on
 
   const policyNote = () => {
     if (!form.client_id) return 'Selecciona un cliente para consultar su política de recompra.';
-    if (hist.status === 'loading') return 'Consultando política de recompra e historial en MariaDB…';
+    if (hist.status === 'loading') return 'Cargando la política de recompra y el historial…';
     if (hist.status === 'error') return hist.error;
     if (!policy) return '';
     const p = repeatPolicyView(policy), d = policyDefaults(policy, day);
@@ -174,7 +174,7 @@ export function HistoryRequisition({ clients = [], categories = [], onMatrix, on
       {!form.client_id ? <div className="sf-hist-empty">Selecciona un cliente.</div>
         : hist.status === 'loading' ? <div className="sf-hist-empty">Consultando historial…</div>
         : hist.status === 'error' ? <div className="sf-hist-empty">No se pudo consultar el historial.</div>
-        : !items.length ? <div className="sf-hist-empty wide" data-testid="hist-none">El cliente no tiene cotizaciones al cliente aprobadas en MariaDB. Captura las partidas como nuevas.</div>
+        : !items.length ? <div className="sf-hist-empty wide" data-testid="hist-none">El cliente no tiene cotizaciones al cliente aprobadas. Captura las partidas como nuevas.</div>
         : !shown.length ? <div className="sf-hist-empty">Sin artículos con estos filtros.</div>
         : shown.map(renderArticle)}
     </div>

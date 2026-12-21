@@ -172,7 +172,7 @@ const waitValue = (page, v) => page.waitForFunction(x => [...document.querySelec
     check('regla "actualizar existentes" recalcula', await card('Existe · se actualizaría') === 2);
     await page.getByPlaceholder('Ej. General').fill('General');
     check('categoría predeterminada completa la fila sin categoría', await card('Nuevo') === 2 && await card('Nuevo incompleto') === 1);
-    check('guardar en MariaDB bloqueado', await page.getByRole('button', { name: /Guardar en MariaDB/ }).isDisabled());
+    check('«Guardar importación» bloqueado', await page.getByRole('button', { name: /Guardar importación/ }).isDisabled());
     await preview.scrollIntoViewIfNeeded();
     await shot(page, 'proveedores_4_importacion');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Descargar plantilla/ }).click()]);

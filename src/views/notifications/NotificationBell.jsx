@@ -178,7 +178,7 @@ export function NotificationBell({ language = 'es', onNavigate }) {
               <h3 className="text-xs font-black text-slate-800">{es ? 'Notificaciones' : 'Notifications'}</h3>
               <span data-testid="nb-summary" className="text-[10px] text-slate-500 font-bold">
                 {state.status === 'ready' || state.items.length
-                  ? (es ? `${state.summary.unread} sin leer · ${state.summary.total} en MariaDB` : `${state.summary.unread} unread · ${state.summary.total} in MariaDB`)
+                  ? (es ? `${state.summary.unread} sin leer · ${state.summary.total} en total` : `${state.summary.unread} unread · ${state.summary.total} total`)
                   : ''}
               </span>
             </div>
@@ -289,8 +289,8 @@ export function NotificationBell({ language = 'es', onNavigate }) {
                 : 'Only registering, updating or deleting in each module is notified (every “Save” that changes something is one notification), plus workflow notices addressed to you. Authorizing, reviewing, issuing, sending, cancelling, the portal key, blocking or activating users, changing your password and switching tabs are not; a retry or a save without changes is not either. Only you see your notifications; they arrive instantly.')
               : write.checked
                 ? (es
-                  ? 'Las notificaciones vienen de MariaDB, pero el guardado de la campana no está habilitado en este equipo (cuenta notifywrite): tus peticiones no generan notificación y no se pueden marcar como leídas.'
-                  : 'Notifications come from MariaDB, but saving is not enabled on this computer (notifywrite account): your requests do not create notifications and they cannot be marked as read.')
+                  ? 'El guardado de la campana no está disponible en este equipo: puedes consultar tus notificaciones, pero tus peticiones no generan notificación y no se pueden marcar como leídas. Para habilitarlo, contacta al administrador del sistema.'
+                  : 'Saving in the notification bell is not available on this computer: you can browse your notifications, but your requests do not create notifications and they cannot be marked as read. Contact the system administrator to enable it.')
                 : ''}
           </p>
         </div>

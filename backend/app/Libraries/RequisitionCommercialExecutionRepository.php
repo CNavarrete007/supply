@@ -97,7 +97,7 @@ final class RequisitionCommercialExecutionRepository
             (int)$change['requisition_version']!==$input['requisition_version'])
             throw new RequisitionChangeStale('La solicitud o requisición cambió.');
         if($assessment===null || !$inventory['has_downstream_dependencies'])
-            throw new RequisitionChangeConflict('ASSESSMENT_REQUIRED','Se requiere evaluación comercial R3C2 vigente.');
+            throw new RequisitionChangeConflict('ASSESSMENT_REQUIRED','Se requiere una evaluación comercial vigente.');
         if((int)$assessment['assessment_version']!==$input['assessment_version'] ||
             (int)$assessment['requisition_version']!==$input['requisition_version'] ||
             !hash_equals((string)$assessment['inventory_sha256'],hex2bin($input['inventory_sha256'])) ||

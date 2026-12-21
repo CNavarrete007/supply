@@ -94,7 +94,7 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
         <div><h4 className="text-sm font-black text-slate-900">{tx('Tarjetas por cliente', 'Cards per client')}</h4><p className="text-xs text-slate-500 mt-0.5">{tx('Selecciona un cliente para abrir únicamente sus cotizaciones al cliente.', 'Select a client to open only that client’s quotes.')}</p></div>
         <span data-testid="cqm-badge" className="px-3 py-1 bg-purple-50 text-purple-800 font-bold text-xs rounded-full border border-purple-100 self-start sm:self-auto">{tx(`${cards.length - 1} cliente(s) · ${cards[0]?.total ?? 0} cotización(es)`, `${cards.length - 1} client(s) · ${cards[0]?.total ?? 0} quote(s)`)}</span>
       </div>
-      {list.status === 'loading' && !list.data && <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-3"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+      {list.status === 'loading' && !list.data && <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-3"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
       {list.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5 mb-3"><AlertCircle className="w-4 h-4" />{list.error.message}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {cards.map(c => { const on = client === c.id; return <div key={c.id} data-testid="cqm-client-card" className={`relative bg-white rounded-2xl border p-4 shadow-2xs hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden group ${on ? 'border-purple-500 ring-2 ring-purple-100' : 'border-slate-200/90'}`}>
@@ -132,7 +132,7 @@ export function CustomerQuoteMatrixCard({ en = false, notify, lockText = '', ref
           setNotice({ folio: row.folio, msg: res.text });
         }} />}
       {notice && <div role="status" data-testid="cqm-notice" className="mb-4 flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"><Lock className="w-4 h-4 shrink-0 mt-0.5" /><span>{notice.msg}</span></div>}
-      {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-3"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+      {list.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-3"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto">
         <table className="w-full text-left border-collapse min-w-[1500px]">
           <thead><tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-black text-slate-600 uppercase tracking-wider">

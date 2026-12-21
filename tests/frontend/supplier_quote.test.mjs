@@ -90,7 +90,9 @@ test('edición: solo las registradas en SupplyFlow con RFQ, sin adjudicar y «Re
 });
 
 test('mensajes: guardado confirmado, cambios y errores del servidor', () => {
-  assert.match(quoteSavedText({ folio: 'COT-2026-0001', supplier_name: 'Prov', rfq: 'RFQ-1', requisition: 'REQ-1', total: 1234.5, currency: 'MXN', document: { name: 'a.pdf' } }), /COT-2026-0001 de Prov registrada en MariaDB contra RFQ-1 \(REQ-1\): total \$1,234.50 MXN con el PDF «a.pdf»/);
+  assert.match(quoteSavedText({ folio: 'COT-2026-0001', supplier_name: 'Prov', rfq: 'RFQ-1', requisition: 'REQ-1', total: 1234.5, currency: 'MXN', document: { name: 'a.pdf' } }), /COT-2026-0001 de Prov registrada correctamente contra RFQ-1 \(REQ-1\): total \$1,234.50 MXN con el PDF «a.pdf»/);
+  assert.match(quoteSavedText({ folio: 'COT-1', changed: ['lead_days'], version: 2, total: 10, currency: 'USD', document: null }), /^Cambios de COT-1 guardados correctamente \(días de entrega\); versión 2/);
+  assert.doesNotMatch(quoteSavedText({ folio: 'COT-1', supplier_name: 'P', rfq: 'R', requisition: 'Q', total: 1, currency: 'MXN' }, true), /MariaDB/);
   assert.match(quoteSavedText({ folio: 'COT-1', changed: ['lead_days', 'subtotal', 'total', 'lines'], version: 2, total: 10, currency: 'USD', document: null }), /\(días de entrega, importes, partidas\); versión 2/);
   assert.equal(quoteSavedText({ folio: 'COT-1', changed: [] }), 'No había cambios por guardar.');
   assert.deepEqual(changeLabels(['tax', 'total', 'document'], true), ['amounts', 'PDF']);
@@ -98,7 +100,10 @@ test('mensajes: guardado confirmado, cambios y errores del servidor', () => {
   assert.equal(quoteSaveError(0, {}, l).retry, true);
   assert.equal(quoteSaveError(503, { error: { code: 'QUOTE_WRITE_UNAVAILABLE', message: 'x' } }, l).retry, true);
   const nf = quoteSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED', message: 'No habilitado.' } }, l);
-  assert.equal(nf.kind, 'warn'); assert.ok(!nf.retry); assert.match(nf.text, /REGISTRO_COTIZACION_PROVEEDOR/);
+  assert.equal(nf.kind, 'warn'); assert.ok(!nf.retry); assert.equal(nf.text, 'No habilitado.', 'el mensaje del sistema, sin la ruta de la guía');
+  const nf2 = quoteSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED' } }, l);
+  assert.match(nf2.text, /no está disponible en este equipo\. Contacta al administrador del sistema; no se guardó nada/); assert.doesNotMatch(nf2.text, /MariaDB|compose|overlay|secreto|quotewrite|docs\/|INSERT|permisos/);
+  assert.match(quoteSaveError(0, {}, l).text, /sin respuesta del sistema/); assert.doesNotMatch(quoteSaveError(0, {}, l).text, /servidor/);
   assert.equal(quoteSaveError(422, { error: { code: 'INVALID_QUOTE', field: 'line:2' } }, l).field, `line:${l[1].key}`);
   assert.equal(quoteSaveError(422, { error: { code: 'INVALID_QUOTE', field: 'rfq_id' } }, l).field, 'rfq');
   assert.equal(quoteSaveError(422, { error: { code: 'CURRENCY_UNAVAILABLE', field: 'currency', message: 'Moneda inactiva.' } }, l).text, 'Moneda inactiva.');
@@ -109,9 +114,16 @@ test('mensajes: guardado confirmado, cambios y errores del servidor', () => {
 
 test('aviso de guardado no habilitado (write-status)', () => {
   assert.equal(quoteNotice(null), null); assert.equal(quoteNotice({ enabled: true, code: 'OK' }), null);
-  assert.match(quoteNotice({ enabled: false, code: 'QUOTE_WRITE_NOT_PROVISIONED' }).text, /compose.supply-quotewrite.yml/);
-  assert.match(quoteNotice({ enabled: false, code: 'QUOTE_WRITE_GRANTS_INCOMPLETE', expected_grants: 43, missing_grants: ['INSERT files'] }).text, /Faltan 1 de 43 permisos \(INSERT files\)/);
-  assert.match(quoteNotice({ enabled: false, code: 'QUOTE_WRITE_ACCOUNT_REJECTED' }).title, /rechazó/);
+  assert.match(quoteNotice({ enabled: false, code: 'QUOTE_WRITE_NOT_PROVISIONED' }).text, /contacta al administrador del sistema/);
+  assert.match(quoteNotice({ enabled: false, code: 'QUOTE_WRITE_GRANTS_INCOMPLETE', expected_grants: 43, missing_grants: ['INSERT files'] }).text, /problema de configuración en este equipo; algunos guardados pueden fallar/);
+  assert.match(quoteNotice({ enabled: false, code: 'QUOTE_WRITE_ACCOUNT_REJECTED' }).title, /no está disponible/);
+  // Sin detalles técnicos (21 dic 2026, pedido del usuario): ni cuentas, overlays, secretos, permisos SQL ni rutas de la guía.
+  for (const code of ['QUOTE_WRITE_NOT_PROVISIONED', 'QUOTE_WRITE_ACCOUNT_REJECTED', 'QUOTE_WRITE_GRANTS_INCOMPLETE', 'QUOTE_WRITE_UNAVAILABLE']) {
+    for (const en of [false, true]) {
+      const n = quoteNotice({ enabled: false, code, expected_grants: 43, missing_grants: ['INSERT files'] }, en);
+      assert.doesNotMatch(`${n.title} ${n.text} ${n.action}`, /MariaDB|API|compose|overlay|secreto|secret|quotewrite|supplyflow_|docs\/|INSERT|provision/, `${code} ${en}`);
+    }
+  }
 });
 
 import { cleanNumber, lineNote, rfqOptionBlock } from '../../src/views/quotes/supplierQuote.mjs';

@@ -82,14 +82,14 @@ export function uuidProblem(value, en = false, cap = null) {
   const m = (es, e) => (en ? e : es);
   const u = uuidPayload(value);
   if (!u || !cap || cap.fu1) return null;
-  const fu1 = m(' Para capturar cualquier carácter sin límite, el administrador debe aplicar la migración FU1 (docs/facturas/GUARDADO_FACTURAS.md).',
-    ' To enter any character with no limit, the administrator must apply the FU1 migration (docs/facturas/GUARDADO_FACTURAS.md).');
+  // Sin detalles técnicos (21 dic 2026, pedido del usuario): ni la migración ni la columna; solo qué hacer.
+  const admin = m(' Contacta al administrador para ampliarlo.', ' Contact the administrator to extend it.');
   const bad = cap.ascii ? [...new Set(u.replace(/[ -~]/g, ''))] : [];
-  if (bad.length) return m(`Esta base de datos todavía guarda «UUID / Folio fiscal» solo con letras sin acento, números y signos comunes; revisa: ${bad.slice(0, 6).map(c => `«${c}»`).join(', ')}.`,
-    `This database still stores "UUID / Tax folio" only with letters without accents, digits and common symbols; check: ${bad.slice(0, 6).map(c => `"${c}"`).join(', ')}.`) + fu1;
+  if (bad.length) return m(`El «UUID / Folio fiscal» tiene caracteres que el sistema aún no admite; revisa: ${bad.slice(0, 6).map(c => `«${c}»`).join(', ')}.`,
+    `The "UUID / Tax folio" has characters the system does not accept yet; check: ${bad.slice(0, 6).map(c => `"${c}"`).join(', ')}.`) + admin;
   const n = [...u].length;
-  if (cap.max_chars && n > cap.max_chars) return m(`Esta base de datos todavía guarda «UUID / Folio fiscal» con máximo ${cap.max_chars} caracteres; tiene ${n}.`,
-    `This database still stores "UUID / Tax folio" with at most ${cap.max_chars} characters; it has ${n}.`) + fu1;
+  if (cap.max_chars && n > cap.max_chars) return m(`El «UUID / Folio fiscal» es más largo de lo que admite el sistema (máximo ${cap.max_chars} caracteres; tiene ${n}).`,
+    `The "UUID / Tax folio" is longer than the system accepts (at most ${cap.max_chars} characters; it has ${n}).`) + admin;
   return null;
 }
 

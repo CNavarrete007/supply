@@ -380,7 +380,7 @@ export default function App() {
           {/* Aviso únicamente en los módulos que todavía no leen datos operativos desde SQL. */}
           {!['users_roles', 'clients', 'suppliers', 'supply', 'purchase_orders', 'quotes', 'reception', 'invoice', 'general_matrix', 'dashboard', 'reports', 'requisition', 'contractors', 'contractor_mgmt', 'operational_services', 'config', 'process', 'portal'].includes(activeTab) && shownTab && (
             <div className="mb-4 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
-              Módulo pendiente de integración: puede utilizar datos de demostración y los formularios aún no guardan operaciones en MariaDB.
+              {language === 'es' ? 'Módulo en preparación: puede mostrar datos de demostración y sus formularios aún no guardan operaciones.' : 'Module in preparation: it may show demonstration data and its forms do not save operations yet.'}
             </div>
           )}
           {shownTab === 'dashboard' && (

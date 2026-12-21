@@ -2,7 +2,7 @@
 // de la RFQ (tarjetas 2 y 3) y de la cotización del proveedor (tarjeta 4); cuenta quotewrite; CSRF + Idempotency-Key + If-Match.
 import { getCsrf } from '../../apiAuth';
 // Sin respuesta del servidor (conexión cortada, API reiniciándose): «Failed to fetch» del navegador → mensaje claro y error.network.
-export const NO_RESPONSE = 'El servidor no respondió: se interrumpió la conexión con la API (pudo estar reiniciándose). No se modificó nada.';
+export const NO_RESPONSE = 'El sistema no respondió (se interrumpió la conexión). Intenta de nuevo. No se modificó nada.';
 async function getJson(path, signal) {
   let response;
   try {
@@ -13,7 +13,7 @@ async function getJson(path, signal) {
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : response.status === 403 ? 'No tienes acceso a este módulo.' : body?.error?.message || 'No fue posible consultar MariaDB.');
+    const error = new Error(response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : response.status === 403 ? 'No tienes acceso a este módulo.' : body?.error?.message || 'No fue posible cargar la información. Intenta de nuevo.');
     error.status = response.status; throw error;
   }
   return body;

@@ -130,7 +130,7 @@ async function login(context, email) {
       return route.abort('connectionreset');
     }, { times: 1 });
     await save();
-    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del servidor' }).waitFor();
+    await page.getByTestId('po-sign-msg').filter({ hasText: 'sin respuesta del sistema' }).waitFor();
     check('primer envío: el servidor guardó «Compró» (201) pero la pantalla no recibió respuesta y no siguió', firstStatus === 201 && firstBody?.role === 'buyer' && writes.length === 1 && (await msg()).startsWith('«Compró / Comprador»: No se confirmó'), JSON.stringify(firstBody) + writes.join(', '));
     check('cuerpo del POST del comprador: buyer_id, imagen PNG y confirmación', Object.keys(bodies.buyer || {}).sort().join(',') === 'buyer_id,consent,image' && bodies.buyer.buyer_id === detA0.buyer_id && bodies.buyer.consent === true && /^data:image\/png;base64,/.test(bodies.buyer.image));
     const replay = page.waitForResponse(r => BUYER_PATH.test(r.url()) && r.request().method() === 'POST');

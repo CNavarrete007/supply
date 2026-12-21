@@ -4,7 +4,7 @@ async function getJson(path, signal) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : response.status === 403 ? 'No tienes acceso a este módulo.' : body?.error?.message || 'No fue posible consultar MariaDB.');
+    const error = new Error(response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : response.status === 403 ? 'No tienes acceso a este módulo.' : body?.error?.message || 'No fue posible cargar la información. Intenta de nuevo.');
     error.status = response.status; throw error;
   }
   return body;
@@ -46,11 +46,11 @@ export async function saveSettings({ section, version, key, payload, logo = null
   try {
     response = await fetch(`/api/v1/settings/${section}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body });
   } catch {
-    throw new Error('No se pudo conectar con el servidor. Reintenta: la misma solicitud no se guarda dos veces.');
+    throw new Error('No fue posible conectar con el sistema. Reintenta: la misma solicitud no se guarda dos veces.');
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : data?.error?.message || 'No fue posible guardar en MariaDB.');
+    const error = new Error(response.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : data?.error?.message || 'No fue posible guardar los cambios. Intenta de nuevo.');
     error.status = response.status; error.code = data?.error?.code; error.field = data?.error?.field;
     throw error;
   }

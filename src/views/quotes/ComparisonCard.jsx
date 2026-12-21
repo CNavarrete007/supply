@@ -81,7 +81,7 @@ export function ComparisonCard({ en = false, notify, requisition = '', onRequisi
       <span className={`block text-[10px] leading-snug mt-1 ${on ? 'text-blue-100' : 'text-slate-400'}`}>{desc}</span>
     </button>; })}</div>
 
-    {comp.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+    {comp.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
     {!requisition && sub !== 'interpret' && <div data-testid="cmp-empty" className="p-8 border border-slate-200 rounded-2xl text-center text-xs text-slate-500">{tx('Selecciona una requisición para visualizar sus productos y las cotizaciones relacionadas.', 'Select a requisition to see its products and related quotes.')}</div>}
 
     {d && sub === 'summary' && <div data-testid="cmp-summary" className="p-5 bg-blue-50/60 border border-blue-100 border-l-4 border-l-blue-600 rounded-2xl text-xs text-slate-800 space-y-2 leading-relaxed">
@@ -120,7 +120,7 @@ export function ComparisonCard({ en = false, notify, requisition = '', onRequisi
         </tr>; })}
           {!ranked.length && <tr><td colSpan={10} className="py-8 text-center text-slate-400">{tx('La requisición no tiene cotizaciones de proveedor registradas.', 'The requisition has no supplier quotes recorded.')}</td></tr>}</tbody></table></div>
       {rec && <div data-testid="cmp-recommendation" className="p-3.5 bg-emerald-50 border border-emerald-200 border-l-4 border-l-emerald-500 rounded-xl text-xs text-emerald-900"><strong>{tx('Recomendación actual:', 'Current recommendation:')}</strong> {rec.supplier_name} · {money(rec.total_amount, rec.currency, en)} · {num(rec.lead_days) === null ? '—' : `${qty(rec.lead_days)} ${tx('día(s)', 'day(s)')}`} · {tx('Puntaje', 'Score')} {rec.score.toFixed(1)}/100</div>}
-      <p className="text-[10px] text-slate-400">{tx(`Puntaje (criterio provisional de SupplyFlow, por confirmar con el Apps Script): precio por partida ${WEIGHTS.price}% · entrega ${WEIGHTS.delivery}% · técnico ${WEIGHTS.technical}% · documental ${WEIGHTS.documental}%. Solo se comparan ofertas en la misma moneda.`, `Score (provisional SupplyFlow criterion, to be confirmed against the Apps Script): price per item ${WEIGHTS.price}% · delivery ${WEIGHTS.delivery}% · technical ${WEIGHTS.technical}% · documentation ${WEIGHTS.documental}%. Only offers in the same currency are compared.`)}</p>
+      <p className="text-[10px] text-slate-400">{tx(`Puntaje (criterio provisional): precio por partida ${WEIGHTS.price}% · entrega ${WEIGHTS.delivery}% · técnico ${WEIGHTS.technical}% · documental ${WEIGHTS.documental}%. Solo se comparan ofertas en la misma moneda.`, `Score (provisional criterion): price per item ${WEIGHTS.price}% · delivery ${WEIGHTS.delivery}% · technical ${WEIGHTS.technical}% · documentation ${WEIGHTS.documental}%. Only offers in the same currency are compared.`)}</p>
     </div>}
 
     {d && sub === 'award' && <div data-testid="cmp-award" className="p-5 border border-slate-200 rounded-2xl space-y-4">

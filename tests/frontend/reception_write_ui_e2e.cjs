@@ -102,7 +102,7 @@ const png = (w, h, seed) => {
     const recPosts = posts.filter(p => p.path.endsWith('/receipts'));
     check('recepción: el reintento usa la MISMA Idempotency-Key y el doble clic no envía otro POST', recPosts.length === 2 && /^[0-9a-f-]{36}$/.test(recPosts[0].key) && recPosts[0].key === recPosts[1].key, JSON.stringify(recPosts));
     check(`recepción guardada (201): ${body1.folio}, ${pctAfter} %, no completa`, res1.status() === 201 && /^REC-/.test(body1.folio) && body1.received_percent === pctAfter && body1.complete === false, JSON.stringify(body1).slice(0, 300));
-    check('recepción: mensaje de éxito (MariaDB, partidas, rechazo, fotos, la OC no cambia)', kind === 'success' && [`Recepción ${body1.folio} guardada en MariaDB`, '1 partida(s)', 'rechazadas pendientes de reposición', '2 fotografía(s)', 'La OC no cambia.'].every(x => text.includes(x)), text);
+    check('recepción: mensaje de éxito (guardada correctamente, partidas, rechazo, fotos, la OC no cambia)', kind === 'success' && [`Recepción ${body1.folio} guardada correctamente`, '1 partida(s)', 'rechazadas pendientes de reposición', '2 fotografía(s)', 'La OC no cambia.'].every(x => text.includes(x)), text);
     check('recepción: formulario limpio y bloqueado tras guardar', await rfm.locator('fieldset').first().evaluate(el => el.disabled) && await save().isDisabled() && (await page.getByTestId('reception-photo-count').innerText()).trim() === '0 fotografías'
       && (await page.getByTestId('reception-locked').innerText()).includes(body1.folio));
     await page.getByTestId('receipt-detail').getByText(body1.folio).first().waitFor();
@@ -181,7 +181,7 @@ const png = (w, h, seed) => {
     const dm = flat(await page.getByTestId('delivery-save-msg').innerText());
     check(`entrega guardada (201): ${dB.folio} firmada y bloqueada`, dR.status() === 201 && /^ENT-/.test(dB.folio) && dB.status === 'signed' && dB.locked === true, JSON.stringify(dB).slice(0, 300));
     check('entrega: mensaje de éxito y formulario bloqueado', (await page.getByTestId('delivery-save-msg').getAttribute('data-kind')) === 'success' && dm.includes(dB.folio) && await dfm.getByRole('button', { name: /Guardar y firmar formato/ }).isDisabled(), dm);
-    const hs = [...flat(await page.getByTestId('delivery-hashes').innerText()).matchAll(/SHA-256: ([0-9a-f]{64})/g)].map(m => m[1]);
+    const hs = [...flat(await page.getByTestId('delivery-hashes').innerText()).matchAll(/código de integridad: ([0-9a-f]{64})/g)].map(m => m[1]);
     check('entrega: huellas registradas por el servidor (contenido y dos firmas distintas)', hs.length === 3 && hs[0] === dB.document_sha256 && hs[1] === dB.signatures?.deliverer && hs[2] === dB.signatures?.receiver && hs[1] !== hs[2], JSON.stringify(hs));
     await page.getByTestId('delivery-locked').getByRole('button', { name: 'Ver formato' }).click();
     const dlg = page.getByRole('dialog', { name: 'Formato de entrega' });

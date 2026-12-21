@@ -98,7 +98,7 @@ export function CategoryCatalog({ onBack, onChanged }) {
 
   const loading = (load.status === 'error' || !load.data) && <div className="card" data-testid="cat-loading">
     {load.status === 'error' ? <><div className="note danger" role="alert">{load.error}</div><div className="toolbar"><button type="button" className="btn ghost" onClick={fetchCatalog}>Reintentar</button></div></>
-      : <p className="sf-prov179-small">Cargando categorías de MariaDB…</p>}
+      : <p className="sf-prov179-small">Cargando categorías…</p>}
   </div>;
 
   const renderForm = () => {
@@ -107,7 +107,7 @@ export function CategoryCatalog({ onBack, onChanged }) {
       <div className="subsection-header"><div><h3>Alta y actualización de categorías</h3><p>Agrega una categoría cuando no exista en la lista desplegable de partidas.</p></div><span className="badge sf-cat-badge">Catálogo operativo</span></div>
       <CatalogWriteStatus entity={{ es: 'categorías', en: 'categories', tables: WRITE_TABLES.categories }} variant="legacy" />
       <div className={'sf-cat-mode ' + tone} role="status" data-testid="cat-mode"><span className="dot" aria-hidden="true" /><b>{text}</b></div>
-      {mode === 'edit' && original && <p className="sf-prov179-small" data-testid="cat-editing" style={{ margin: '-6px 0 12px' }}>Editando «{original.name}» · código {original.code} · {usageText(original)} ({usageDetail(original)}){original.imported ? ' · importada del Apps Script' : ''}</p>}
+      {mode === 'edit' && original && <p className="sf-prov179-small" data-testid="cat-editing" style={{ margin: '-6px 0 12px' }}>Editando «{original.name}» · código {original.code} · {usageText(original)} ({usageDetail(original)}){original.imported ? ' · importada del sistema original' : ''}</p>}
       <form onSubmit={save} noValidate>
         <fieldset className="rf1-fields" disabled={mode === 'locked'}>
           <div className="sf-cat-grid">

@@ -168,7 +168,7 @@ async function openRevisions(page) {
     await openRevisions(b.page);
     await b.page.getByTestId('rev-family').filter({ hasText: f.current_folio }).getByRole('button', { name: 'SOLICITAR MODIFICACIÓN' }).click();
     await b.page.getByTestId('rev-blocked').waitFor();
-    check('otro Master Admin: motivo de bloqueo visible', flat(await b.page.getByTestId('rev-blocked').innerText()).includes('Solo quien capturó la requisición RF1'));
+    check('otro Master Admin: motivo de bloqueo visible', flat(await b.page.getByTestId('rev-blocked').innerText()).includes('Solo quien capturó la requisición'));
     const direct = await B.post(`/api/v1/recovery/requisitions/${reqId}/changes`, { date: '2026-11-12', requested_by: 'QA B', source: 'Otro', change_type: 'Cambio de cantidad', reference: RUN, reason: 'Intento ajeno', header: {}, items: [{ action: 'cancel', id: line0.id }] }, { 'If-Match': `"${reqBefore.version}"` });
     check('otro Master Admin: el servidor rechaza la solicitud (409 READ_ONLY_RECORD)', direct.status === 409 && direct.body?.error?.code === 'READ_ONLY_RECORD', JSON.stringify(direct));
     await b.context.close();

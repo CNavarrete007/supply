@@ -155,7 +155,7 @@ export function signError(status, body, en = false) {
   const code = body?.error?.code; const message = body?.error?.message;
   const field = SIGN_FIELDS.includes(body?.error?.field) ? body.error.field : null;
   const again = m('Presiona «Guardar firmas digitales» otra vez: se repite el mismo envío sin duplicarlo.', 'Press "Save digital signatures" again: the same submission is repeated without duplicating it.');
-  if (!status) return { kind: 'error', text: m(`No se confirmó el registro de la firma (sin respuesta del servidor). ${again}`, `The signature was not confirmed (no response from the server). ${again}`), retry: true };
+  if (!status) return { kind: 'error', text: m(`No se confirmó el registro de la firma (sin respuesta del sistema). ${again}`, `The signature was not confirmed (no response from the system). ${again}`), retry: true };
   if (status === 401) return { kind: 'error', code, text: m('Tu sesión expiró. Inicia sesión nuevamente; no se registró nada.', 'Your session expired; nothing was recorded.') };
   if (status === 403) return { kind: 'error', code, text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede registrar las firmas del formato.', 'Only a Master Admin can record the format signatures.') };
   if (status === 413) return { kind: 'error', code, field: 'image', text: m('La imagen de la firma es demasiado grande (máximo 2 MB).', 'The signature image is too large (2 MB maximum).') };
@@ -163,9 +163,9 @@ export function signError(status, body, en = false) {
   if (['BUSY', 'IDEMPOTENCY_PENDING'].includes(code)) return { kind: 'warn', code, text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };
   if (code === 'IDEMPOTENCY_CONFLICT') return { kind: 'error', code, text: m('Ese envío ya se usó con otra firma. Vuelve a presionar «Guardar firmas digitales» para registrarla como un envío nuevo.', 'That submission was already used with another signature. Press "Save digital signatures" again to send it as a new submission.') };
   if (SIGN_STALE.includes(code)) return { kind: 'error', code, field, text: message || m('La OC cambió. Se actualizó el formato.', 'The PO changed. The format was refreshed.'), stale: true };
-  if (status === 422 || status === 409 || status === 404) return { kind: 'error', code, field, text: message || m('El servidor no aceptó la firma.', 'The server did not accept the signature.') };
+  if (status === 422 || status === 409 || status === 404) return { kind: 'error', code, field, text: message || m('El sistema no aceptó la firma.', 'The system did not accept the signature.') };
   if (code === 'PO_STORAGE_UNAVAILABLE') return { kind: 'error', code, text: `${message} ${again}`, retry: true };
-  return { kind: 'error', code, text: m(`No se confirmó el registro de la firma (${message || 'error del servidor'}). ${again}`, `The signature was not confirmed (${message || 'server error'}). ${again}`), retry: true };
+  return { kind: 'error', code, text: m(`No se confirmó el registro de la firma (${message || 'error del sistema'}). ${again}`, `The signature was not confirmed (${message || 'system error'}). ${again}`), retry: true };
 }
 
 /**

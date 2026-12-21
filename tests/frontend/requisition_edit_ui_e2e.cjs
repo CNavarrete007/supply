@@ -70,7 +70,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
 
     // Abrir el expediente en Registro mediante EDITAR (desde Sin requisición / Regularización, filtrando por el folio).
     await page.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.getByRole('button', { name: /Sin requisición \/ Regularización/ }).click();
     await page.getByLabel('Buscar solicitud provisional').fill(FOLIO);
     const row = page.getByTestId('reg-row').filter({ hasText: FOLIO });

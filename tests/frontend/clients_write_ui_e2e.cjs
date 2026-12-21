@@ -115,7 +115,7 @@ function png(w, h, [r, g, b]) {
     check('alta al pulsar «Guardar cliente»: POST 201', pr.status() === 201, String(pr.status()));
     const created = await pr.json();
     await page.getByTestId('form-mode').filter({ hasText: `Editando ${code} · v1` }).waitFor();
-    check('mensaje de alta e indicador "Guardado en la matriz"', (await page.getByTestId('save-message').innerText()).includes(`Cliente ${code} dado de alta en MariaDB y agregado a la matriz.`) && (await status()).includes('✓ Guardado en la matriz · versión 1'), await status());
+    check('mensaje de alta e indicador "Guardado en la matriz"', (await page.getByTestId('save-message').innerText()).includes(`Cliente ${code} dado de alta correctamente y agregado a la matriz.`) && (await status()).includes('✓ Guardado en la matriz · versión 1'), await status());
     const d1 = (await api(`/api/v1/catalogs/clients/${created.id}`)).item;
     check('MariaDB: datos guardados', d1.code === code && d1.name === `Cliente UI ${RUN}` && d1.brand_name === 'Marca UI' && d1.project === 'PRY-UI' && d1.contract_reference === 'CTR-2026-001' && d1.address === 'Av. Sintética 100' && d1.terms === 'Crédito 30 días', JSON.stringify(d1).slice(0, 300));
     check('MariaDB: contactos, correos y teléfono', d1.contacts.map(c => c.name).join() === 'Ana UI,Beto UI,Carla UI' && d1.channels.filter(c => c.type === 'email').map(c => c.value).join() === 'ana@ui.invalid,beto@ui.invalid' && d1.channels.some(c => c.type === 'phone' && c.value === '833-456-7890'));

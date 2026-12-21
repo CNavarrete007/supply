@@ -215,7 +215,7 @@ final class RequisitionChangeDecisionRepository
                 // R2 stores regularization snapshots in this SAME unique (requisition_id,revision_number) space.
                 if($this->one('SELECT id FROM requisition_revision_snapshots WHERE organization_id=? AND requisition_id=? AND revision_number=? LIMIT 1',
                     [$org,$req,$r['new_revision_number']]))
-                    throw new RequisitionChangeConflict('SNAPSHOT_NUMBER_OCCUPIED','El historial ya utiliza ese número de revisión. Requiere conciliación R2/R3 antes de aplicar.');
+                    throw new RequisitionChangeConflict('SNAPSHOT_NUMBER_OCCUPIED','El historial ya utiliza ese número de revisión. Requiere conciliar el historial de revisiones antes de aplicar.');
                 $original=$this->items($org,$req,true);
                 $changes=$this->rows('SELECT id,requisition_item_id,target_kind,field_code,change_kind,requires_sourcing,before_snapshot,after_snapshot,
                     snapshot_schema_version,resolution_status FROM requisition_change_items WHERE organization_id=? AND requisition_id=? AND change_request_id=? ORDER BY change_ordinal FOR UPDATE',[$org,$req,$id]);

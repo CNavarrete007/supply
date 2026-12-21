@@ -26,7 +26,7 @@ const order = codes => [...codes].sort((a, b) => ((PREF.indexOf(a) + 1) || 9) - 
     if (req.method() === 'GET' || /\/api\/v1\/auth\/(login|logout)$/.test(path)) return route.continue();
     if (rejectCurrency && req.method() === 'POST' && path === '/api/v1/catalogs/suppliers') {
       return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'INVALID_VALUE', field: 'currency',
-        message: 'La moneda elegida no está dada de alta en el catálogo de monedas de esta base. Elige una de la lista; no se guardaron cambios.' } }) });
+        message: 'La moneda elegida no está dada de alta en el catálogo de monedas. Elige una de la lista; no se guardaron cambios.' } }) });
     }
     blocked.push(`${req.method()} ${path}`); return route.abort('blockedbyclient');
   });
@@ -54,7 +54,7 @@ const order = codes => [...codes].sort((a, b) => ((PREF.indexOf(a) + 1) || 9) - 
     check('Suministros: solo monedas dadas de alta', JSON.stringify(await values(off)) === JSON.stringify(active), JSON.stringify(await values(off)));
 
     await nav('Solicitud \\/ Requisición');
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.getByRole('button', { name: /Nueva requisición/ }).first().click();
     await page.waitForTimeout(500);
     check('Registro de requisición: solo monedas dadas de alta', JSON.stringify(await values(page.locator('#rf1-currency'))) === JSON.stringify(active), JSON.stringify(await values(page.locator('#rf1-currency'))));
@@ -66,11 +66,12 @@ const order = codes => [...codes].sort((a, b) => ((PREF.indexOf(a) + 1) || 9) - 
     await page.getByLabel('Razón social', { exact: true }).fill('Proveedor simulado (no se envía al servidor)');
     await page.getByLabel('Categoría', { exact: true }).fill('Materiales');
     await sup.selectOption(active[active.length - 1]);
+    await page.getByRole('button', { name: 'Guardar proveedor' }).click(); // sin guardado automático desde el 17 dic 2026
     await page.getByTestId('save-message').waitFor({ timeout: 15000 });
     const msg = await page.getByTestId('save-message').innerText();
     check('rechazo por moneda: el aviso lo explica (no «intenta de nuevo»)', msg.includes('La moneda elegida no está dada de alta') && !msg.includes('intenta de nuevo'), msg);
     const fieldErr = await page.getByTestId('supplier-form').locator('p[role=alert]').allInnerTexts();
-    check('rechazo por moneda: el campo Moneda queda marcado', fieldErr.some(t => t.includes('Valor no aceptado por el servidor')) && (await sup.getAttribute('class')).includes('border-rose'), JSON.stringify(fieldErr));
+    check('rechazo por moneda: el campo Moneda queda marcado', fieldErr.some(t => t.includes('Valor no aceptado; revisa este campo.')) && (await sup.getAttribute('class')).includes('border-rose'), JSON.stringify(fieldErr));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/monedas-rechazo.png` });
 
     check('ninguna escritura llegó al servidor', blocked.length === 0, blocked.join(', '));

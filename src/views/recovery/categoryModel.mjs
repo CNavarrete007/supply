@@ -93,9 +93,9 @@ export const payloadOf = form => ({ name: clean(form.name), description: String(
 /** Mensaje de éxito tras guardar en MariaDB. */
 export function savedText(result, form, original) {
   const name = clean(form.name);
-  if (!original) return `Categoría «${name}» registrada en MariaDB con el código ${result.code}.${form.status === 'active' ? ' Ya aparece en la lista de categorías de las partidas.' : ''}`;
+  if (!original) return `Categoría «${name}» registrada correctamente con el código ${result.code}.${form.status === 'active' ? ' Ya aparece en la lista de categorías de las partidas.' : ''}`;
   const changed = changedCategoryFields(form, original);
-  return `Cambios de «${name}» guardados en MariaDB (${changed.join(', ')}).`;
+  return `Cambios de «${name}» guardados correctamente (${changed.join(', ')}).`;
 }
 
 /** Respuesta de error del servidor → [tono, texto, ¿reintentable con la misma operación?]. */
@@ -105,10 +105,10 @@ export function writeErrorText(err, action = 'guardar') {
   if (status === 403) return ['danger', code === 'CSRF_INVALID' ? 'La sesión de seguridad cambió. Vuelve a intentarlo.' : forbiddenText(err?.message, roleDenied('modificar el catálogo de categorías', 'modify the category catalog')), false];
   if (WRITE_BLOCKING_CODES.includes(code)) return ['warn', writeConfigErrorText(code, { es: 'categorías', en: 'categories' }), false];
   if (status === 412 || code === 'STALE_VERSION') return ['warn', action === 'guardar'
-    ? `${err.message || 'La categoría cambió.'} Se abrió la versión vigente de MariaDB; vuelve a aplicar tus cambios y guarda.`
+    ? `${err.message || 'La categoría cambió.'} Se abrió la versión vigente; vuelve a aplicar tus cambios y guarda.`
     : `${err.message || 'La categoría cambió.'} Se recargó la categoría; revisa los datos y vuelve a ${action}.`, false];
   if (status === 409 || status === 404 || status === 422) return ['danger', err.message || 'Revisa los datos de la categoría.', false];
-  return ['danger', `No se confirmó la operación (${err?.message || 'sin respuesta del servidor'}). Reintentar repite exactamente la misma operación sin duplicarla.`, true];
+  return ['danger', `No se confirmó la operación (${err?.message || 'sin respuesta del sistema'}). Reintentar repite exactamente la misma operación sin duplicarla.`, true];
 }
 
 /** Deleting is only possible for a category never used: otherwise it must be deactivated (history and foreign keys). */
@@ -122,7 +122,7 @@ export function deleteError(c, typed) {
   if (deleteBlock(c)) return deleteBlock(c);
   return clean(typed) === clean(c?.name) ? null : `Escribe exactamente «${c?.name}» para confirmar la eliminación.`;
 }
-export const deletedText = c => `Categoría «${c.name}» eliminada de MariaDB (nunca se usó).`;
+export const deletedText = c => `Categoría «${c.name}» eliminada correctamente (nunca se usó).`;
 
 export const MODE_NOTE = {
   locked: ['warn', 'Formulario bloqueado. Presiona Nueva categoría para capturar una o usa EDITAR desde la matriz.'],

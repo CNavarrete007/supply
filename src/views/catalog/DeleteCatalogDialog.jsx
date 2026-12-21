@@ -77,7 +77,7 @@ export function DeleteCatalogDialog({ kind, recordId, tx, notify, onClose, onDel
       else if (r.status === 412) { setFail({ text: t(T.stale), stale: true }); setRev(n => n + 1); }
       else setFail({ text: err.message || t(T.failed) });
     } catch {
-      setFail({ text: tx('Sin conexión con el servidor. Reintenta: la misma solicitud no se duplica.', 'No connection to the server. Retry: the same request is not duplicated.') });
+      setFail({ text: tx('No fue posible completar la eliminación en este momento. Intenta de nuevo: la misma solicitud no se duplica.', 'The deletion could not be completed right now. Please try again: the same request is not duplicated.') });
     } finally { setBusy(false); }
   };
 
@@ -93,7 +93,7 @@ export function DeleteCatalogDialog({ kind, recordId, tx, notify, onClose, onDel
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs"><div className="font-black text-slate-900" data-testid="delete-code">{item.code}</div><div className="text-slate-600">{item.name}</div></div>
         <ul className="text-[11px] text-slate-600 space-y-1 list-disc pl-4">
           <li>{t(T.selectors)}</li>
-          <li>{tx('No se borra nada de MariaDB y el número queda reservado (no se puede reutilizar).', 'Nothing is deleted from MariaDB and the number stays reserved (it cannot be reused).')}</li>
+          <li>{tx('No se borra ningún dato y el número queda reservado (no se puede reutilizar).', 'No data is erased and the number stays reserved (it cannot be reused).')}</li>
           <li>{t(T.history)}</li>
         </ul>
         <label className="block text-xs text-slate-700"><span className="block text-[11px] font-bold">{t(T.confirm)}</span>

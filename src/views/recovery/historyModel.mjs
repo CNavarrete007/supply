@@ -139,7 +139,7 @@ export function validateHistoryRequisition(form, lines, { policy, day, activeCat
   if (!PRIORITIES.some(p => p[0] === form.priority) || !CURRENCIES.includes(form.currency)) return 'Prioridad o moneda no válida.';
   if (String(form.budget ?? '').trim() !== '' && !QTY.test(String(form.budget).trim())) return 'El presupuesto debe ser un número sin separadores y con hasta seis decimales.';
   if (!lines.length) return 'Agrega al menos una partida desde el historial o captura una nueva.';
-  if (lines.length > 1000) return 'Límite técnico: 1000 partidas.';
+  if (lines.length > 1000) return 'Máximo 1000 partidas por requisición.';
   for (const [i, l] of lines.entries()) {
     const n = `Partida ${i + 1} («${clean(l.description).slice(0, 60)}»)`;
     if (!clean(l.description) || chars(l.description) > 16000) return `${n}: descripción requerida.`;
@@ -168,12 +168,12 @@ export function historyPayload(form, lines) {
 
 /** Message after a confirmed creation. */
 export function createdText(out, clientName) {
-  return `Requisición ${out.folio} creada en MariaDB para «${clientName || 'el cliente'}»: ${out.line_count} partida(s) (${out.history_lines} del historial y ${out.new_lines} nueva(s); precio fijo ${out.fixed_price_lines}, proveedor reutilizado ${out.reuse_supplier_lines}). Ya aparece en la Matriz de requisiciones como «Desde historial»; las requisiciones y cotizaciones de origen no se modificaron.`;
+  return `Requisición ${out.folio} creada correctamente para «${clientName || 'el cliente'}»: ${out.line_count} partida(s) (${out.history_lines} del historial y ${out.new_lines} nueva(s); precio fijo ${out.fixed_price_lines}, proveedor reutilizado ${out.reuse_supplier_lines}). Ya aparece en la Matriz de requisiciones como «Desde historial»; las requisiciones y cotizaciones de origen no se modificaron.`;
 }
 
 /** Server error → { tone, text, retry (same operation, same key), reload (refresh the client's history) }. */
 export function historySaveError(status, code, message) {
-  if (!status) return { tone: 'danger', text: `No se confirmó el resultado (${message || 'sin respuesta del servidor'}). Presiona «Crear requisición nueva» para reintentar exactamente la misma solicitud; no se duplicará.`, retry: true };
+  if (!status) return { tone: 'danger', text: `No se confirmó el resultado (${message || 'sin respuesta del sistema'}). Presiona «Crear requisición nueva» para reintentar exactamente la misma solicitud; no se duplicará.`, retry: true };
   if (status === 401) return { tone: 'danger', text: 'Tu sesión expiró. Inicia sesión nuevamente; no se creó la requisición.' };
   if (status === 403) return { tone: 'danger', text: code === 'CSRF_INVALID' ? 'La sesión de seguridad cambió. Vuelve a intentarlo.' : forbiddenText(message, roleDenied('crear requisiciones', 'create requisitions')) };
   if (code === 'HISTORY_CHANGED' || code === 'HISTORY_INCOMPLETE') return { tone: 'warn', text: `${message} No se creó la requisición.`, reload: true };

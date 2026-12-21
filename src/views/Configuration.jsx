@@ -11,16 +11,16 @@ const TEXTS = {
   es: {
     headerTitle: "Configuración",
     headerSubtitle: "Administra tu cuenta, preferencias y configuración general del sistema.",
-    statusLoading: "Cargando la configuración registrada en MariaDB...",
-    statusError: "No se pudo leer la configuración de MariaDB.",
-    statusReady: "Datos de MariaDB (solo lectura)",
-    statusReadyNote: "Los valores provienen de organization_settings. \"Guardar\" valida los datos, pero no los guarda: el guardado de Configuración no está habilitado en este equipo (falta activar la cuenta de escritura settingswrite con SupplyFlow-Activate-Settings.ps1).",
-    statusRoleNote: "Los valores provienen de organization_settings. Tu rol solo consulta Configuración: \"Guardar\" valida los datos, pero no los guarda.",
-    statusUnknownNote: "Los valores provienen de organization_settings. No se pudo comprobar si el guardado está habilitado: recarga la página.",
-    saving: "Guardando en MariaDB…",
+    statusLoading: "Cargando la configuración...",
+    statusError: "No fue posible cargar la configuración.",
+    statusReady: "Solo lectura",
+    statusReadyNote: "El guardado de Configuración no está disponible en este equipo. Puedes consultar la configuración y \"Guardar\" valida los datos, pero no los guarda; para habilitarlo, contacta al administrador del sistema.",
+    statusRoleNote: "Tu rol solo consulta Configuración: \"Guardar\" valida los datos, pero no los guarda.",
+    statusUnknownNote: "No fue posible comprobar si el guardado está disponible: recarga la página.",
+    saving: "Guardando…",
     reloadTab: "Recargar pestaña",
     retry: "Reintentar",
-    loadFirst: "Espera a que se cargue la configuración de MariaDB antes de continuar.",
+    loadFirst: "Espera a que se cargue la configuración antes de continuar.",
     updatedText: "Última actualización: {0} · {1}",
     unknownUser: "usuario no registrado",
     noRecord: "Sin registro de actualización",
@@ -30,8 +30,8 @@ const TEXTS = {
       { id: 3, title: 'Aprobaciones de cotización', description: 'Límites por artículo y total; solo administradores.', emoji: '✅' },
       { id: 4, title: 'Condiciones de cotización', description: 'Comentarios predeterminados ES / EN del PDF para el cliente.', emoji: '📝' },
       { id: 5, title: 'Correos automáticos', description: 'Avisos internos, comunicaciones al cliente e historial de envíos.', emoji: '✉️' },
-      { id: 6, title: 'Respaldo e importación', description: 'Exporta la configuración leída; el respaldo completo es de la base de datos.', emoji: '💾' },
-      { id: 7, title: 'Reinicio del sistema', description: 'Limpia los datos guardados en este navegador; no toca MariaDB.', emoji: '🗑️' }
+      { id: 6, title: 'Respaldo e importación', description: 'Exporta la configuración; el respaldo completo lo hace el administrador del sistema.', emoji: '💾' },
+      { id: 7, title: 'Reinicio del sistema', description: 'Limpia los datos guardados en este navegador; no modifica los registros del sistema.', emoji: '🗑️' }
     ],
     tab1: {
       visualTitle: "Identidad visual del sistema",
@@ -44,7 +44,7 @@ const TEXTS = {
       noLogo: "Sin logotipo",
       logoHelp: "Se utilizará en la barra lateral, órdenes de compra y reportes.",
       deleteLogo: "Eliminar logotipo",
-      defaultNote: "Identidad predeterminada: Grupo Gerez. En MariaDB sigue la identidad importada del sistema original ({0}); «Guardar identidad e idiomas» la reemplaza por esta.",
+      defaultNote: "Identidad predeterminada: Grupo Gerez. La identidad registrada sigue siendo la importada del sistema original ({0}); «Guardar identidad e idiomas» la reemplaza por esta.",
       gerezError: "No se pudo cargar el logotipo de Grupo Gerez; recarga la página e inténtalo de nuevo.",
       formatsTitle: "Idioma de formatos generados",
       formatsSub: "Define el idioma por defecto y permite cambiarlo antes de abrir, imprimir o descargar cada formato.",
@@ -119,10 +119,10 @@ const TEXTS = {
       previewEn: "Preview · English",
       btnSave: "Guardar condiciones de cotización",
       alertMax: "Se muestran como máximo 8 condiciones para conservar el diseño del documento.",
-      confirmReset: "¿Deseas restablecer las condiciones registradas en MariaDB? Se descartarán los cambios no guardados de esta pestaña.",
+      confirmReset: "¿Deseas restablecer las condiciones registradas? Se descartarán los cambios no guardados de esta pestaña.",
       newEs: "Nueva condición comercial.",
       newEn: "New commercial condition.",
-      emptyList: "No hay condiciones registradas en MariaDB."
+      emptyList: "No hay condiciones registradas."
     },
     tab5: {
       internalTitle: "Notificaciones internas automáticas",
@@ -157,7 +157,7 @@ const TEXTS = {
       optUseDoc: "Usar el idioma de documentos para clientes",
       maxRecipients: "Máximo de destinatarios por evento",
       dailyLimit: "Límite diario de destinatarios",
-      dailyLimitHint: "Lo usa «Consultar cuota disponible». Cuota diaria de MailApp: 1,500 con Google Workspace; 100 con Gmail personal.",
+      dailyLimitHint: "Lo usa «Consultar cuota disponible». Cuota diaria de envío de Google: 1,500 con Google Workspace; 100 con Gmail personal.",
       btnSave: "Guardar correos automáticos",
       btnCheckQuota: "Consultar cuota disponible",
       quotaTitle: "Cuota disponible de hoy",
@@ -178,49 +178,49 @@ const TEXTS = {
     },
     tab6: {
       title: "Respaldo e importación de datos",
-      subtitle: "La información del sistema está en MariaDB; aquí solo se exporta la configuración leída.",
-      badgeFormat: "MariaDB + Archivo JSON",
+      subtitle: "Aquí solo se exporta la configuración del sistema.",
+      // badgeFormat: "MariaDB + Archivo JSON", // aviso técnico oculto (21 dic 2026)
       exportTitle: "Exportar respaldo",
-      exportDesc: "Descarga en JSON la configuración leída de MariaDB (identidad, parámetros, aprobaciones, condiciones y correos). No incluye datos comerciales, contraseñas ni archivos.",
+      exportDesc: "Descarga en JSON la configuración del sistema (identidad, parámetros, aprobaciones, condiciones y correos). No incluye datos comerciales, contraseñas ni archivos.",
       importTitle: "Importar respaldo",
       importDesc: "Verifica un archivo JSON exportado desde esta pantalla y muestra su contenido. No se aplica: restaurar o modificar la configuración requiere autorización.",
       btnExport: "Exportar respaldo",
       btnImport: "Verificar archivo",
-      footerNotice: "El respaldo completo de la base (datos, cuentas y permisos) se hace con el procedimiento de respaldo de MariaDB del entorno (INT03), fuera de esta pantalla y guardado en el directorio privado, nunca en el proyecto.",
-      exportDone: "Configuración exportada. El archivo contiene solo lo que se leyó de MariaDB.",
+      // footerNotice: "El respaldo completo de la base (datos, cuentas y permisos) se hace con el procedimiento de respaldo de MariaDB del entorno (INT03), fuera de esta pantalla y guardado en el directorio privado, nunca en el proyecto.", // aviso técnico oculto (21 dic 2026)
+      exportDone: "Configuración exportada correctamente. El archivo contiene solo la configuración del sistema.",
       invalidJson: "Por favor selecciona un archivo válido en formato .JSON",
-      confirmImport: "¿Estás seguro de que deseas importar \"{0}\"?\nEsta acción reemplazará los datos actuales de la base compartida.",
+      confirmImport: "¿Estás seguro de que deseas importar \"{0}\"?\nEsta acción reemplazará los datos actuales del sistema.",
       importSuccess: "¡Respaldo importado correctamente!",
       jsonError: "El archivo seleccionado contiene un formato JSON inválido."
     },
     tab7: {
       title: "Reinicio del sistema",
-      subtitle: "Limpia los datos que este navegador guarda localmente (preferencias y borradores). No elimina registros de MariaDB.",
+      subtitle: "Limpia los datos que este navegador guarda localmente (preferencias y borradores). No elimina registros del sistema.",
       badgeRisk: "Zona de riesgo",
       warnTitle: "Advertencia:",
-      warnDesc: "Esta acción solo borra el almacenamiento local de este navegador (idioma, preferencias y borradores sin enviar). Clientes, proveedores, requisiciones, cotizaciones, órdenes, recepciones, facturas, bitácora y configuración viven en MariaDB y no se modifican.",
+      warnDesc: "Esta acción solo borra el almacenamiento local de este navegador (idioma, preferencias y borradores sin enviar). Clientes, proveedores, requisiciones, cotizaciones, órdenes, recepciones, facturas, bitácora y configuración se conservan en el sistema y no se modifican.",
       btnExportBefore: "Exportar configuración",
       btnResetSystem: "Limpiar datos de este navegador",
-      confirmFirst: "⚠️ ZONA DE RIESGO\n\n¿Deseas borrar los datos locales de este navegador (preferencias y borradores sin enviar)?\nLos registros de MariaDB no se modifican.",
+      confirmFirst: "⚠️ ZONA DE RIESGO\n\n¿Deseas borrar los datos locales de este navegador (preferencias y borradores sin enviar)?\nLos registros del sistema no se modifican.",
       promptConfirm: "Para confirmar esta acción irreversible, escribe \"REINICIAR\" a continuación:",
       keyword: "REINICIAR",
-      resetSuccess: "Se limpiaron los datos locales de este navegador. Los registros de MariaDB no se modificaron.",
+      resetSuccess: "Se limpiaron los datos locales de este navegador. Los registros del sistema no se modificaron.",
       resetError: "Texto de confirmación incorrecto. El proceso de reinicio ha sido cancelado."
     }
   },
   en: {
     headerTitle: "Settings",
     headerSubtitle: "Manage your account, preferences, and general system settings.",
-    statusLoading: "Loading the settings stored in MariaDB...",
-    statusError: "The settings could not be read from MariaDB.",
-    statusReady: "MariaDB data (read-only)",
-    statusReadyNote: "Values come from organization_settings. \"Save\" validates the data but does not store it: saving Settings is not enabled on this computer (activate the settingswrite account with SupplyFlow-Activate-Settings.ps1).",
-    statusRoleNote: "Values come from organization_settings. Your role can only view Settings: \"Save\" validates the data but does not store it.",
-    statusUnknownNote: "Values come from organization_settings. Could not check whether saving is enabled: reload the page.",
-    saving: "Saving in MariaDB…",
+    statusLoading: "Loading the settings...",
+    statusError: "The settings could not be loaded.",
+    statusReady: "Read-only",
+    statusReadyNote: "Saving in Settings is not available on this computer. You can view the settings and \"Save\" validates the data but does not store it; contact the system administrator to enable it.",
+    statusRoleNote: "Your role can only view Settings: \"Save\" validates the data but does not store it.",
+    statusUnknownNote: "Could not check whether saving is available: reload the page.",
+    saving: "Saving…",
     reloadTab: "Reload tab",
     retry: "Retry",
-    loadFirst: "Wait for the MariaDB settings to load before continuing.",
+    loadFirst: "Wait for the settings to load before continuing.",
     updatedText: "Last update: {0} · {1}",
     unknownUser: "unregistered user",
     noRecord: "No update record",
@@ -230,8 +230,8 @@ const TEXTS = {
       { id: 3, title: 'Quote Approvals', description: 'Per-item and total limits; admins only.', emoji: '✅' },
       { id: 4, title: 'Quote Conditions', description: 'Default ES / EN PDF comments for the customer.', emoji: '📝' },
       { id: 5, title: 'Automatic Emails', description: 'Internal notices, customer communications, and dispatch log.', emoji: '✉️' },
-      { id: 6, title: 'Backup & Import', description: 'Export the loaded settings; full backups belong to the database.', emoji: '💾' },
-      { id: 7, title: 'System Reset', description: 'Clears data stored in this browser; MariaDB is untouched.', emoji: '🗑️' }
+      { id: 6, title: 'Backup & Import', description: 'Export the settings; full backups are made by the system administrator.', emoji: '💾' },
+      { id: 7, title: 'System Reset', description: 'Clears data stored in this browser; system records are not changed.', emoji: '🗑️' }
     ],
     tab1: {
       visualTitle: "System Visual Identity",
@@ -244,7 +244,7 @@ const TEXTS = {
       noLogo: "No logo",
       logoHelp: "Will be used in the sidebar, purchase orders, and reports.",
       deleteLogo: "Delete logo",
-      defaultNote: "Default identity: Grupo Gerez. MariaDB still holds the identity imported from the original system ({0}); «Save Identity & Languages» replaces it with this one.",
+      defaultNote: "Default identity: Grupo Gerez. The recorded identity is still the one imported from the original system ({0}); «Save Identity & Languages» replaces it with this one.",
       gerezError: "The Grupo Gerez logo could not be loaded; reload the page and try again.",
       formatsTitle: "Generated Formats Language",
       formatsSub: "Set default language and allow changing it before opening, printing, or downloading each format.",
@@ -319,10 +319,10 @@ const TEXTS = {
       previewEn: "Preview · English",
       btnSave: "Save Quote Conditions",
       alertMax: "Up to 8 conditions are displayed to preserve document layout.",
-      confirmReset: "Restore the conditions stored in MariaDB? Unsaved changes in this tab will be discarded.",
+      confirmReset: "Restore the recorded conditions? Unsaved changes in this tab will be discarded.",
       newEs: "Nueva condición comercial.",
       newEn: "New commercial condition.",
-      emptyList: "There are no conditions stored in MariaDB."
+      emptyList: "There are no conditions recorded."
     },
     tab5: {
       internalTitle: "Automatic Internal Notifications",
@@ -357,7 +357,7 @@ const TEXTS = {
       optUseDoc: "Use customer document language",
       maxRecipients: "Max recipients per event",
       dailyLimit: "Daily recipient limit",
-      dailyLimitHint: "Used by «Check Available Quota». MailApp daily quota: 1,500 with Google Workspace; 100 with personal Gmail.",
+      dailyLimitHint: "Used by «Check Available Quota». Google daily sending quota: 1,500 with Google Workspace; 100 with personal Gmail.",
       btnSave: "Save Automatic Emails",
       btnCheckQuota: "Check Available Quota",
       quotaTitle: "Today's available quota",
@@ -378,33 +378,33 @@ const TEXTS = {
     },
     tab6: {
       title: "Data Backup and Import",
-      subtitle: "System data lives in MariaDB; this only exports the loaded settings.",
-      badgeFormat: "MariaDB + JSON File",
+      subtitle: "Only the system settings are exported here.",
+      // badgeFormat: "MariaDB + JSON File", // aviso técnico oculto (21 dic 2026)
       exportTitle: "Export Backup",
-      exportDesc: "Downloads the settings read from MariaDB (identity, parameters, approvals, conditions and emails) as JSON. No commercial data, passwords or files.",
+      exportDesc: "Downloads the system settings (identity, parameters, approvals, conditions and emails) as JSON. No commercial data, passwords or files.",
       importTitle: "Import Backup",
       importDesc: "Checks a JSON file exported from this screen and shows its content. It is not applied: restoring or changing settings requires authorization.",
       btnExport: "Export Backup",
       btnImport: "Check file",
-      footerNotice: "Full database backups (data, accounts and grants) use the environment's MariaDB backup procedure (INT03), outside this screen and stored in the private directory, never in the project.",
-      exportDone: "Settings exported. The file only contains what was read from MariaDB.",
+      // footerNotice: "Full database backups (data, accounts and grants) use the environment's MariaDB backup procedure (INT03), outside this screen and stored in the private directory, never in the project.", // aviso técnico oculto (21 dic 2026)
+      exportDone: "Settings exported successfully. The file only contains the system settings.",
       invalidJson: "Please select a valid file in .JSON format",
-      confirmImport: "Are you sure you want to import \"{0}\"?\nThis action will replace current data in the shared database.",
+      confirmImport: "Are you sure you want to import \"{0}\"?\nThis action will replace the current system data.",
       importSuccess: "Backup imported successfully!",
       jsonError: "The selected file contains an invalid JSON format."
     },
     tab7: {
       title: "System Reset",
-      subtitle: "Clears the data this browser stores locally (preferences and drafts). MariaDB records are not deleted.",
+      subtitle: "Clears the data this browser stores locally (preferences and drafts). System records are not deleted.",
       badgeRisk: "Risk Zone",
       warnTitle: "Warning:",
-      warnDesc: "This only clears this browser's local storage (language, preferences and unsent drafts). Clients, suppliers, requisitions, quotes, orders, receptions, invoices, audit log and settings live in MariaDB and are not changed.",
+      warnDesc: "This only clears this browser's local storage (language, preferences and unsent drafts). Clients, suppliers, requisitions, quotes, orders, receptions, invoices, audit log and settings are kept in the system and are not changed.",
       btnExportBefore: "Export settings",
       btnResetSystem: "Clear this browser's data",
-      confirmFirst: "⚠️ RISK ZONE\n\nClear this browser's local data (preferences and unsent drafts)?\nMariaDB records are not changed.",
+      confirmFirst: "⚠️ RISK ZONE\n\nClear this browser's local data (preferences and unsent drafts)?\nSystem records are not changed.",
       promptConfirm: "To confirm this irreversible action, type \"RESET\" below:",
       keyword: "RESET",
-      resetSuccess: "This browser's local data was cleared. MariaDB records were not changed.",
+      resetSuccess: "This browser's local data was cleared. System records were not changed.",
       resetError: "Incorrect confirmation text. System reset process canceled."
     }
   }
@@ -1356,7 +1356,7 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                     {isEn ? 'item' : 'artículo'} {policy.unit_price_limit ?? '—'} · {isEn ? 'total' : 'total'} {policy.document_limit ?? '—'} {policy.currency || ''}{' · '}
                     {isEn ? 'effective' : 'vigente desde'} {utcText(policy.effective_from, isEn)}</p>
                 ) : (
-                  <p>{isEn ? 'No versioned customer-quote policy is registered (approval_policy_versions).' : 'No hay una política versionada de cotización al cliente registrada (approval_policy_versions).'}</p>
+                  <p>{isEn ? 'No versioned customer-quote policy is registered.' : 'No hay una política versionada de cotización al cliente registrada.'}</p>
                 )}
                 <p className="text-slate-500">{isEn ? 'Total base' : 'Base del total'}: {TOTAL_BASES[settings.approvals?.total_base] || settings.approvals?.total_base || '—'}{' · '}{metaText('legacy_quote_policy')}</p>
                 {approvalNotes.map((w) => <p key={w} className="font-semibold text-amber-800">⚠ {w}</p>)}
@@ -2105,9 +2105,10 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
                   {t.tab6.subtitle}
                 </p>
               </div>
-              <span className="px-3 py-1 bg-purple-100 text-purple-700 font-extrabold text-[11px] rounded-md">
+              {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+              {/* <span className="px-3 py-1 bg-purple-100 text-purple-700 font-extrabold text-[11px] rounded-md">
                 {t.tab6.badgeFormat}
-              </span>
+              </span> */}
             </div>
 
             {/* Input de archivo oculto para la importación */}
@@ -2158,9 +2159,10 @@ export const Configuration = ({ onNotify, lang = 'es', language, isEnglish }) =>
             {saveMsg('backup')}
 
             {/* BANNER INFORMATIVO INFERIOR */}
-            <div className="p-3.5 bg-amber-50/70 border-l-4 border-amber-500 rounded-xl text-xs text-amber-950 font-medium leading-relaxed">
+            {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+            {/* <div className="p-3.5 bg-amber-50/70 border-l-4 border-amber-500 rounded-xl text-xs text-amber-950 font-medium leading-relaxed">
               {t.tab6.footerNotice}
-            </div>
+            </div> */}
           </div>
         )}
 

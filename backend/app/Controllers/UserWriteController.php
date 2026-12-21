@@ -58,7 +58,7 @@ final class UserWriteController extends BaseController
             return $this->fail(503, 'USER_HISTORY_UNAVAILABLE', 'No se pudo comprobar el historial del usuario. No se eliminó.');
         }
         if ($e instanceof RuntimeException && $e->getMessage() === 'USER_PHOTO_STORAGE_UNAVAILABLE') {
-            return $this->fail(503, 'USER_PHOTO_STORAGE_UNAVAILABLE', 'No se pudo guardar la fotografía en el almacenamiento privado de la API. No se aplicaron cambios.');
+            return $this->fail(503, 'USER_PHOTO_STORAGE_UNAVAILABLE', 'No fue posible guardar la fotografía por un problema de configuración. Contacta al administrador del sistema. No se aplicaron cambios.');
         }
         log_message('error', 'SupplyFlow user write failed: {c}', ['c' => get_class($e)]);
         return $this->fail(503, 'USER_WRITE_UNAVAILABLE', 'No se pudo guardar el usuario. No se confirmaron cambios.');

@@ -87,7 +87,7 @@ async function waitBadge(page, expected, ms) {
     // 2) Petición desde la INTERFAZ: EDITAR → Guardar requisición sobre la requisición recién registrada. Es el mismo registro en la
     //    misma sesión de captura: no se repite la notificación (ni aviso temporal duplicado).
     await page.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.getByRole('button', { name: /Sin requisición \/ Regularización/ }).click();
     await page.getByLabel('Buscar solicitud provisional').fill(FOLIO);
     const row = page.getByTestId('reg-row').filter({ hasText: FOLIO });

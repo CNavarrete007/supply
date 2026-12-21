@@ -102,7 +102,7 @@ const pdfBytes = label => Buffer.from(`%PDF-1.4\n% SupplyFlow UI ${label}\n1 0 o
       && Buffer.from(sent.document.data, 'base64').equals(pdfBytes(`A ${RUN}`)), JSON.stringify({ ...sent, document: sent.document && { name: sent.document.name } }).slice(0, 300));
     const fmt = n => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     check('total del servidor = total calculado en la tarjeta', fmt(b1.total) === uiTotal, `${b1.total} vs ${uiTotal}`);
-    await page.getByTestId('quote-result').filter({ hasText: 'registrada en MariaDB' }).waitFor();
+    await page.getByTestId('quote-result').filter({ hasText: 'registrada correctamente' }).waitFor();
     const res1 = flat(await page.getByTestId('quote-result').innerText());
     check('mensaje: folio, proveedor, RFQ, total y PDF', [b1.folio, fx.rfq.folio, fx.rfq.supplier_name, `oferta-${RUN}.pdf`].every(x => res1.includes(x)), res1);
     await page.waitForFunction(([id, f]) => { const o = document.querySelector(`select[aria-label="RFQ emitida"] option[value="${id}"]`); return o && o.disabled && o.textContent.includes(f); }, [fx.rfq.id, b1.folio], { timeout: 15000 });
@@ -136,7 +136,7 @@ const pdfBytes = label => Buffer.from(`%PDF-1.4\n% SupplyFlow UI ${label}\n1 0 o
     check('edición: PUT 200 con If-Match "1" → versión 2 (días, partidas, importes y PDF)', r2.status() === 200 && r2.request().headers()['if-match'] === '"1"' && b2.version === 2
       && ['lead_days', 'lines', 'total', 'document'].every(k => (b2.changed || []).includes(k)), `${r2.status()} ${JSON.stringify(b2)}`);
     await page.getByTestId('quote-edit-banner').filter({ hasText: 'versión 2' }).waitFor({ timeout: 15000 });
-    check('mensaje de cambios guardados y versión nueva en pantalla', /Cambios de .* guardados en MariaDB \(.*días de entrega.*\); versión 2/.test(flat(await page.getByTestId('quote-result').innerText())) && await page.getByLabel('Días de entrega').inputValue() === '12');
+    check('mensaje de cambios guardados y versión nueva en pantalla', /Cambios de .* guardados correctamente \(.*días de entrega.*\); versión 2/.test(flat(await page.getByTestId('quote-result').innerText())) && await page.getByLabel('Días de entrega').inputValue() === '12');
     const dl2 = await page.request.get(UI + `/api/v1/quotes/supplier-quotes/${b1.id}/document`);
     check('PDF reemplazado: se descarga el nuevo', (await dl2.body()).equals(pdfBytes(`B ${RUN}`)));
     await shot(page, 'cot_4_edicion');

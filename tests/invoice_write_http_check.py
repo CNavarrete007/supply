@@ -400,11 +400,12 @@ if FU1:
           and adm.get(f"/api/v1/invoices/{g2.get('id')}")['item']['fiscal_uuid'] == BIG + ' editado', (s, o))
 else:
     s, o = adm.create(payload(invoice_number=NUM + '-12', fiscal_uuid=ACC), ('Factura QA 12.pdf', 'application/pdf', pdf()))
-    check('sin FU1 · 422 UUID_COLUMN_LIMIT con acento: señala el carácter y cómo quitar el límite (migración FU1)', s == 422 and err(o) == 'UUID_COLUMN_LIMIT' and fld(o) == 'uuid'
-          and '«ó»' in o['error']['message'] and 'FU1' in o['error']['message'], (s, o))
+    check('sin FU1 · 422 UUID_COLUMN_LIMIT con acento: señala el carácter y pide acudir al administrador (sin detalles técnicos)', s == 422 and err(o) == 'UUID_COLUMN_LIMIT' and fld(o) == 'uuid'
+          and '«ó»' in o['error']['message'] and 'Contacta al administrador' in o['error']['message'] and not re.search(r'FU1|migraci|docs/|base de datos', o['error']['message']), (s, o))
     s, o = adm.create(payload(invoice_number=NUM + '-12', fiscal_uuid='X' * 65), ('Factura QA 12.pdf', 'application/pdf', pdf()))
-    check('sin FU1 · 422 UUID_COLUMN_LIMIT con 65 caracteres: dice el máximo (64), cuántos tiene y la migración FU1', s == 422 and err(o) == 'UUID_COLUMN_LIMIT'
-          and 'máximo 64' in o['error']['message'] and 'tiene 65' in o['error']['message'] and 'FU1' in o['error']['message'], (s, o))
+    check('sin FU1 · 422 UUID_COLUMN_LIMIT con 65 caracteres: dice el máximo (64), cuántos tiene y que el administrador lo amplía', s == 422 and err(o) == 'UUID_COLUMN_LIMIT'
+          and 'máximo 64' in o['error']['message'] and 'tiene 65' in o['error']['message'] and 'más largo de lo que admite el sistema' in o['error']['message']
+          and not re.search(r'FU1|migraci|docs/|base de datos', o['error']['message']), (s, o))
 s, f2 = adm.create(payload(invoice_number=NUM + '-5', fiscal_uuid='Folio en tramite DO11-1234 ab'), ('Factura QA 5.pdf', 'application/pdf', pdf()))
 check('201 el mismo texto libre en otra factura (solo un UUID real del CFDI se considera duplicado)', s == 201, (s, f2))
 s, f3 = adm.create(payload(invoice_number=NUM + '-6', fiscal_uuid='1234'), ('Factura QA 6.pdf', 'application/pdf', pdf()))

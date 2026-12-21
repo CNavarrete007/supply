@@ -46,7 +46,7 @@ async function seedChange(page, req, tag) {
 }
 async function openCard(page) {
   await page.locator('nav button').filter({ hasText: /Solicitud \/ Requisición$/ }).first().click();
-  await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+  await page.getByText('Cargando información…').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
   await page.locator('#reqSubnav').getByRole('button', { name: /Control de cambios/ }).click();
   await page.getByTestId('change-control').waitFor();
 }

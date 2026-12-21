@@ -86,7 +86,7 @@ function png(w, h, rgb) {
     await shot('tab1_default');
     await T('cfg-save-identity').click();
     const mg = await saved('identity'); const sg = await api('/api/v1/settings'); const pg = posts.at(-1);
-    check('Guardar: Grupo Gerez queda en MariaDB (GET /settings) con su usuario', await kind('identity') === 'success' && mg.includes('Guardado en MariaDB: la identidad e idiomas')
+    check('Guardar: Grupo Gerez queda en MariaDB (GET /settings) con su usuario', await kind('identity') === 'success' && mg.includes('Guardado correctamente: la identidad e idiomas')
       && sg.identity.system_name === 'GRUPO GEREZ' && sg.identity.slogan === 'Customs & Logistics Worldwide' && sg.identity.company === 'Trámites Aduanales Gerez S.C.' && !!sg.meta.legacy_branding?.updated_by, mg);
     check('identidad: POST multipart con CSRF, If-Match de su versión e Idempotency-Key', pg.path === '/api/v1/settings/identity' && pg.type.startsWith('multipart/form-data') && pg.csrf
       && pg.ifMatch === `"${s0.versions.identity}"` && /^[0-9a-f-]{36}$/.test(pg.key) && pg.status === 200, JSON.stringify(pg));
@@ -104,7 +104,7 @@ function png(w, h, rgb) {
     const m1 = await saved('identity');
     const s1 = await api('/api/v1/settings');
     const p1 = posts.at(-1);
-    check('identidad: «Guardado en MariaDB» y GET /settings con el nombre y el idioma nuevos', await kind('identity') === 'success' && m1.includes('Guardado en MariaDB: la identidad e idiomas')
+    check('identidad: «Guardado correctamente» y GET /settings con el nombre y el idioma nuevos', await kind('identity') === 'success' && m1.includes('Guardado correctamente: la identidad e idiomas')
       && s1.identity.system_name === 'SupplyFlow QA Guardado' && s1.identity.slogan === 'Customs & Logistics Worldwide' && s1.identity.supplier_document_language !== s0.identity.supplier_document_language && s1.identity.logo.configured === true, m1);
     check('identidad: el segundo guardado lleva la versión nueva (If-Match)', p1.ifMatch === `"${sg.versions.identity}"` && p1.key !== pg.key && p1.status === 200, JSON.stringify(p1));
     const served = await page.request.get(UI + '/api/v1/settings/logo');

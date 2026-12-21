@@ -116,25 +116,25 @@ const FIELD_LABEL = { legal_name: ['razón social', 'company name'], tax_id: ['R
 /** Message after a successful save. */
 export function companySavedText(res, en = false) {
   const names = (res?.changed || []).map(k => (FIELD_LABEL[k] || [k, k])[en ? 1 : 0]);
-  return names.length ? (en ? `Company data saved to MariaDB (${names.join(', ')}).` : `Datos de la empresa guardados en MariaDB (${names.join(', ')}).`)
+  return names.length ? (en ? `Company data saved successfully (${names.join(', ')}).` : `Datos de la empresa guardados correctamente (${names.join(', ')}).`)
     : (en ? 'No changes to save.' : 'No había cambios por guardar.');
 }
 /** Message after registering a new company (POST 201/200). */
 export function companyCreatedText(res, en = false) {
   const name = clean(res?.legal_name);
-  return en ? `Company «${name}» registered in MariaDB (version ${Number(res?.version) || 1}). It now appears in the Contractors Matrix.`
-    : `Empresa «${name}» registrada en MariaDB (versión ${Number(res?.version) || 1}). Ya aparece en la Matriz de contratistas.`;
+  return en ? `Company «${name}» registered successfully (version ${Number(res?.version) || 1}). It now appears in the Contractors Matrix.`
+    : `Empresa «${name}» registrada correctamente (versión ${Number(res?.version) || 1}). Ya aparece en la Matriz de contratistas.`;
 }
 /** Server error → [tone, message, retry with the same operation?]. */
 export function companySaveError(status, code, message, field, en = false) {
   const m = (es, e) => (en ? e : es);
   if (status === 401) return ['danger', m('Tu sesión expiró. Inicia sesión nuevamente; no se guardaron cambios.', 'Your session expired; nothing was saved.'), false];
   if (status === 403) return ['danger', code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('editar los datos de la empresa', 'edit company data'), en), false];
-  const cfg = writeConfigErrorText(code, { es: 'los datos de la empresa', en: 'company data', guide: 'docs/contratista/DATOS_EMPRESA.md' }, en);
+  const cfg = writeConfigErrorText(code, { es: 'los datos de la empresa', en: 'company data' }, en);
   if (cfg) return ['warn', cfg, false];
   if (status === 412) return ['warn', m('Otra persona modificó los datos de la empresa. Vuelve a abrirlos con EDITAR desde la matriz y aplica tus cambios.', 'Someone else changed the company data. Reopen it with EDIT from the matrix.'), false];
-  if (status === 422) return ['danger', field && FIELD_LABEL[field] ? m(`Revisa el campo ${FIELD_LABEL[field][0]}: el servidor no lo aceptó.`, `Check the ${FIELD_LABEL[field][1]} field.`) : (message || m('Revisa los datos de la empresa.', 'Check the company data.')), false];
-  if (status === 404) return ['danger', m('La empresa ya no existe en MariaDB. Recarga la matriz.', 'The company no longer exists. Reload the matrix.'), false];
-  if (status === 409) return ['warn', message || m('No se guardó: el servidor rechazó la operación.', 'Not saved: the server rejected the operation.'), false];
-  return ['danger', m(`No se confirmó el guardado (${message || 'sin respuesta del servidor'}). «Guardar contratista» repite exactamente la misma operación sin duplicarla.`, `The save was not confirmed. Saving again repeats the same operation without duplicating it.`), true];
+  if (status === 422) return ['danger', field && FIELD_LABEL[field] ? m(`Revisa el campo ${FIELD_LABEL[field][0]}: el valor no fue aceptado.`, `Check the ${FIELD_LABEL[field][1]} field.`) : (message || m('Revisa los datos de la empresa.', 'Check the company data.')), false];
+  if (status === 404) return ['danger', m('La empresa ya no existe. Recarga la matriz.', 'The company no longer exists. Reload the matrix.'), false];
+  if (status === 409) return ['warn', message || m('No se guardó: la operación no fue aceptada.', 'Not saved: the operation was not accepted.'), false];
+  return ['danger', m(`No se confirmó el guardado (${message || 'sin respuesta del sistema'}). «Guardar contratista» repite exactamente la misma operación sin duplicarla.`, `The save was not confirmed. Saving again repeats the same operation without duplicating it.`), true];
 }

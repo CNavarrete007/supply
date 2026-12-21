@@ -46,7 +46,7 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     check('título y explicación del diseño', head.includes('matriz de contratistas') && head.includes('cada empresa conserva sus datos generales y logotipo. selecciona una como activa para documentos y operaciones.'));
     check('"+ Nuevo contratista", buscador y filtro de estatus', await mx.getByRole('button', { name: /Nuevo contratista/ }).isVisible() && await mx.getByPlaceholder('Buscar por empresa, RFC, correo o dirección...').isVisible()
       && JSON.stringify(await mx.getByLabel('Estatus').locator('option').allInnerTexts()) === '["Todos los estatus","Activo","Inactivo"]');
-    check('sin aviso genérico de "pendiente de integración" ni el aviso amarillo superior (retirado a petición del usuario, 17 dic 2026)', await page.getByText('Módulo pendiente de integración').count() === 0 && await page.getByTestId('contractors-lock').count() === 0
+    check('sin aviso genérico de "pendiente de integración" ni el aviso amarillo superior (retirado a petición del usuario, 17 dic 2026)', await page.getByText('Módulo en preparación').count() === 0 && await page.getByTestId('contractors-lock').count() === 0
       && await page.getByText(/Matriz de contratistas conectada a MariaDB/).count() === 0);
     check('sin datos de demostración (CME / ISA)', !head.includes('cme estructuras') && !head.includes('isa piping'));
     const hdr = low(await mx.locator('thead').innerText());
@@ -54,7 +54,7 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     check(`una fila por empresa de la sesión (${all.total})`, await page.getByTestId('contractor-row').count() === all.total);
     const row = low(await page.getByTestId('contractor-row').first().innerText());
     const fold = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.,]/g, '').toLowerCase();
-    check('fila: nombre "Trámites Aduanales Gerez S.C" y la razón social registrada en MariaDB cuando difiere', row.includes('trámites aduanales gerez s.c') && (fold(org.legal_name) === 'tramites aduanales gerez sc' ? await page.getByTestId('contractor-registered').count() === 0 : row.includes(`razón social registrada en mariadb: ${org.legal_name.toLowerCase()}`)), row);
+    check('fila: nombre "Trámites Aduanales Gerez S.C" y la razón social registrada cuando difiere', row.includes('trámites aduanales gerez s.c') && (fold(org.legal_name) === 'tramites aduanales gerez sc' ? await page.getByTestId('contractor-registered').count() === 0 : row.includes(`razón social registrada: ${org.legal_name.toLowerCase()}`) && !row.includes('mariadb')), row);
     check('fila: responsable, personal, estatus y uso', [org.responsible ? org.responsible.name.toLowerCase() : 'sin responsable', `${org.personnel} persona(s)`, 'activo', 'contratista activo', `${org.usage.requisitions} requisición(es)`].every(x => row.includes(x)), row);
     check('logotipo Grupo Gerez cargado', await page.getByTestId('contractor-row').first().locator('img').evaluate(i => i.complete && i.naturalWidth > 0) && row.includes('logotipo institucional grupo gerez'));
     check('acciones Activo, Editar, Personal y Eliminar', ['activo', 'editar', 'personal', 'eliminar'].every(x => row.includes(x)));
@@ -116,7 +116,7 @@ const low = s => String(s).replace(/\s+/g, ' ').toLowerCase();
     await page.locator('[data-testid=company-msg]', { hasText: 'No se confirmó el guardado' }).waitFor({ timeout: 15000 });
     check('Registrar otra empresa: sin el aviso amarillo de bloqueo; envía POST /api/v1/contractors (abortado aquí) y avisa que no se confirmó',
       writes.includes('POST /api/v1/contractors') && !(await page.getByTestId('company-msg').innerText()).includes('no está habilitado') && (await page.getByTestId('company-msg').innerText()).includes('No se confirmó el guardado')
-      && await page.getByText(/registrada en MariaDB/).count() === 0, await page.getByTestId('company-msg').innerText());
+      && await page.getByText(/registrada (en MariaDB|correctamente)/).count() === 0, await page.getByTestId('company-msg').innerText());
     await page.getByRole('button', { name: /Matriz de contratistas/ }).first().click();
     await page.getByTestId('contractor-row').first().waitFor();
     for (let i = 0; i < 40 && await page.getByTestId('contractor-row').count() !== all.total; i++) await page.waitForTimeout(250); // la matriz termina de cargar

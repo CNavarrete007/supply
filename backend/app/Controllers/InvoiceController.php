@@ -99,7 +99,7 @@ final class InvoiceController extends ReadOnlyModuleController
             return $r->setBody($f['bytes']);
         } catch (Throwable $e) {
             if ($e->getMessage() === 'INVOICE_FILE_UNAVAILABLE') {
-                return $this->fail(409, 'INVOICE_FILE_UNAVAILABLE', 'El archivo registrado no está disponible en este equipo o no coincide con su huella.');
+                return $this->fail(409, 'INVOICE_FILE_UNAVAILABLE', 'El archivo registrado no está disponible en este equipo o no se pudo verificar.');
             }
             log_message('error', 'SupplyFlow invoice file unavailable.');
             return $this->fail(503, 'INVOICES_UNAVAILABLE', 'No se pudo consultar el archivo.');

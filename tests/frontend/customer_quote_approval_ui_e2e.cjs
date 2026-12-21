@@ -91,8 +91,8 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     const row8 = B.page.locator(`[data-testid="cqm-row"][data-folio="${cq.folio}"]`); await row8.waitFor({ timeout: 15000 });
     await row8.getByRole('button', { name: /VALIDAR COMPRADOR/ }).click();
     const dlg = B.page.getByTestId('cq-step'); await dlg.waitFor();
-    check('constancia de firma del Comprador (nombre, folio, huella SHA-256)', flat(await dlg.getByTestId('cq-step-statement').innerText()).includes(`${B.me.name} firma electrónicamente la validación del comprador de ${cq.folio}`)
-      && flat(await dlg.innerText()).includes('SHA-256'));
+    check('constancia de firma del Comprador (nombre, folio, ligada al contenido exacto; sin la huella SHA-256 a la vista)', flat(await dlg.getByTestId('cq-step-statement').innerText()).includes(`${B.me.name} firma electrónicamente la validación del comprador de ${cq.folio}`)
+      && flat(await dlg.innerText()).includes('La firma queda ligada al contenido exacto de la cotización') && !flat(await dlg.innerText()).includes('SHA-256'));
     const v1 = B.page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith(`/customer-quotes/${cq.id}/validate-buyer`));
     await dlg.getByRole('button', { name: 'Firmar' }).click();
     const r1 = await v1; const h1 = (await r1.json()).content_sha256;
@@ -129,7 +129,9 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     await rowA2.getByRole('button', { name: 'Historial' }).click();
     await rowA2.getByTestId('cqd-signature').nth(2).waitFor();
     const sigs = (await rowA2.getByTestId('cqd-signature').allInnerTexts()).map(flat);
-    check('historial: tres firmas internas con firmante y huella', sigs.length === 3 && sigs[0].startsWith('Validación del comprador') && sigs[0].includes(B.me.name) && sigs[1].includes(R.me.name) && sigs[2].includes(A.me.name) && sigs.every(s => s.includes(h1)), sigs.join(' | '));
+    check('historial: tres firmas internas con firmante (la huella no se muestra: sin detalles técnicos)', sigs.length === 3 && sigs[0].startsWith('Validación del comprador') && sigs[0].includes(B.me.name) && sigs[1].includes(R.me.name) && sigs[2].includes(A.me.name) && sigs.every(s => !s.includes(h1) && !s.includes('SHA-256')), sigs.join(' | '));
+    const sg = (await A.api(`/api/v1/quotes/customer-quotes/${cq.id}`)).signatures || [];
+    check('API: las tres firmas conservan la misma huella del contenido', sg.length === 3 && sg.every(s => s.content_sha256 === h1), JSON.stringify(sg.map(s => s.content_sha256)));
     // ---------- 5) Formato autorizado: sin marca, firmas registradas ----------
     await toQuotes(A, /Formato para el cliente/);
     await A.page.getByRole('combobox', { name: 'Cotización al cliente' }).locator(`option[value="${cq.id}"]`).waitFor({ state: 'attached', timeout: 15000 });
@@ -148,7 +150,7 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     await row8b.getByRole('button', { name: /EDITAR/ }).click();
     await B.page.getByTestId('cq-open-retry').waitFor({ timeout: 20000 });
     const nf = flat(await B.page.getByTestId('cq-result').innerText());
-    check('conexión cortada al abrir EDITAR: «El servidor no respondió…», sin «Failed to fetch», con Reintentar', nf.includes(`No se pudo abrir ${cq.folio}: El servidor no respondió`) && nf.includes('No se modificó nada') && !nf.includes('Failed to fetch') && !(await B.page.getByTestId('cq-revision-banner').count()), nf);
+    check('conexión cortada al abrir EDITAR: «El sistema no respondió…», sin «Failed to fetch», con Reintentar', nf.includes(`No se pudo abrir ${cq.folio}: El sistema no respondió`) && !/servidor|\bAPI\b/.test(nf) && nf.includes('No se modificó nada') && !nf.includes('Failed to fetch') && !(await B.page.getByTestId('cq-revision-banner').count()), nf);
     await B.page.getByTestId('cq-open-retry').click();
     await B.page.getByTestId('cq-revision-banner').waitFor({ timeout: 20000 });
     await B.page.getByTestId('cq-line').first().waitFor();

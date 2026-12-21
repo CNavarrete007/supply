@@ -43,7 +43,7 @@ final class RequisitionCommercialAssessmentInput
             throw new InvalidArgumentException('Versiones del expediente inválidas.');
         $hash=$p['inventory_sha256']??null;
         if(!is_string($hash)||!preg_match('/^[a-f0-9]{64}$/D',$hash))
-            throw new InvalidArgumentException('Se requiere el hash vigente del inventario comercial.');
+            throw new InvalidArgumentException('Se requiere la referencia vigente del inventario comercial.');
         if(($p['acknowledge_not_approval']??null)!==true)
             throw new InvalidArgumentException('Se debe reconocer que el plan no autoriza documentos ni aplica revisiones.');
         $treatments=self::object($p['treatments']??null);

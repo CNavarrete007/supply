@@ -107,7 +107,13 @@ test('marcar enviada: solo borradores registrados en SupplyFlow', () => {
 });
 
 test('mensajes: RFQ registrada y errores del servidor', () => {
-  assert.match(rfqSavedText({ folio: 'RFQ-2026-0001', supplier_name: 'Prov', status: 'borrador', items: 2 }), /RFQ-2026-0001 a Prov registrada en MariaDB \(Borrador, 2 partida\(s\)\)\. Cuando la envíes al proveedor, márcala como enviada/);
+  assert.match(rfqSavedText({ folio: 'RFQ-2026-0001', supplier_name: 'Prov', status: 'borrador', items: 2 }), /RFQ-2026-0001 a Prov registrada correctamente \(Borrador, 2 partida\(s\)\)\. Cuando la envíes al proveedor, márcala como enviada/);
+  assert.doesNotMatch(rfqSavedText({ folio: 'RFQ-1', supplier_name: 'P', status: 'sent', items: 1 }, true), /MariaDB/);
+  // Sin detalles técnicos (21 dic 2026): el aviso de guardado no disponible no muestra la ruta de la guía ni la palabra «servidor».
+  const nf0 = rfqSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED' } });
+  assert.equal(nf0.kind, 'warn'); assert.match(nf0.text, /no está disponible en este equipo\. Contacta al administrador del sistema/); assert.doesNotMatch(nf0.text, /docs\/|MariaDB|quotewrite/);
+  assert.equal(rfqSaveError(503, { error: { code: 'QUOTE_WRITE_ACCOUNT_REJECTED', message: 'Problema de configuración.' } }).text, 'Problema de configuración.');
+  assert.doesNotMatch(rfqSaveError(0, {}).text + rfqSaveError(500, {}).text + rfqSaveError(409, { error: { code: 'BUSY' } }).text, /servidor/);
   assert.match(rfqSavedText({ folio: 'RFQ-2026-0002', supplier_name: 'Prov', status: 'enviada', items: 3 }), /\(Enviada, 3 partida\(s\)\)\. Imprímela desde la Matriz de RFQ/);
   assert.equal(rfqSaveError(0, {}).retry, true);
   assert.equal(rfqSaveError(422, { error: { code: 'INVALID_RFQ', field: 'supplier_id' } }).field, 'supplier');
@@ -115,6 +121,6 @@ test('mensajes: RFQ registrada y errores del servidor', () => {
   assert.equal(rfqSaveError(422, { error: { code: 'CONTACT_UNAVAILABLE', field: 'contact_id', message: 'Contacto inválido.' } }).text, 'Contacto inválido.');
   assert.match(rfqSaveError(409, { error: { code: 'REVIEW_BLOCKS_QUOTING', message: 'La validación vigente SCI-1 no permite pasar a cotización' } }).text, /SCI-1/);
   const nf = rfqSaveError(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED', message: 'No habilitado.' } });
-  assert.equal(nf.kind, 'warn'); assert.ok(!nf.retry);
+  assert.equal(nf.kind, 'warn'); assert.ok(!nf.retry); assert.equal(nf.text, 'No habilitado.');
   assert.match(rfqSaveError(412, {}).text, /cambió/); assert.match(rfqSaveError(403, { error: { code: 'FORBIDDEN' } }).text, /Master Admin/);
 });

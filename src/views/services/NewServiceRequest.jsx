@@ -143,7 +143,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
     pending.current = null;
     const record = { ...serviceRequisition(form, option, client), id: r.data.id, folio: r.data.folio, created: true, replayed: !!r.data.replayed };
     const warnings = requestWarnings(form, { client, option, availability, en });
-    notify(tx('Requisición de servicio creada', 'Service requisition created'), tx(`${record.folio} · ${record.service_type}: requisición creada en MariaDB (Solicitud / Requisición → Matriz de requisiciones). Continúa con el expediente del servicio.`, `${record.folio} · ${record.service_type}: requisition created in MariaDB. Continue with the service file.`), 'success');
+    notify(tx('Requisición de servicio creada', 'Service requisition created'), tx(`${record.folio} · ${record.service_type}: requisición creada correctamente (Solicitud / Requisición → Matriz de requisiciones). Continúa con el expediente del servicio.`, `${record.folio} · ${record.service_type}: requisition created successfully. Continue with the service file.`), 'success');
     closeRef.current?.();
     if (typeof onComplete === 'function') onComplete({ record, warnings, option, options, clients });
   };
@@ -166,7 +166,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
     <div data-testid="svc-new-state" className={`mt-5 rounded-2xl border px-5 py-6 text-[13px] ${cat.status === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
       {cat.status === 'error'
         ? <div className="flex flex-wrap items-center justify-between gap-3"><span><b>{tx('No se pudieron cargar los catálogos.', 'The catalogs could not be loaded.')}</b> {cat.error}</span>{cat.code !== 401 && cat.code !== 403 && <button type="button" data-testid="svc-new-retry" onClick={load} className="px-4 h-9 rounded-xl bg-white border border-rose-200 text-rose-700"><span className="font-black text-[12px]">{tx('Reintentar', 'Retry')}</span></button>}</div>
-        : tx('Cargando clientes y tipos de servicio de MariaDB…', 'Loading clients and service types from MariaDB…')}
+        : tx('Cargando clientes y tipos de servicio…', 'Loading clients and service types…')}
     </div>
   );
 
@@ -228,7 +228,7 @@ export function NewServiceRequest({ open, onClose, en = false, notify = () => {}
                 );
               })}
             </div>
-            {cat.status === 'loading' && <p className="text-[11px] text-slate-500 mt-2">{tx('Vinculando con el catálogo de tipos de servicio de MariaDB…', 'Linking with the MariaDB service-type catalog…')}</p>}
+            {cat.status === 'loading' && <p className="text-[11px] text-slate-500 mt-2">{tx('Vinculando con el catálogo de tipos de servicio…', 'Linking with the service-type catalog…')}</p>}
             {errorBar}
             {footer(back(() => go(1)), primary(nextFromService, tx('Continuar →', 'Continue →'), 'svc-new-next'))}
           </div>

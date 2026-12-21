@@ -82,7 +82,8 @@ test('resultado del POST: reintento con la misma clave solo cuando el resultado 
   assert.equal(changeOutcome({ status: 409, code: 'BUSY' }).keep, true);
   const stale = changeOutcome({ status: 412, code: 'STALE_VERSION' }); assert.equal(stale.keep, false); assert.equal(stale.reload, true);
   assert.equal(changeOutcome({ status: 409, code: 'CHANGE_ALREADY_EXISTS' }).reload, true);
-  assert.match(changeOutcome({ status: 409, code: 'READ_ONLY_RECORD' }).message, /RF1 propias/);
+  assert.match(changeOutcome({ status: 409, code: 'READ_ONLY_RECORD' }).message, /requisiciones propias capturadas en SupplyFlow/);
+  assert.doesNotMatch(changeOutcome({ status: 409, code: 'READ_ONLY_RECORD' }).message, /RF1|R3/);
   assert.match(changeOutcome({ status: 401 }).message, /sesión/);
   assert.equal(changeOutcome({ status: 422, message: 'Tipo de cambio no válido.' }).message, 'Tipo de cambio no válido.');
 });
@@ -90,6 +91,7 @@ test('resultado del POST: reintento con la misma clave solo cuando el resultado 
 test('motivos de bloqueo de Solicitar modificación', () => {
   assert.match(changeBlockMessage('imported'), /importado/);
   assert.match(changeBlockMessage('not_owner'), /Solo quien capturó/);
+  for (const c of ['imported', 'not_rf1', 'not_owner']) for (const en of [false, true]) assert.doesNotMatch(changeBlockMessage(c, null, en), /RF1|R3A/);
   assert.match(changeBlockMessage('pending_change', 'CR-2026-0001'), /CR-2026-0001 pendiente/);
   assert.match(changeBlockMessage('imported', null, true), /Imported historical/);
   assert.equal(changeBlockMessage(null), '');

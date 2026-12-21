@@ -107,7 +107,7 @@ final class InvoiceWriteController extends BaseController
         }
         $key = $this->request->getHeaderLine('Idempotency-Key');
         if (! ClientInput::uuidValid($key)) {
-            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud (Idempotency-Key).');
+            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud. Actualiza la pantalla y vuelve a intentarlo.');
         }
         return strtolower($key);
     }
@@ -126,7 +126,7 @@ final class InvoiceWriteController extends BaseController
             return $this->fail(415, 'JSON_REQUIRED', 'Se requiere JSON.');
         }
         if (! preg_match(self::VERSION, $this->request->getHeaderLine('If-Match'), $m)) {
-            return $this->fail(428, 'IF_MATCH_REQUIRED', 'Se necesita la versión vigente de la factura (If-Match). Actualiza la pantalla.');
+            return $this->fail(428, 'IF_MATCH_REQUIRED', 'Se necesita la versión vigente de la factura. Actualiza la pantalla.');
         }
         $body = (string) $this->request->getBody();
         if (strlen($body) > self::MAX_BODY) {
@@ -150,22 +150,22 @@ final class InvoiceWriteController extends BaseController
         }
         if ($e instanceof InvoiceWriteUnavailable) {
             $messages = [
-                'INVOICE_WRITE_NOT_PROVISIONED' => 'El guardado de Factura no está habilitado en este equipo (falta la cuenta de escritura: overlay compose.supply-invoicewrite.yml y su secreto). No se guardó nada.',
-                'INVOICE_WRITE_ACCOUNT_REJECTED' => 'MariaDB rechazó la cuenta de escritura de Factura (no existe o su contraseña no coincide con el secreto). No se guardó nada.',
+                'INVOICE_WRITE_NOT_PROVISIONED' => 'El guardado de Factura no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se guardó nada.',
+                'INVOICE_WRITE_ACCOUNT_REJECTED' => 'El guardado de Factura no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardó nada.',
             ];
             $code = $e->getMessage();
-            return $this->fail(503, $code, $messages[$code] ?? 'No se pudo conectar con MariaDB para guardar. No se guardó nada.');
+            return $this->fail(503, $code, $messages[$code] ?? 'No fue posible guardar en este momento. Intenta de nuevo; no se guardó nada.');
         }
         $errno = $e instanceof \mysqli_sql_exception ? (int) $e->getCode() : 0;
         if (in_array($errno, [1142, 1143, 1044], true)) {
-            return $this->fail(503, 'INVOICE_WRITE_GRANTS_INCOMPLETE', 'A la cuenta de escritura de Factura le faltan permisos en MariaDB. No se guardó nada.');
+            return $this->fail(503, 'INVOICE_WRITE_GRANTS_INCOMPLETE', 'El guardado de Factura no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardó nada.');
         }
         if ($errno === 1062) {
             return $this->fail(409, 'DUPLICATE_INVOICE', 'Otro registro tomó el mismo folio o número de factura al mismo tiempo. No se guardó nada; vuelve a intentarlo.');
         }
         if ($e instanceof \RuntimeException && $e->getMessage() === 'INVOICE_STORAGE_UNAVAILABLE') {
             log_message('error', 'SupplyFlow invoice private storage unavailable.');
-            return $this->fail(503, 'INVOICE_STORAGE_UNAVAILABLE', 'No se pudo guardar el archivo en el almacenamiento privado de la API. No se guardó nada.');
+            return $this->fail(503, 'INVOICE_STORAGE_UNAVAILABLE', 'No fue posible guardar el archivo de la factura. Contacta al administrador del sistema. No se guardó nada.');
         }
         log_message('error', 'SupplyFlow invoice write failed: ' . get_class($e) . ' errno ' . $errno);
         return $this->fail(503, 'INVOICE_WRITE_UNAVAILABLE', 'No se pudo completar el guardado. No se confirmaron cambios parciales.');

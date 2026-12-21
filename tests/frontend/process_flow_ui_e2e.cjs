@@ -52,7 +52,7 @@ async function login(page, email) {
     await page.waitForTimeout(300);
     check('sin el aviso verde «Datos de MariaDB (solo lectura)» (retirado a petición del usuario)', await T('pf-status').count() === 0
       && !(await page.locator('main').innerText()).includes('Datos de MariaDB (solo lectura)'));
-    check('sin el aviso genérico de módulo pendiente', !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
+    check('sin el aviso genérico de módulo en preparación', !(await page.locator('main').innerText()).includes('Módulo en preparación'));
     await shot('1_mapa');
 
     // ---- 1 Mapa ----

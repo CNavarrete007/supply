@@ -88,7 +88,7 @@ final class QuoteController extends ReadOnlyModuleController
                 return $this->fail(404, 'NOT_FOUND', 'La cotización no tiene PDF registrado.');
             }
             if (! $d['available']) {
-                return $this->fail(409, 'DOCUMENT_UNAVAILABLE', 'El PDF registrado no está disponible en este equipo o no coincide con su huella.');
+                return $this->fail(409, 'DOCUMENT_UNAVAILABLE', 'El PDF registrado no está disponible en este equipo o no se pudo comprobar que sea el original.');
             }
             $name = preg_replace('/[\x00-\x1f\x7f]/', '', basename(str_replace('\\', '/', (string) $d['name']))) ?: 'cotizacion.pdf';
             return $this->response->setStatusCode(200)->setHeader('Content-Type', 'application/pdf')->setHeader('Cache-Control', 'private, no-store')
@@ -120,7 +120,7 @@ final class QuoteController extends ReadOnlyModuleController
             }
             $mime = in_array($d['mime'], ['application/pdf', 'image/png', 'image/jpeg'], true) ? $d['mime'] : 'application/octet-stream';
             if (! $d['available']) {
-                return $this->fail(409, 'DOCUMENT_UNAVAILABLE', 'El archivo registrado no está disponible en este equipo o no coincide con su huella.');
+                return $this->fail(409, 'DOCUMENT_UNAVAILABLE', 'El archivo registrado no está disponible en este equipo o no se pudo comprobar que sea el original.');
             }
             $name = preg_replace('/[\x00-\x1f\x7f"]/', '', basename(str_replace('\\', '/', (string) $d['name']))) ?: 'documento';
             return $this->response->setStatusCode(200)->setHeader('Content-Type', $mime)->setHeader('Cache-Control', 'private, no-store')

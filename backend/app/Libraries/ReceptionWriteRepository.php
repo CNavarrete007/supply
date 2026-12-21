@@ -202,7 +202,7 @@ final class ReceptionWriteRepository
         }
         $row = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=?', [$org, $actor, $endpoint, $digest]);
         if (! $row || ! hash_equals((string) $row['request_sha256'], $hash)) {
-            throw new ReceptionConflict('IDEMPOTENCY_CONFLICT', 'La clave de solicitud ya se usó para otro contenido.');
+            throw new ReceptionConflict('IDEMPOTENCY_CONFLICT', 'Ese envío ya se usó con otros datos. Vuelve a intentarlo para registrarlo como un envío nuevo.');
         }
         if ($row['state_code'] !== 'done') {
             throw new ReceptionConflict('IDEMPOTENCY_PENDING', 'La operación sigue en proceso. Reintenta en unos segundos.');

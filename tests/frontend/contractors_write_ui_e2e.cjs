@@ -84,7 +84,7 @@ function png(w, h, rgb) {
     check('guardar: PUT 200 con CSRF, If-Match e Idempotency-Key', r1.status() === 200 && !!r1.request().headers()['x-sf-csrf'] && /^"\d+"$/.test(r1.request().headers()['if-match'] || '') && !!r1.request().headers()['idempotency-key'], `${r1.status()} ${JSON.stringify(b1)}`);
     check('cambios confirmados por el servidor', ['legal_name', 'tax_id', 'phone', 'email', 'address', ...(had ? [] : ['logo_file'])].every(k => (b1.changed || []).includes(k)), JSON.stringify(b1.changed));
     await page.getByTestId('contractors-msg').waitFor();
-    check('vuelve a la matriz con el aviso de guardado', (await page.getByTestId('contractors-msg').innerText()).includes('Datos de la empresa guardados en MariaDB'));
+    check('vuelve a la matriz con el aviso de guardado', (await page.getByTestId('contractors-msg').innerText()).includes('Datos de la empresa guardados correctamente'));
     await page.getByTestId('contractor-registered').waitFor();
     // La matriz se recarga tras guardar: esperar a que muestre el dato nuevo (antes podía leerse la versión anterior).
     await page.getByTestId('contractor-registered').filter({ hasText: NEW.name }).waitFor({ timeout: 15000 }).catch(() => {});

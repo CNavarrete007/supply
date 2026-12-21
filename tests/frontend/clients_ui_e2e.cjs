@@ -126,7 +126,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
     check('valores múltiples separados', txt.includes('nuevo@cliente.invalid, otro@cliente.invalid') && txt.includes('Ana, Luis'));
     await page.getByRole('combobox').filter({ hasText: 'Omitir duplicados existentes' }).selectOption('update');
     check('regla "actualizar existentes" recalcula', await card('Existe · se actualizaría') === 1);
-    check('«Guardar en MariaDB» habilitado (esta prueba es de solo lectura y no lo pulsa)', await page.getByRole('button', { name: /Guardar en MariaDB/ }).isEnabled() && await page.getByTestId('import-portal-note').isVisible());
+    check('«Guardar importación» habilitado (esta prueba es de solo lectura y no lo pulsa)', await page.getByRole('button', { name: /Guardar importación/ }).isEnabled() && await page.getByTestId('import-portal-note').isVisible());
     await preview.scrollIntoViewIfNeeded();
     await shot(page, 'clientes_4_importacion');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Descargar plantilla/ }).click()]);

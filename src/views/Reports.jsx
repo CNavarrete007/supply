@@ -47,7 +47,7 @@ export function Reports({ onNotify, lang = 'es', language, isEnglish }) {
   const print = () => {
     const g = applied && JSON.stringify(applied) === JSON.stringify(draft) ? { f: applied, at: issued } : generate();
     if (!g) return;
-    if (!ready) { notify(tx('Imprimir / PDF', 'Print / PDF'), tx('Los datos aún se están cargando desde MariaDB.', 'Data is still loading from MariaDB.'), 'warning'); return; }
+    if (!ready) { notify(tx('Imprimir / PDF', 'Print / PDF'), tx('Los datos aún se están cargando.', 'Data is still loading.'), 'warning'); return; }
     const list = reportRows(rows, g.f);
     const w = window.open('', '_blank', 'width=1100,height=800');
     if (!w) { notify(tx('Imprimir / PDF', 'Print / PDF'), tx('El navegador bloqueó la ventana de impresión; permite ventanas emergentes para este sitio.', 'The browser blocked the print window; allow pop-ups for this site.'), 'warning'); return; }
@@ -74,7 +74,8 @@ export function Reports({ onNotify, lang = 'es', language, isEnglish }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-extrabold text-slate-900 tracking-tight">{tx('Generador de reporte gerencial', 'Management Report Generator')}</h2><p className="text-xs text-slate-500 mt-0.5">{tx('Filtra el periodo y genera una vista ejecutiva imprimible.', 'Filter the period and generate a printable executive view.')}</p></div>
       <div className="flex items-center gap-2">
-        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{tx('Fuente: MariaDB', 'Source: MariaDB')}</span>
+        {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+        {/* <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{tx('Fuente: MariaDB', 'Source: MariaDB')}</span> */}
         <button type="button" onClick={() => setRevision(n => n + 1)} className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" />{tx('Actualizar datos', 'Refresh data')}</button>
       </div>
     </div>
@@ -94,7 +95,7 @@ export function Reports({ onNotify, lang = 'es', language, isEnglish }) {
       {reqs.status === 'error' && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{reqs.error?.status === 401 ? tx('Tu sesión expiró. Inicia sesión nuevamente.', 'Your session expired. Sign in again.') : reqs.error?.message}</p>}
       {stages.status === 'error' && !stagesDenied && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{stages.error?.message}</p>}
       {stagesDenied && <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{tx('Las etapas requieren acceso al módulo de Requisiciones; sin ellas, "Cerradas" y el filtro de etapa no pueden calcularse.', 'Stages require access to the Requisitions module; without them, "Closed" and the stage filter cannot be computed.')}</p>}
-      {reqs.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx(`Consultando requisiciones en MariaDB… ${reqs.items.length}${reqs.total ? ` de ${reqs.total}` : ''}`, `Loading requisitions from MariaDB… ${reqs.items.length}${reqs.total ? ` of ${reqs.total}` : ''}`)}</p>}
+      {reqs.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx(`Cargando requisiciones… ${reqs.items.length}${reqs.total ? ` de ${reqs.total}` : ''}`, `Loading requisitions… ${reqs.items.length}${reqs.total ? ` of ${reqs.total}` : ''}`)}</p>}
 
       {/* BOTONES DE ACCIÓN */}
       <div className="flex flex-wrap items-center gap-3 pt-1">

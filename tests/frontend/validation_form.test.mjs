@@ -76,9 +76,9 @@ test('Guardar registra (cuerpo, mensaje y errores) y Siguiente paso solo si pued
   assert.deepEqual(Object.keys(body).sort(), ['budget', 'buyer_id', 'contract', 'criteria', 'deadline', 'min_quotes', 'notes', 'requisition_id', 'strategy', 'technical']);
   assert.equal(body.min_quotes, '3'); assert.equal(body.notes, 'nota');
   const t = reviewSavedText({ folio: 'SCI-2026-0035', requisition: 'QA-REQ-1', can_quote: true }, REQ, good(), 'QA Comprador');
-  assert.match(t, /^Validación interna SCI-2026-0035 de QA-REQ-1 guardada en MariaDB \(técnica conforme, contractual conforme, presupuesto disponible, competencia abierta, 3 cotización\(es\), responsable QA Comprador, puede cotizar\)/);
+  assert.match(t, /^Validación interna SCI-2026-0035 de QA-REQ-1 guardada correctamente \(técnica conforme, contractual conforme, presupuesto disponible, competencia abierta, 3 cotización\(es\), responsable QA Comprador, puede cotizar\)/);
   assert.match(reviewSavedText({ folio: 'SCI-1', can_quote: false }, REQ, good({ budget: 'Pendiente' }), 'X'), /bloqueada para cotizar/);
-  assert.match(reviewSavedText({ folio: 'SCI-1', version: 3, changed: ['budget', 'min_quotes'] }, REQ, good(), 'X'), /^Cambios de SCI-1 guardados en MariaDB \(presupuesto, mínimo de cotizaciones\); versión 3\.$/);
+  assert.match(reviewSavedText({ folio: 'SCI-1', version: 3, changed: ['budget', 'min_quotes'] }, REQ, good(), 'X'), /^Cambios de SCI-1 guardados correctamente \(presupuesto, mínimo de cotizaciones\); versión 3\.$/);
   assert.equal(reviewSavedText({ folio: 'SCI-1', changed: [] }, REQ, good(), 'X'), 'No había cambios por guardar.');
   assert.equal(reviewSaveError(0, {}).retry, true);
   assert.equal(reviewSaveError(422, { error: { code: 'INVALID_VALIDATION', field: 'min_quotes' } }).field, 'minQuotes');

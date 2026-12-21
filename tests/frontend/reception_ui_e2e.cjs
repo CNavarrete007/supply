@@ -52,7 +52,7 @@ const ctxLine = o => `Requisición: ${o.requisitions || '—'} · Total: ${money
     const first = page.waitForResponse(r => /\/api\/v1\/reception\/matrix\?page=1/.test(r.url()));
     await page.locator('nav button').filter({ hasText: /Recepción y Entrega$/ }).click();
     check('matriz consulta MariaDB (200)', (await first).status() === 200);
-    check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
+    check('sin aviso de "módulo en preparación"', await page.getByText('Módulo en preparación').count() === 0);
     for (const t of ['Registro de recepción', 'Entrega al cliente', 'Matriz de recepción y entrega', 'Semáforo de cierre'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t) }).first().isVisible());
     check('sin el aviso azul superior (retirado a petición del usuario, 17 dic 2026) ni bloqueo de modo consulta', await page.getByTestId('reception-write-info').count() === 0 && await page.getByText('Las recepciones por partida y los formatos de entrega firmados se guardan en MariaDB').count() === 0 && await page.getByText(/Modo consulta MariaDB/).count() === 0);
@@ -111,7 +111,7 @@ const ctxLine = o => `Requisición: ${o.requisitions || '—'} · Total: ${money
     check('formato: encabezado "ENT · Tipo" y "Vista previa del documento firmado" con ⬇ PDF y Cerrar', dh.includes('ENT-QA-0001 · Completa') && dh.includes('Vista previa del documento firmado') && dh.includes('PDF') && dh.includes('Cerrar'), dh.slice(0, 200));
     const ft = flat(await frame.locator('body').innerText());
     check('formato Grupo Gerez: cliente, lugar, requisición, OC, partida, firmantes e integridad', ['GRUPO GEREZ', 'FORMATO DE ENTREGA', 'DELIVERY NOTE / EVIDENCIA DE ENTREGA', 'Cliente Sintético Uno', 'Lugar: Almacén sintético QA', 'QA01-REQ-2026-SF4EA4', 'Aceptación: Aceptado', 'OC: OC-QA-0001',
-      'Material sintético · placa', '3.00', 'ENTREGÓ POR EL CONTRATISTA', 'QA COMPRADOR', 'RECIBIÓ POR EL CLIENTE', 'RECEPTOR SINTÉTICO', 'Firma electrónica registrada', 'ID de control: CTRL-QA-01', 'SHA-256 expediente: 7f09511f015935f96f7c00dfc85cca72ea6c4e20a84b83b35f3b63fcf7abbabb', 'Documento firmado y bloqueado.'].every(x => ft.includes(x)), ft.slice(0, 600));
+      'Material sintético · placa', '3.00', 'ENTREGÓ POR EL CONTRATISTA', 'QA COMPRADOR', 'RECIBIÓ POR EL CLIENTE', 'RECEPTOR SINTÉTICO', 'Firma electrónica registrada', 'ID de control: CTRL-QA-01', 'Código de integridad del expediente: 7f09511f015935f96f7c00dfc85cca72ea6c4e20a84b83b35f3b63fcf7abbabb', 'Documento firmado y bloqueado.'].every(x => ft.includes(x)), ft.slice(0, 600));
     check('formato aislado en iframe sandbox con logotipo Grupo Gerez', (await page.locator('iframe[title="Formato de entrega"]').getAttribute('sandbox')) === '' && await frame.locator('img[alt="Grupo Gerez"]').count() === 1);
     await shot(page, 'rec_formato');
     const fs = require('fs'); const os = require('os'); const path = require('path');

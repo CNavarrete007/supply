@@ -89,7 +89,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     await select.locator(`option[value="${CID}"]`).waitFor({ state: 'attached', timeout: 20000 });
     const opts = await select.locator('option').allInnerTexts();
     check('select habilitado: «Sin empresa específica / uso general» sola, la organización como opción propia y la empresa registrada', await select.isEnabled()
-      && opts[0] === 'Sin empresa específica / uso general' && opts[1] === `${ORG.name} ${U2 ? '(contratista activo)' : '(contratista activo · requiere U2)'}` && opts.includes(CO)
+      && opts[0] === 'Sin empresa específica / uso general' && opts[1] === `${ORG.name} ${U2 ? '(contratista activo)' : '(contratista activo · requiere actualización)'}` && opts.includes(CO)
       && await select.locator(`option[value="${ORG.id}"]`).evaluate(o => o.disabled) === !U2, opts.slice(0, 4).join(' | '));
     const help = await f.getByTestId('company-help').innerText();
     check(U2 ? 'ayuda (U2): la organización, uso general, Personal / contactos y Responsable de compras' : 'ayuda (sin U2): explica que falta la migración U2 para elegir la organización',
@@ -106,7 +106,7 @@ const REASON = 'Asignación sintética de empresa / contratista (prueba UI U1).'
     const st = await saveNow();
     const okText = await waitMsg('ok');
     const sent = writes.length ? JSON.parse(String(writes[writes.length - 1].body).split('name="payload"')[1].split('\r\n\r\n')[1].split('\r\n--')[0]) : {};
-    check('alta con empresa: 201, mensaje de éxito y el payload lleva company', st === 201 && /Usuario registrado en MariaDB/.test(okText) && sent.company === CID, `${st} ${JSON.stringify(sent.company)}`);
+    check('alta con empresa: 201, mensaje de éxito y el payload lleva company', st === 201 && /Usuario registrado correctamente/.test(okText) && sent.company === CID, `${st} ${JSON.stringify(sent.company)}`);
     const u = await userBy(NEW.email); uid = u?.id;
     check('API: el usuario queda con la empresa', u?.company?.id === CID && u.company.name === CO, JSON.stringify(u?.company));
     await shot(page, 'company-form');

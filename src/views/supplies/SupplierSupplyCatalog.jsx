@@ -112,7 +112,7 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
   const af = useCatalogAutosave({ kind: 'supplier-offerings', ficha, setSelectedId, onSaved: () => setListRev(n => n + 1), notify, tx, en,
     model: { emptyForm, formFromRecord, validateForm, toPayload, payloadSignature, missingRequired, serverField, saveErrorMessage },
     text: {
-      created: name => tx(`Suministro "${name}" registrado en MariaDB y agregado a la matriz.`, `Supply "${name}" saved in MariaDB and added to the matrix.`),
+      created: name => tx(`Suministro "${name}" registrado correctamente y agregado a la matriz.`, `Supply "${name}" recorded successfully and added to the matrix.`),
       updated: (name, v) => tx(`Cambios de "${name}" guardados en la matriz.`, `Changes to "${name}" saved to the matrix.`),
       noChanges: name => tx(`Sin cambios pendientes: "${name}" ya está guardado en la matriz.`, `No pending changes: "${name}" is already saved in the matrix.`),
       notifyTitle: tx('Suministros', 'Supplies'), entity: tx('suministro', 'supply'),
@@ -140,7 +140,9 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-black text-slate-900">{tx('Suministro de Proveedores', 'Supplier Supplies')}</h2><p className="text-xs text-slate-500">{tx('Productos, servicios y condiciones que cada proveedor puede suministrar.', 'Products, services and terms each supplier can provide.')}</p></div>
-      <div className="flex items-center gap-2"><span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{tx('Fuente: MariaDB', 'Source: MariaDB')}</span>
+      <div className="flex items-center gap-2">
+        {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+        {/* <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-full border border-emerald-200">{tx('Fuente: MariaDB', 'Source: MariaDB')}</span> */}
         <button type="button" onClick={() => setRevision(n => n + 1)} className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" />{tx('Actualizar', 'Refresh')}</button></div>
     </div>
 
@@ -163,7 +165,7 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
             <span data-testid="form-mode" className="text-[10px] font-bold text-slate-500 whitespace-nowrap">{form.id ? `${tx('Editando', 'Editing')} · ${form.name}` : tx('Nuevo registro', 'New record')}</span></div>
         </div>
         <div className="p-4 bg-emerald-50/50 border border-emerald-200/70 rounded-xl text-[11px] text-slate-700"><strong className="block text-slate-900">{tx('Precios únicamente mediante cotización:', 'Prices only through quotations:')}</strong>{tx('En este catálogo no se capturan precios. El precio unitario, subtotal, impuestos y total se registran cuando se recibe la cotización formal del proveedor en Cotizaciones y Comparativo.', 'No prices are captured in this catalog. Unit price, subtotal, taxes and total are recorded when the supplier\'s formal quotation is received in Quotes and Comparison.')}</div>
-        {ficha.loading && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Consultando suministro en MariaDB…', 'Loading supply from MariaDB…')}</p>}
+        {ficha.loading && <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{tx('Cargando suministro…', 'Loading supply…')}</p>}
         <Err e={ficha.error} /><Err e={suppliersAll.error} />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="block"><span className="block text-[11px] font-bold text-slate-700 mb-1">{tx('Proveedor', 'Supplier')} <span className="text-rose-500">*</span></span>
@@ -248,7 +250,7 @@ export function SupplierSupplyCatalog({ lang = 'es', language, isEnglish, onNoti
         {open && <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs p-4 space-y-3" data-testid="offerings-table">
           <div className="flex justify-between items-center gap-3 p-3 bg-slate-50/70 border border-slate-100 rounded-xl">
             <div className="min-w-0"><h4 className="text-sm font-black text-slate-900 truncate">{supplier === 'all' ? tx('Todos los proveedores', 'All suppliers') : sc.items.find(s => s.id === supplier)?.name || tx('Proveedor', 'Supplier')}</h4>
-              <p className="text-[10px] font-semibold text-slate-500">{list.status === 'loading' ? tx('Consultando suministros en MariaDB…', 'Loading supplies from MariaDB…') : `${d?.total ?? 0} ${tx('registros mostrados', 'records shown')}`}{lastPage > 1 ? ` · ${tx('Página', 'Page')} ${page} / ${lastPage}` : ''}</p></div>
+              <p className="text-[10px] font-semibold text-slate-500">{list.status === 'loading' ? tx('Cargando suministros…', 'Loading supplies…') : `${d?.total ?? 0} ${tx('registros mostrados', 'records shown')}`}{lastPage > 1 ? ` · ${tx('Página', 'Page')} ${page} / ${lastPage}` : ''}</p></div>
             <button type="button" aria-label={tx('Cerrar matriz', 'Close matrix')} onClick={() => setOpen(false)} className="w-8 h-8 rounded-xl bg-rose-500 hover:bg-rose-600 active:scale-95 text-white font-bold flex items-center justify-center shadow-xs shrink-0">✕</button>
           </div>
           <div className="overflow-x-auto rounded-xl border border-slate-200/80"><table className="w-full text-left border-collapse min-w-[1000px]">

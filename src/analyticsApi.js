@@ -18,7 +18,7 @@ async function request(path, signal, type = 'json') {
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    const error = new Error(payload?.error?.message || 'No fue posible consultar MariaDB.');
+    const error = new Error(payload?.error?.message || 'No fue posible cargar la información. Intenta de nuevo.');
     error.code = payload?.error?.code;
     error.status = response.status;
     throw error;

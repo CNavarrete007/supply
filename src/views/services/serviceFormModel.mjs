@@ -190,4 +190,4 @@ export function serviceRecord(form, { draft, option, client, contracting, sequen
 
 /** Texto de guardado confirmado (out = respuesta 201/200 de POST /api/v1/services). */
 export const savedServiceText = (out, files = 0) =>
-  `Servicio ${out.folio} guardado en MariaDB${out.requisition ? `, vinculado a la requisición ${out.requisition}` : ''} (estatus ${out.status}).${files ? ` Los ${files} archivo(s) adjunto(s) todavía no se suben: se cargarán en la segunda entrega.` : ''}`;
+  `Servicio ${out.folio} guardado correctamente${out.requisition ? `, vinculado a la requisición ${out.requisition}` : ''} (estatus ${out.status}).${files ? ` Los ${files} archivo(s) adjunto(s) no se guardaron: la carga de archivos todavía no está disponible.` : ''}`;

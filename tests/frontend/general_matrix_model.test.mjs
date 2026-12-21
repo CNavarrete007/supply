@@ -76,6 +76,7 @@ test('impresión: escapa HTML de los datos', () => {
   const html = matrixPrintHtml(merged, { clientTitle: '<script>x</script>', day: DAY });
   assert.ok(!html.includes('<script>x</script>') && html.includes('&lt;script&gt;'));
   assert.ok(html.includes('Cliente &lt;Dos&gt;') && html.includes('(5 requisiciones)'));
+  assert.ok(!/MariaDB/.test(html), 'la impresión no muestra «Fuente: MariaDB» (21 dic 2026)');
   assert.equal(escapeHtml(`"'&`), '&quot;&#39;&amp;');
   assert.equal(money('1500.000000', 'USD'), '$1,500.00 USD'); assert.equal(money(null, 'USD'), '—');
 });

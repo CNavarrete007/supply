@@ -47,8 +47,8 @@ export function stepStatement(step, row, signer, en = false) {
   if (step === 'return') return en ? `${row?.folio} returns to draft: the review and authorization recorded so far are cleared (signatures stay in the history).`
     : `${row?.folio} vuelve a borrador: se limpian la revisión y la autorización registradas (las firmas quedan en el historial).`;
   const amount = money(row?.total_amount, row?.currency, en);
-  return en ? `${t(signer) || 'You'} electronically sign${t(signer) ? 's' : ''} the ${nounEn} of ${row?.folio} (Rev. ${row?.revision}) for ${amount}. The exact content is fingerprinted (SHA-256).`
-    : `${t(signer) || 'Tú'} firma electrónicamente la ${nounEs} de ${row?.folio} (Rev. ${row?.revision}) por ${amount}. Se registra la huella SHA-256 del contenido exacto.`;
+  return en ? `${t(signer) || 'You'} electronically sign${t(signer) ? 's' : ''} the ${nounEn} of ${row?.folio} (Rev. ${row?.revision}) for ${amount}. The signature is bound to the exact content of the quote.`
+    : `${t(signer) || 'Tú'} firma electrónicamente la ${nounEs} de ${row?.folio} (Rev. ${row?.revision}) por ${amount}. La firma queda ligada al contenido exacto de la cotización.`;
 }
 
 export const validReason = r => { const n = t(r).length; return n >= 5 && n <= 1000; };
@@ -60,14 +60,14 @@ export function stepResult(status, body, step, en = false) {
   if (status >= 200 && status < 300) {
     return { kind: 'ok', text: m(`${label}: ${body.folio} queda «${body.status}» (versión ${body.version}).`, `${label}: ${body.folio} is now "${body.status}" (version ${body.version}).`) };
   }
-  if (!status) return { kind: 'error', retry: true, text: m('No se confirmó (sin respuesta del servidor). Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'Not confirmed (no server response). Try again: the same operation is repeated without duplicating it.') };
+  if (!status) return { kind: 'error', retry: true, text: m('No se confirmó (sin respuesta del sistema). Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'Not confirmed (no response from the system). Try again: the same operation is repeated without duplicating it.') };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente.', 'Your session expired. Sign in again.') };
-  if (status === 403) return { kind: 'error', text: err.code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : m('Solo un Master Admin puede firmar.', 'Only a Master Admin can sign.') };
+  if (status === 403) return { kind: 'error', text: err.code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'Your security session changed. Try again.') : m('Solo un Master Admin puede firmar.', 'Only a Master Admin can sign.') };
   if (status === 412) return { kind: 'warn', text: m('La cotización cambió desde que se abrió (otra persona ya hizo un paso). Se recargó la lista.', 'The quote changed since it was opened (someone already took a step). The list was reloaded.') };
   if (['QUOTE_WRITE_NOT_PROVISIONED', 'QUOTE_WRITE_ACCOUNT_REJECTED', 'QUOTE_WRITE_GRANTS_INCOMPLETE'].includes(err.code)) {
-    return { kind: 'warn', text: `${err.message || ''} ${m('Consulta «Activación en la PC» en docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.', 'See "Activación en la PC" in docs/cotizaciones/REGISTRO_COTIZACION_PROVEEDOR.md.')}`.trim() };
+    return { kind: 'warn', text: err.message || m('El guardado de Cotizaciones no está disponible en este equipo. Contacta al administrador del sistema; no se registró este paso.', 'Saving quotes is not available on this computer. Contact the system administrator; this step was not recorded.') };
   }
-  if (RETRY_SAME_KEY.includes(err.code)) return { kind: 'warn', retry: true, text: m('El servidor estaba ocupado con otra operación y no registró este paso. Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'The server was busy with another operation and did not record this step. Try again: the same operation is repeated without duplicating it.') };
-  if (status >= 500) return { kind: 'error', retry: true, text: m(`No se confirmó (${err.message || 'error del servidor'}). Vuelve a intentarlo.`, `Not confirmed (${err.message || 'server error'}). Try again.`) };
+  if (RETRY_SAME_KEY.includes(err.code)) return { kind: 'warn', retry: true, text: m('El sistema estaba ocupado con otra operación y no registró este paso. Vuelve a intentarlo: se repite la misma operación sin duplicarla.', 'The system was busy with another operation and did not record this step. Try again: the same operation is repeated without duplicating it.') };
+  if (status >= 500) return { kind: 'error', retry: true, text: m(`No se confirmó (${err.message || 'error del sistema'}). Vuelve a intentarlo.`, `Not confirmed (${err.message || 'system error'}). Try again.`) };
   return { kind: 'error', text: err.message || m('No se pudo completar el paso.', 'The step could not be completed.') };
 }

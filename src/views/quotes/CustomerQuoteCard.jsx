@@ -65,7 +65,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     }).catch(e => {
       if (c.signal.aborted) return;
       const retry = e?.network || e?.status >= 500 ? openReq : null;
-      setMsg({ kind: 'error', retry, text: tx(`No se pudo abrir ${openReq.folio || 'la cotización'}: ${e.message}`, `Could not open ${openReq.folio || 'the quote'}: ${e.network ? 'the server did not respond (connection interrupted). Nothing was changed.' : e.message}`) });
+      setMsg({ kind: 'error', retry, text: tx(`No se pudo abrir ${openReq.folio || 'la cotización'}: ${e.message}`, `Could not open ${openReq.folio || 'the quote'}: ${e.network ? 'the system did not respond (connection interrupted). Please try again. Nothing was changed.' : e.message}`) });
     }).finally(() => { if (!c.signal.aborted) onOpened?.(); });
     return () => c.abort();
   }, [toOpen?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -134,9 +134,9 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
   const clear = () => { setSaveTry(false); setPreview(false); setMsg(null); pending.current = null; if (base) { applyDraft(); return; } if (revMode) { applyRev(); return; } setForm(emptyCq(localToday())); setLines([]); setTouched({}); setSrvErr({}); };
   const refreshFx = () => {
     const fx = cqSetup.data?.fx;
-    if (!fx) { notify?.(tx('Tipo de cambio', 'Exchange rate'), tx('No hay un tipo de cambio registrado en MariaDB; captúralo manualmente con su fuente.', 'There is no exchange rate recorded in MariaDB; enter it manually with its source.'), 'warning'); return; }
+    if (!fx) { notify?.(tx('Tipo de cambio', 'Exchange rate'), tx('No hay un tipo de cambio registrado; captúralo manualmente con su fuente.', 'There is no exchange rate recorded; enter it manually with its source.'), 'warning'); return; }
     setForm(f => ({ ...f, usd_mxn: fx.usd_mxn ? String(Number(fx.usd_mxn)) : f.usd_mxn, eur_mxn: fx.eur_mxn ? String(Number(fx.eur_mxn)) : f.eur_mxn, fx_date: fx.date ? String(fx.date).slice(0, 10) : f.fx_date, fx_source: `${fx.source || tx('Registrado', 'Recorded')} (${fx.folio})` }));
-    notify?.(tx('Tipo de cambio actualizado', 'Exchange rate updated'), tx(`Último tipo de cambio registrado en MariaDB (${fx.folio}). Se aplicó al formulario: queda guardado al presionar «Guardar».`, `Latest exchange rate recorded in MariaDB (${fx.folio}).`), 'success');
+    notify?.(tx('Tipo de cambio actualizado', 'Exchange rate updated'), tx(`Último tipo de cambio registrado (${fx.folio}). Se aplicó al formulario: queda guardado al presionar «Guardar».`, `Latest exchange rate recorded (${fx.folio}).`), 'success');
   };
   // «Guardar»: BORRADOR INTERNO en MariaDB (alta Rev. 0 o edición del borrador abierto). El servidor toma el costo de la
   // adjudicación / oferta registrada y recalcula precios y totales; un reintento usa la misma Idempotency-Key.
@@ -149,7 +149,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     const data = cqPayload(form, lines, !!base, revMode ? revBase.item.id : null);
     const sig = JSON.stringify([base?.id || '', base?.version || 0, data]);
     if (!pending.current || pending.current.sig !== sig) pending.current = { sig, key: newKey() };
-    setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando en MariaDB…', 'Saving to MariaDB…') });
+    setSaving(true); setSrvErr({}); setMsg({ kind: 'info', text: tx('Guardando…', 'Saving…') });
     let r;
     try { r = base ? await updateCustomerQuote({ id: base.id, version: base.version, data, key: pending.current.key }) : await createCustomerQuote({ data, key: pending.current.key }); }
     catch { r = { ok: false, status: 0, data: {} }; }
@@ -257,7 +257,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
     <div className="p-5 border border-slate-200 rounded-2xl space-y-4" data-testid="cq-pricing">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="text-sm font-black text-slate-900">{tx('Construcción del precio de venta', 'Building the selling price')}</h4><p className="text-[10.5px] text-slate-500">{tx('El costo del producto se propone desde la adjudicación o la mejor oferta disponible. La entrega / manipulación se captura por partida. El % margen de ganancia se define individualmente por artículo y se aplica antes del IVA.', 'The product cost comes from the award or the best available offer. Delivery / handling is entered per item. The profit margin % is set per item and applied before VAT.')}</p></div>
         <span data-testid="cq-line-count" className="px-3 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-bold">{tx(`${lines.length} partida(s)`, `${lines.length} item(s)`)}</span></div>
-      {comp.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+      {comp.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
       <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[1150px] text-left border-collapse text-[11px]">
         <thead><tr className="bg-slate-50 text-[10px] font-black text-slate-700 uppercase border-b border-slate-200">{['#', tx('Descripción', 'Description'), tx('Marca / modelo', 'Brand / model'), tx('Cantidad', 'Quantity'), tx('Unidad', 'Unit'), tx('Costo del producto', 'Product cost'), tx('Entrega / manipulación', 'Delivery / handling'), tx('% Margen de ganancia', 'Profit margin %'), tx('Precio venta unitario', 'Unit selling price'), tx('Subtotal cliente', 'Client subtotal')].map(h => <th key={h} className="py-3 px-3">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">
@@ -302,7 +302,7 @@ export function CustomerQuoteCard({ en = false, notify, onMatrix, refresh = 0, o
       <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-white ${level.status === 'within' ? 'bg-emerald-500' : level.status === 'exceeds' ? 'bg-amber-500' : 'bg-slate-400'}`}>{level.status === 'within' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}</span>
       <div>{level.status === 'within' && <><p className="font-black text-slate-900">{tx('Nivel 1 · Solo Comprador', 'Level 1 · Buyer only')}</p><p className="text-slate-700">{tx('Dentro de los límites de la política (evaluación informativa). En SupplyFlow toda cotización registra las tres firmas internas antes de emitir el PDF oficial: Comprador, Revisó y Autorizó.', 'Within the policy limits (informative evaluation). In SupplyFlow every quote records the three internal signatures before the official PDF is issued: Buyer, Reviewed and Authorized.')}</p></>}
         {level.status === 'exceeds' && <><p className="font-black text-slate-900">{tx('Requiere autorización interna adicional', 'Requires additional internal authorization')}</p><p className="text-slate-700">{tx('Motivo:', 'Reason:')} {[level.unitOver && tx('el precio unitario máximo supera el límite por artículo', 'the highest unit price exceeds the per-item limit'), level.docOver && tx('el subtotal supera el límite del documento', 'the subtotal exceeds the document limit')].filter(Boolean).join(tx(' y ', ' and '))}. {tx('Además del Comprador, se requiere revisión y autorización interna antes de enviarla al cliente.', 'Besides the Buyer, internal review and authorization are required before sending it to the client.')}</p></>}
-        {level.status === 'no_policy' && <p className="text-slate-700"><strong>{tx('Sin política de aprobación vigente en MariaDB.', 'No current approval policy in MariaDB.')}</strong> {tx('No se puede determinar el nivel de autorización; configúrala en Configuración.', 'The authorization level cannot be determined; set it up in Settings.')}</p>}
+        {level.status === 'no_policy' && <p className="text-slate-700"><strong>{tx('Sin política de aprobación vigente.', 'No current approval policy.')}</strong> {tx('No se puede determinar el nivel de autorización; configúrala en Configuración.', 'The authorization level cannot be determined; set it up in Settings.')}</p>}
         {level.status === 'no_rate' && <p className="text-slate-700">{tx(`Captura el tipo de cambio para evaluar contra la política en ${level.currency}.`, `Enter the exchange rate to evaluate against the policy in ${level.currency}.`)}</p>}
         {(level.status === 'within' || level.status === 'exceeds') && <p className="text-[10.5px] text-slate-500 mt-0.5">{tx('Máx. artículo', 'Max. item')}: {money(level.maxUnit, level.currency, en).replace(` ${level.currency}`, '')} · {tx('Subtotal evaluado', 'Evaluated subtotal')}: {money(level.evaluated, level.currency, en).replace(` ${level.currency}`, '')} · {tx('Límites', 'Limits')}: {money(level.unitLimit, level.currency, en).replace(` ${level.currency}`, '')} / {money(level.docLimit, level.currency, en)}</p>}</div>
     </div>

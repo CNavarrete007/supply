@@ -79,7 +79,7 @@ function RankList({ items, empty, testid, color = 'bg-gradient-to-r from-blue-50
     : <Pending text={empty} />;
 }
 function SourceState({ state, t }) {
-  if (state.loading) return <p className="text-[11px] text-slate-400 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" />{t('Consultando MariaDB…', 'Querying MariaDB…')}</p>;
+  if (state.loading) return <p className="text-[11px] text-slate-400 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" />{t('Cargando…', 'Loading…')}</p>;
   if (state.error) return <p role="alert" className="text-[11px] text-rose-700 flex items-center gap-1.5"><AlertCircle size={13} />{state.error}</p>;
   return null;
 }
@@ -108,7 +108,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
       analyticsOverview(ALL_SCOPE, c.signal),
       analyticsReport({ ...ALL_SCOPE, has: 'all', q: '', page: 1, page_size: 5 }, c.signal),
     ]).then(([overview, report]) => { if (!c.signal.aborted) { setData(overview); setRecent(report.items || []); } })
-      .catch(e => { if (!c.signal.aborted) setError(e.message || t('Error al consultar la API.', 'API request failed.')); })
+      .catch(e => { if (!c.signal.aborted) setError(e.message || t('No fue posible cargar la información. Intenta de nuevo.', 'The information could not be loaded. Please try again.')); })
       .finally(() => { if (!c.signal.aborted) setLoading(false); });
     return () => c.abort();
   }, [refresh]);
@@ -116,7 +116,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   // Fuentes complementarias (solo GET). Cada una informa su propio estado sin bloquear el resto.
   useEffect(() => {
     const c = new AbortController();
-    const msg = e => e?.message || t('No fue posible consultar MariaDB.', 'Could not query MariaDB.');
+    const msg = e => e?.message || t('No fue posible cargar la información. Intenta de nuevo.', 'The information could not be loaded. Please try again.');
     setOps(o => ({ ...o, loading: true, error: '' }));
     recoveryRequest('/matrix', { signal: c.signal })
       .then(m => { if (!c.signal.aborted) setOps({ loading: false, error: '', rows: m.items || [] }); })
@@ -298,7 +298,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden flex flex-col justify-between">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-purple-600 to-rose-500" />
           <div className="flex items-center justify-between mb-2 gap-3"><div><h3 className="text-base font-black text-slate-900">{t(`Distribución Procure-to-Pay · ${P2P_STAGES.length} etapas`, `Procure-to-Pay Distribution · ${P2P_STAGES.length} stages`)}</h3>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">{t('Etapa actual de cada requisición, calculada en el servidor con la regla de 8 etapas del Apps Script.', 'Current stage of each requisition, computed server-side with the Apps Script 8-stage rule.')}</p></div>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">{t('Etapa actual de cada requisición, según la regla de 8 etapas del proceso original.', 'Current stage of each requisition, based on the original process 8-stage rule.')}</p></div>
             <span className="px-3 py-1 bg-blue-50 text-blue-700 font-extrabold text-[11px] rounded-full border border-blue-100 shrink-0">{v(stages.total)} {t('procesos P2P', 'P2P processes')}</span></div>
           <SourceState state={ops} t={t} />
           {opsReady && <>
@@ -368,7 +368,8 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
       {/* 7. SECCIÓN: ANALÍTICA AMPLIADA */}
       <div className="space-y-4 pt-4">
         <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-black text-slate-900">{t('Analítica ampliada', 'Augmented analytics')}</h2><p className="text-xs text-slate-500 font-medium">{t('Compras, servicios, cotizaciones, Service Fee, autorizaciones, margen y cierre comercial.', 'Purchases, services, price quotes, service fee, authorizations, margin, and commercial closing.')}</p></div>
-          <span className="px-3 py-1 bg-indigo-50 text-indigo-700 font-extrabold text-[11px] rounded-full border border-indigo-100 shrink-0">MariaDB</span></div>
+          {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+          {/* <span className="px-3 py-1 bg-indigo-50 text-indigo-700 font-extrabold text-[11px] rounded-full border border-indigo-100 shrink-0">MariaDB</span> */}</div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <Panel accent="from-purple-500 via-pink-500 to-rose-500" title={t('Servicios Operativos', 'Operational Services')} subtitle={t('Portafolio Service-to-Cash', 'Service-to-Cash Portfolio')} icon="🚛">
             {svc ? <div data-testid="dash-services" className="grid grid-cols-2 gap-3">
@@ -552,7 +553,8 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div><div className="flex items-center gap-2"><span className="text-xl">🧭</span><h3 className="text-base font-black text-slate-900">{t('Control de recompra, precios, cambios y revisiones', 'Management of repurchases, pricing, changes, and revisions')}</h3></div>
             <p className="text-[11px] text-slate-400 font-medium mt-0.5">{t('Indicadores de las rutas agregadas: requisiciones desde historial, tratamiento por partida, políticas comerciales, Change Requests, revisiones de cotización y enmiendas de OC.', 'Indicators of the added routes: requisitions from history, treatment by item, commercial policies, Change Requests, quote revisions and PO amendments.')}</p></div>
-          <span className="self-start sm:self-auto px-3 py-1 rounded-full bg-blue-50 text-blue-600 font-bold text-[11px] border border-blue-100">R3 · MariaDB</span>
+          {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+          {/* <span className="self-start sm:self-auto px-3 py-1 rounded-full bg-blue-50 text-blue-600 font-bold text-[11px] border border-blue-100">R3 · MariaDB</span> */}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
           {[
@@ -625,7 +627,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
 
       <div className="text-[11px] text-slate-500 bg-slate-100 rounded-xl p-3 space-y-1">
         <p>{data.definitions?.coverage} {data.definitions?.document_grain}</p>
-        <p>{t('Reglas del tablero: etapas según la política de 8 etapas del Apps Script calculada en el servidor; "abierto" = etapa anterior a Factura; "vencido" = fecha requerida anterior a hoy sin llegar a Entrega y aceptación; las secciones sin fuente se marcan como pendientes de integración y no muestran cifras.', 'Dashboard rules: stages follow the Apps Script 8-stage policy computed server-side; "open" = stage before Invoice; "overdue" = required date before today without reaching Delivery & acceptance; sections without a source are marked pending integration and show no figures.')}</p>
+        <p>{t('Reglas del tablero: etapas según la política de 8 etapas del proceso original; "abierto" = etapa anterior a Factura; "vencido" = fecha requerida anterior a hoy sin llegar a Entrega y aceptación; las secciones sin fuente se marcan como pendientes de integración y no muestran cifras.', 'Dashboard rules: stages follow the original process 8-stage policy; "open" = stage before Invoice; "overdue" = required date before today without reaching Delivery & acceptance; sections without a source are marked pending integration and show no figures.')}</p>
       </div>
     </>}
   </div>;

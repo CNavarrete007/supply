@@ -86,10 +86,10 @@ test('avisos no bloqueantes y folio duplicado bloqueante', () => {
   const w = requestWarnings({ ...valid(), need_date: '2026-11-01', reference: '' }, { client: CLIENTS[0], option: o.find(x => x.key === 'transporte_personal'), availability: { reference: { available: false, used_by: ['9002-REQ-2026-0002'] } } });
   assert.equal(w.length, 4, 'el cliente inactivo ya no es aviso: lo bloquea validateRequest');
   assert.match(w[0], /anterior a la fecha de solicitud/);
-  assert.match(w[1], /inactivo en service_types/);
+  assert.match(w[1], /inactivo en el catálogo de tipos de servicio/);
   assert.match(w[2], /ya se usa en: 9002-REQ-2026-0002/);
   assert.match(w[3], /SRV-PROYECTO-AÑO-0000/);
-  assert.match(requestWarnings(valid(), { client: CLIENTS[1], option: o.find(x => x.key === 'agua') })[0], /no existe en el catálogo service_types/);
+  assert.match(requestWarnings(valid(), { client: CLIENTS[1], option: o.find(x => x.key === 'agua') })[0], /no está en el catálogo de tipos de servicio: se registra como tipo de servicio de origen\./);
   assert.deepEqual(requestWarnings(valid(), { client: CLIENTS[1], option: o.find(x => x.key === 'transporte'), availability: { folio: { available: true }, reference: { available: true, used_by: [] } } }), []);
   assert.equal(folioTakenError({ folio: { available: true } }), null);
   assert.equal(folioTakenError(null), null);
@@ -111,5 +111,5 @@ test('requisición maestra (formato de las requisiciones de servicio del origina
   const legacy = serviceOptions([]).find(o => o.key === 'grua');
   assert.deepEqual([requisitionPayload(valid(), legacy).service_type_code, requisitionPayload(valid(), legacy).service_type], [null, 'Servicio de grúa'], 'fuera del catálogo: sin código, el servidor lo guarda como tipo de origen');
   assert.deepEqual([httpMessage({ status: 401 }), httpMessage({ status: 403 }), httpMessage({ status: 503, message: 'X' }), httpMessage({})],
-    ['Tu sesión expiró. Inicia sesión nuevamente.', 'No tienes acceso a este módulo.', 'X', 'No fue posible consultar MariaDB.']);
+    ['Tu sesión expiró. Inicia sesión nuevamente.', 'No tienes acceso a este módulo.', 'X', 'No fue posible cargar la información. Intenta de nuevo.']);
 });

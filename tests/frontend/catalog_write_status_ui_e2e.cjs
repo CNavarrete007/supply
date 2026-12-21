@@ -50,37 +50,38 @@ const STATUS = code => ({ enabled: false, code, expected_grants: 33, missing_gra
     else check(`estado real ${real.code}: Clientes muestra el aviso`, (await banner().getAttribute('data-code')) === real.code);
     if (process.env.SF_EXPECT_REAL_OK === '1') check('estado real: OK', real.code === 'OK', real.code);
 
-    // API iniciada sin el overlay: aviso en las cuatro pantallas.
+    // Guardado no disponible en este equipo: aviso en las cuatro pantallas, sin detalles técnicos (21 dic 2026).
     mockStatus = STATUS('CATALOG_WRITE_NOT_PROVISIONED'); await fresh();
     await openClients(); await banner().waitFor({ timeout: 10000 });
     const t = await banner().innerText();
-    check('Clientes: aviso al abrir la ficha (sin overlay)', t.includes('El guardado de clientes no está habilitado en este equipo') && t.includes('compose.supply-catalogwrite.yml')
-      && t.includes('docs/clientes/ALTA_EDICION_CLIENTES.md'), t);
+    const TECH = /MariaDB|\bSQL\b|\bAPI\b|overlay|compose|\.yml|secreto|supplyflow_\w+_local|cuenta de escritura|provision|docs\//i;
+    check('Clientes: aviso al abrir la ficha (no disponible en este equipo; sin detalles técnicos)', t.includes('El guardado de clientes no está disponible en este equipo') && t.includes('contacta al administrador del sistema')
+      && !TECH.test(t), t);
     check('el aviso está arriba de la ficha (antes de capturar)', await page.evaluate(() => {
       const b = document.querySelector('[data-testid=catalog-write-status]'), f = document.querySelector('[data-testid=client-form] input');
       return !!b && !!f && b.getBoundingClientRect().top < f.getBoundingClientRect().top;
     }));
     await shot(page, 'status-01-clientes');
     await nav('Proveedores'); await page.getByRole('button', { name: /Nuevo proveedor/ }).first().click(); await banner().waitFor({ timeout: 10000 });
-    check('Proveedores: aviso con la entidad correcta', (await banner().innerText()).includes('El guardado de proveedores no está habilitado'));
+    check('Proveedores: aviso con la entidad correcta', (await banner().innerText()).includes('El guardado de proveedores no está disponible'));
     await nav('Suministros de proveedores'); await page.getByRole('button', { name: /Nuevo suministro/ }).first().click(); await banner().waitFor({ timeout: 10000 });
-    check('Suministros: aviso con la entidad correcta', (await banner().innerText()).includes('El guardado de suministros no está habilitado'));
+    check('Suministros: aviso con la entidad correcta', (await banner().innerText()).includes('El guardado de suministros no está disponible'));
     await nav('Solicitud \\/ Requisición');
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.locator('#reqSubnav').getByRole('button', { name: /Catálogo de categorías/ }).click();
     await banner().waitFor({ timeout: 10000 });
-    check('Categorías: aviso con el estilo del módulo', (await banner().innerText()).includes('El guardado de categorías no está habilitado') && (await banner().getAttribute('class')).includes('note warn'));
+    check('Categorías: aviso con el estilo del módulo', (await banner().innerText()).includes('El guardado de categorías no está disponible') && (await banner().getAttribute('class')).includes('note warn'));
     await shot(page, 'status-02-categorias');
 
     // Cuenta rechazada y permisos incompletos (Clientes).
     mockStatus = STATUS('CATALOG_WRITE_ACCOUNT_REJECTED'); await fresh(); await openClients(); await banner().waitFor({ timeout: 10000 });
-    check('cuenta rechazada: aviso específico', (await banner().innerText()).includes('MariaDB rechazó la cuenta de escritura del catálogo') && (await banner().innerText()).includes('provision y verify'));
+    check('cuenta rechazada: problema de configuración, sin detalles técnicos', (await banner().innerText()).includes('no está disponible por un problema de configuración') && (await banner().innerText()).includes('Contacta al administrador del sistema') && !TECH.test(await banner().innerText()));
     mockStatus = STATUS('CATALOG_WRITE_GRANTS_INCOMPLETE'); await fresh(); await openClients(); await banner().waitFor({ timeout: 10000 });
-    check('permisos incompletos: lista los que faltan', (await banner().innerText()).includes('Faltan 2 de 33 permisos (INSERT clients, UPDATE clients)'));
+    check('permisos incompletos: aviso de configuración sin listar permisos ni tablas', (await banner().innerText()).includes('Algunos guardados de clientes fallarán') && !/INSERT|UPDATE|permisos/.test(await banner().innerText()) && !TECH.test(await banner().innerText()));
 
     // El servidor rechaza el guardado por configuración: solo se intenta al pulsar «Guardar cliente», con mensaje claro.
     mockStatus = { enabled: true, code: 'OK', expected_grants: 33, missing_grants: [], read_only: true };
-    mockPost = { error: { code: 'CATALOG_WRITE_ACCOUNT_REJECTED', message: 'MariaDB rechazó la cuenta de escritura del catálogo.' } };
+    mockPost = { error: { code: 'CATALOG_WRITE_ACCOUNT_REJECTED', message: 'El guardado del catálogo no está disponible por un problema de configuración.' } };
     await fresh(); await openClients();
     // La ficha termina de cargar (catálogo y selectores) antes de capturar: si no, la carga tardía reinicia el formulario.
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
@@ -94,7 +95,7 @@ const STATUS = code => ({ enabled: false, code, expected_grants: 33, missing_gra
     await page.getByTestId('save-message').waitFor({ timeout: 15000 });
     await page.waitForTimeout(4000); // tiempo suficiente para que un reintento automático ocurriera
     const msg = await page.getByTestId('save-message').innerText();
-    check('al guardar: mensaje de configuración (no «intenta de nuevo»)', msg.includes('MariaDB rechazó la cuenta de escritura del catálogo. No se guardó nada.') && !msg.includes('intenta de nuevo'), msg);
+    check('al guardar: mensaje de configuración (no «intenta de nuevo»)', msg.includes('El guardado de clientes no está disponible por un problema de configuración. No se guardó nada.') && !msg.includes('intenta de nuevo') && !TECH.test(msg), msg);
     check('un solo intento por clic: nada se reintenta solo', posts.length === 1, String(posts.length));
     await shot(page, 'status-03-guardado-rechazado');
     await page.getByRole('button', { name: 'Guardar cliente' }).click();

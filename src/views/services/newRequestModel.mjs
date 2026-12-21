@@ -128,9 +128,9 @@ export function requestWarnings(form, { client = null, option = null, availabili
   if (form.need_date && validDate(form.need_date) && validDate(form.request_date) && form.need_date < form.request_date)
     out.push(tx('La fecha requerida es anterior a la fecha de solicitud.', 'The required date is earlier than the request date.'));
   if (option && !option.inCatalog)
-    out.push(tx(`"${option.label}" no existe en el catálogo service_types de MariaDB: se registra como tipo de servicio de origen (legacy).`, `"${option.label}" is not in the MariaDB service_types catalog: it is stored as a legacy service type.`));
+    out.push(tx(`"${option.label}" no está en el catálogo de tipos de servicio: se registra como tipo de servicio de origen.`, `"${option.label}" is not in the service type catalog: it is recorded as an original service type.`));
   else if (option && option.active === false)
-    out.push(tx(`"${option.label}" figura como inactivo en service_types (tipo observado en datos importados).`, `"${option.label}" is inactive in service_types (type observed in imported data).`));
+    out.push(tx(`"${option.label}" figura como inactivo en el catálogo de tipos de servicio (tipo observado en datos importados).`, `"${option.label}" is inactive in the service type catalog (type observed in imported data).`));
   const used = availability?.reference && !availability.reference.available ? availability.reference.used_by || [] : [];
   if (used.length) out.push(tx(`La referencia interna ya se usa en: ${used.join(', ')}.`, `The internal reference is already used by: ${used.join(', ')}.`));
   if (!String(form.reference || '').trim()) out.push(tx('Sin referencia interna: puedes generarla con ⚙ Generar (SRV-PROYECTO-AÑO-0000).', 'No internal reference: you can generate one with ⚙ Generate (SRV-PROJECT-YEAR-0000).'));
@@ -173,5 +173,5 @@ export function requisitionPayload(form, option) {
 export function httpMessage(e, en = false) {
   if (e?.status === 401) return en ? 'Your session expired. Sign in again.' : 'Tu sesión expiró. Inicia sesión nuevamente.';
   if (e?.status === 403) return en ? 'You do not have access to this module.' : 'No tienes acceso a este módulo.';
-  return e?.message || (en ? 'MariaDB could not be queried.' : 'No fue posible consultar MariaDB.');
+  return e?.message || (en ? 'The information could not be loaded. Please try again.' : 'No fue posible cargar la información. Intenta de nuevo.');
 }

@@ -9,24 +9,19 @@ export const SERVICE_BLOCKING_CODES = ['SERVICE_WRITE_NOT_PROVISIONED', 'SERVICE
 export function serviceNotice(status, en = false) {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
-  const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
+  // Textos sin detalles técnicos (21 dic 2026, pedido del usuario); la causa (cuenta, permisos) queda en `code`.
   switch (status.code) {
     case 'SERVICE_WRITE_NOT_PROVISIONED':
-      return { code: status.code, title: m('El guardado de Servicios Operativos no está habilitado en este equipo', 'Saving Operational Services is not enabled on this computer'),
-        text: m('La API se inició sin la cuenta de escritura de Servicios (overlay compose.supply-servicewrite.yml y su secreto). Puedes capturar y validar, pero la requisición de servicio y el expediente no se guardarán en MariaDB.',
-          'The API was started without the Services write account (compose.supply-servicewrite.yml overlay and its secret). You can fill in and check the data, but nothing will be saved to MariaDB.'),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${SERVICE_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${SERVICE_GUIDE} (backup first, with authorization).`) };
+      return { code: status.code, title: m('El guardado de Servicios Operativos no está disponible en este equipo', 'Saving Operational Services is not available on this computer'),
+        text: m('Puedes capturar y validar, pero la requisición de servicio y el expediente no se guardarán.', 'You can fill in and check the data, but the service requisition and the file will not be saved.'),
+        action: m('Para habilitarlo, contacta al administrador del sistema.', 'Contact the system administrator to enable it.') };
     case 'SERVICE_WRITE_ACCOUNT_REJECTED':
-      return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura de Servicios Operativos', 'MariaDB rejected the Operational Services write account'),
-        text: m('La cuenta supplyflow_servicewrite_local no existe en esta base o su contraseña no coincide con el secreto. No se guardará nada.', 'The supplyflow_servicewrite_local account does not exist in this database or its password does not match the secret. Nothing will be saved.'),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${SERVICE_GUIDE}).`, `The administrator must run the account's provision and verify steps (${SERVICE_GUIDE}).`) };
     case 'SERVICE_WRITE_GRANTS_INCOMPLETE':
-      return { code: status.code, title: m('A la cuenta de escritura de Servicios Operativos le faltan permisos', 'The Operational Services write account is missing privileges'),
-        text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). Algunos guardados fallarán.`, `${missing.length} of ${status.expected_grants || '?'} privileges are missing. Some saves will fail.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${SERVICE_GUIDE}).`, `The administrator must run provision again (${SERVICE_GUIDE}).`) };
+      return { code: status.code, title: m('El guardado de Servicios Operativos no está disponible por un problema de configuración', 'Saving Operational Services is not available due to a configuration problem'),
+        text: m('No se guardará nada.', 'Nothing will be saved.'), action: m('Contacta al administrador del sistema.', 'Contact the system administrator.') };
     default:
       return { code: status.code || 'SERVICE_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Servicios Operativos', 'Could not check whether Operational Services can save'),
-        text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
+        text: m('No fue posible comprobar si el guardado está disponible. Si al guardar aparece un error, intenta de nuevo más tarde.', 'Could not check whether saving is available. If saving fails, please try again later.'), action: '' };
   }
 }
 
@@ -44,13 +39,13 @@ export function serviceConfigErrorText(code, en = false) {
 export function serviceSaveError(status, body, en = false) {
   const m = (es, e) => (en ? e : es);
   const code = body?.error?.code; const message = body?.error?.message; const field = body?.error?.field || null;
-  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the server). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del sistema). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the system). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('registrar servicios', 'record services'), en) };
   const cfg = serviceConfigErrorText(code, en); if (cfg) return { kind: 'warn', text: cfg };
   if (code === 'BUSY' || code === 'IDEMPOTENCY_PENDING') return { kind: 'warn', text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };
-  if (status === 422 || status === 404 || status === 409) return { kind: 'error', text: message || m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field.'), field };
-  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona el botón otra vez: se repite la misma operación sin duplicarla.`, 'The save was not confirmed. Press the button again.'), retry: true };
+  if (status === 422 || status === 404 || status === 409) return { kind: 'error', text: message || m('Revisa el campo marcado: el sistema no lo aceptó.', 'Check the highlighted field.'), field };
+  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del sistema'}). Presiona el botón otra vez: se repite la misma operación sin duplicarla.`, 'The save was not confirmed. Press the button again.'), retry: true };
 }
 
 /** Clave nueva para una operación (Idempotency-Key). */

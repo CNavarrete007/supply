@@ -49,7 +49,8 @@ const today = (d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '
     check('consulta clientes, requisiciones (páginas de 50) y etapas (200)', st.every(s => s === 200), st.join(','));
     await page.getByText('Matriz general por cliente').waitFor();
     const allCard = page.getByRole('button', { name: /Abrir matriz de todos los clientes/ });
-    await page.waitForFunction(() => !document.body.innerText.includes('Consultando requisiciones en MariaDB'), null, { timeout: 20000 });
+    await page.waitForFunction(() => !document.body.innerText.includes('Cargando requisiciones…'), null, { timeout: 20000 });
+    check('sin detalles técnicos: sin la pastilla «Fuente: MariaDB» (21 dic 2026)', !/MariaDB/.test(await page.locator('main').innerText()));
     const nums = async loc => (await loc.locator('[data-testid="card-num"]').allTextContents()).map(Number);
     const allNums = await nums(allCard);
     check('tarjeta "Todos los clientes" = resumen de MariaDB (requisiciones, con OC, con factura)',
@@ -113,6 +114,7 @@ const today = (d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '
     await dialog.getByText('OC-QA-0009').waitFor();
     const dtxt = await dialog.textContent();
     check('detalle muestra OC con su proveedor (incluida la cancelada, con su estatus)', dtxt.includes('OC-QA-0001') && dtxt.includes('Aceros Sintéticos del Norte') && dtxt.includes('Cancelada'));
+    check('detalle: «Solo consulta» sin detalles técnicos (MariaDB, tablas)', dtxt.includes('Solo consulta') && !/MariaDB|tablas operativas/.test(dtxt));
     await dialog.getByRole('button', { name: 'Cerrar detalle' }).click();
     check('cerrar el detalle no cierra la matriz', await matrix.isVisible());
 
@@ -130,6 +132,7 @@ const today = (d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '
     await popup.waitForFunction(() => document.querySelectorAll('tbody tr').length > 0);
     const ptxt = await popup.textContent('body');
     check('impresión con las filas filtradas', (await popup.locator('tbody tr').count()) === qa1Rows.length && ptxt.includes('Grupo Gerez') && ptxt.includes(qa1.name) && ptxt.includes('FAC-QA-0001'));
+    check('impresión sin «Fuente: MariaDB»', !/MariaDB/.test(ptxt));
     await popup.close();
 
     // "← Cambiar cliente" cierra la matriz; "Todos los clientes" abre todo; "← Volver a clientes" también cierra

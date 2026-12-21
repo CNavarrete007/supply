@@ -67,4 +67,6 @@ test('CSV y versión imprimible: columnas alineadas y HTML escapado', () => {
   const html = reportPrintHtml(rows, reportMetrics(rows, DAY), { title: 'Reporte <x>', subtitle: 'S', issued: 'hoy', scopeText: 'todo', day: DAY });
   assert.ok(!html.includes('Dos <S.A.>') && html.includes('Dos &lt;S.A.&gt;') && html.includes('Reporte &lt;x&gt;'));
   assert.ok(html.includes('$1,000.00 MXN<br>$4,700.00 USD') && html.includes('Conclusiones'));
+  // Sin detalles técnicos (21 dic 2026): la nota conserva las reglas de cálculo, sin «Fuente: MariaDB (solo lectura)».
+  assert.ok(!/MariaDB/.test(html) && html.includes('Montos por moneda, sin conversión') && html.includes('Comprado = OC vigentes'));
 });

@@ -25,24 +25,20 @@ export function poWriteNotice(status, en = false, scope = 'request') {
   const sign = scope === 'sign';
   const what = sign ? m('El registro de las firmas del Formato de OC', 'Recording the PO format signatures') : m('El registro de solicitudes de modificación de OC', 'Recording PO change requests');
   const item = sign ? m('la firma', 'the signature') : m('la solicitud', 'the request');
-  const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
+  // Textos sin detalles técnicos (21 dic 2026, pedido del usuario); el detalle de la causa (cuenta, permisos) queda en `code`.
+  const admin = m('Contacta al administrador del sistema.', 'Contact the system administrator.');
   switch (status.code) {
     case 'PO_WRITE_NOT_PROVISIONED':
-      return { code: status.code, title: m(`${what} no está habilitado en este equipo`, `${what} is not enabled on this computer`),
-        text: m(`La API se inició sin la cuenta de escritura de Órdenes de Compra (overlay compose.supply-powrite.yml y su secreto). Puedes capturar y validar ${item}, pero no se guardará en MariaDB.`,
-          `The API was started without the Purchase Orders write account (compose.supply-powrite.yml overlay and its secret). You can fill in and check ${item}, but it will not be saved to MariaDB.`),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${sign ? PO_SIGN_GUIDE : PO_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${sign ? PO_SIGN_GUIDE : PO_GUIDE} (backup first, with authorization).`) };
+      return { code: status.code, title: m(`${what} no está disponible en este equipo`, `${what} is not available on this computer`),
+        text: m(`Puedes capturar y validar ${item}, pero no se guardará.`, `You can fill in and check ${item}, but it will not be saved.`),
+        action: m('Para habilitarlo, contacta al administrador del sistema.', 'Contact the system administrator to enable it.') };
     case 'PO_WRITE_ACCOUNT_REJECTED':
-      return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura de Órdenes de Compra', 'MariaDB rejected the Purchase Orders write account'),
-        text: m('La cuenta supplyflow_powrite_local no existe en esta base o su contraseña no coincide con el secreto. No se guardará nada.', 'The supplyflow_powrite_local account does not exist in this database or its password does not match the secret. Nothing will be saved.'),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`, `The administrator must run the account's provision and verify steps (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`) };
     case 'PO_WRITE_GRANTS_INCOMPLETE':
-      return { code: status.code, title: m('A la cuenta de escritura de Órdenes de Compra le faltan permisos', 'The Purchase Orders write account is missing privileges'),
-        text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). El registro fallará sin guardar nada.`, `${missing.length} of ${status.expected_grants || '?'} privileges are missing. Saving will fail without recording anything.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`, `The administrator must run provision again (${sign ? PO_SIGN_GUIDE : PO_GUIDE}).`) };
+      return { code: status.code, title: m(`${what} no está disponible por un problema de configuración`, `${what} is not available due to a configuration problem`),
+        text: m('No se guardará nada.', 'Nothing will be saved.'), action: admin };
     default:
       return { code: status.code || 'PO_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Órdenes de Compra', 'Could not check whether Purchase Orders can save'),
-        text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al enviar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
+        text: m('No fue posible comprobar si el guardado está disponible. Si al enviar aparece un error, intenta de nuevo más tarde.', 'Could not check whether saving is available. If sending fails, please try again later.'), action: '' };
   }
 }
 
@@ -75,7 +71,7 @@ export function requestSaveError(status, body, en = false) {
   const m = (es, e) => (en ? e : es);
   const code = body?.error?.code; const message = body?.error?.message;
   const field = FIELDS.includes(body?.error?.field) ? body.error.field : null;
-  if (!status) return { kind: 'error', text: m('No se confirmó el registro (sin respuesta del servidor). Presiona «Enviar para aprobación» otra vez: se repite el mismo envío sin duplicarlo.', 'The request was not confirmed (no response from the server). Press "Send for approval" again: the same submission is repeated without duplicating it.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el registro (sin respuesta del sistema). Presiona «Enviar para aprobación» otra vez: se repite el mismo envío sin duplicarlo.', 'The request was not confirmed (no response from the system). Press "Send for approval" again: the same submission is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se registró nada.', 'Your session expired; nothing was recorded.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('solicitar modificaciones de OC', 'request PO changes'), en) };
   if (PO_BLOCKING_CODES.includes(code)) {
@@ -85,8 +81,8 @@ export function requestSaveError(status, body, en = false) {
   if (RETRY_SAME_KEY.includes(code)) return { kind: 'warn', code, text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };
   if (code === 'IDEMPOTENCY_CONFLICT') return { kind: 'error', code, text: m('Ese envío ya se usó con otros datos. Vuelve a presionar «Enviar para aprobación» para registrarlo como una solicitud nueva.', 'That submission was already used with other data. Press "Send for approval" again to record it as a new request.') };
   if (STALE_CODES.includes(code)) return { kind: 'error', code, text: message || m('La OC cambió mientras capturabas. Se actualizó la matriz.', 'The PO changed while you were typing. The matrix was refreshed.'), stale: true };
-  if (status === 422 || status === 409 || status === 404) return { kind: 'error', code, text: message || m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field.'), field };
-  return { kind: 'error', code, text: m(`No se confirmó el registro (${message || 'error del servidor'}). Presiona «Enviar para aprobación» otra vez: se repite el mismo envío sin duplicarlo.`, 'The request was not confirmed. Press "Send for approval" again.'), retry: true };
+  if (status === 422 || status === 409 || status === 404) return { kind: 'error', code, text: message || m('Revisa el campo marcado: el sistema no lo aceptó.', 'Check the highlighted field.'), field };
+  return { kind: 'error', code, text: m(`No se confirmó el registro (${message || 'error del sistema'}). Presiona «Enviar para aprobación» otra vez: se repite el mismo envío sin duplicarlo.`, 'The request was not confirmed. Press "Send for approval" again.'), retry: true };
 }
 
 /** Clave nueva para un envío (Idempotency-Key). */

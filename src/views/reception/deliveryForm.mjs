@@ -124,8 +124,8 @@ export function deliverySavedText(r, en = false) {
   const what = en ? `${label(DELIVERY_TYPES, r.type, en).toLowerCase()} delivery, ${label(ACCEPTANCE, r.acceptance, en).toLowerCase()}`
     : `entrega ${label(DELIVERY_TYPES, r.type, en).toLowerCase()}, ${label(ACCEPTANCE, r.acceptance, en).toLowerCase()}`;
   return en
-    ? `Delivery format ${r.folio} ${r.replayed ? 'was already saved' : 'saved'}, signed and locked in MariaDB: ${n} line(s) of ${reqs} for ${r.client?.name || r.client || ""}, ${what}, 2 signatures and ${(r.photos || []).length} photo(s).`
-    : `Formato de entrega ${r.folio} ${r.replayed ? 'ya estaba guardado' : 'guardado'}, firmado y bloqueado en MariaDB: ${n} partida(s) de ${reqs} para ${r.client?.name || r.client || ""}, ${what}, 2 firmas y ${(r.photos || []).length} fotografía(s).`;
+    ? `Delivery format ${r.folio} ${r.replayed ? 'was already saved' : 'saved'}, signed and locked successfully: ${n} line(s) of ${reqs} for ${r.client?.name || r.client || ""}, ${what}, 2 signatures and ${(r.photos || []).length} photo(s).`
+    : `Formato de entrega ${r.folio} ${r.replayed ? 'ya estaba guardado' : 'guardado'}, firmado y bloqueado correctamente: ${n} partida(s) de ${reqs} para ${r.client?.name || r.client || ""}, ${what}, 2 firmas y ${(r.photos || []).length} fotografía(s).`;
 }
 
 // SHA-256 (FIPS 180-4) en JS puro: funciona también fuera de contextos seguros (http por IP de red local), donde

@@ -106,7 +106,7 @@ export function ServiceReports({ en = false, notify = () => {} }) {
       <span className="block text-lg mb-2" aria-hidden="true">{icon}</span><span className="block text-xs font-black text-slate-900">{en ? e2 : es}</span><span className="block text-[9.5px] text-slate-500 mt-0.5">{en ? dee : des}</span></button>; })}</div>
 
     <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 space-y-2">
-      {data.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+      {data.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
       {data.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{data.error.message}</p>}
       {kind === 'solicitud' ? <div className="flex flex-col sm:flex-row sm:items-end gap-3">{lbl(tx('Solicitud de servicio', 'Service request'), <select aria-label={tx('Solicitud de servicio', 'Service request')} value={reqId} onChange={e => { setReqId(e.target.value); setDoc(null); }} className={ctl}><option value="">{tx('Seleccionar solicitud...', 'Select request...')}</option>{options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select>)}
         <span className="text-sm font-black shrink-0"><button type="button" onClick={generate} disabled={busy === 'gen' || data.status !== 'ready'} className={btnBlue}>{busy === 'gen' ? '…' : tx('Generar formato', 'Generate format')}</button></span></div>
@@ -123,7 +123,7 @@ export function ServiceReports({ en = false, notify = () => {} }) {
       {doc ? <iframe title={tx('Vista previa del reporte', 'Report preview')} srcDoc={reportHtml(doc, en)} sandbox="" className="w-full max-w-[1100px] mx-auto block h-[78vh] bg-white shadow-md border border-slate-300" />
         : <div className="p-10 border border-dashed border-slate-300 rounded-2xl bg-white/60 text-center text-sm text-slate-500">{kind === 'solicitud' ? tx('Selecciona una solicitud de servicio para generar su formato.', 'Select a service request to generate its format.') : tx('Aplica los filtros y presiona "Generar reporte".', 'Apply the filters and press "Generate report".')}</div>}
     </div>
-    <p className="text-[10px] text-slate-400 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0" />{tx('Fuente: MariaDB (service_orders). Los reportes se generan en el navegador y no se guardan; "Hacia el Cliente" y su exportación omiten costo interno, margen, OC de proveedor y comprador.', 'Source: MariaDB (service_orders). Reports are generated in the browser and are not stored; "For the client" and its export omit internal cost, margin, supplier PO and buyer.')}</p>
+    <p className="text-[10px] text-slate-400 flex items-start gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0" />{tx('Los reportes se generan al momento y no se guardan; "Hacia el Cliente" y su exportación omiten costo interno, margen, OC de proveedor y comprador.', 'Reports are generated on the spot and are not stored; "For the client" and its export omit internal cost, margin, supplier PO and buyer.')}</p>
   </div>;
 }
 

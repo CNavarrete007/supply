@@ -60,7 +60,8 @@ const fmt = (n, c) => `${n < 0 ? '-' : ''}$${new Intl.NumberFormat('es-MX', { mi
     check('consulta clientes, requisiciones (páginas de 50) y etapas (200)', st.every(s => s === 200), st.join(','));
     await page.getByText('Generador de reporte gerencial').waitFor();
     check('reporte oculto hasta generarlo', await page.getByTestId('management-report').count() === 0);
-    await page.waitForFunction(() => !document.body.innerText.includes('Consultando requisiciones en MariaDB'), null, { timeout: 20000 });
+    await page.waitForFunction(() => !document.body.innerText.includes('Cargando requisiciones…'), null, { timeout: 20000 });
+    check('sin detalles técnicos: sin la pastilla «Fuente: MariaDB» (21 dic 2026)', !/MariaDB/.test(await page.locator('main').innerText()));
 
     // Reporte general
     await page.getByRole('button', { name: /Generar reporte/ }).click();

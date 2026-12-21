@@ -47,10 +47,11 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
     const first = page.waitForResponse(r => /\/api\/v1\/quotes\/rfq-contacts$/.test(r.url()));
     await page.locator('nav button').filter({ hasText: /Cotizaciones y Comparativo$/ }).click();
     check('contactos de RFQ consultan MariaDB (200)', (await first).status() === 200);
-    check('sin aviso de "pendiente de integración"', await page.getByText('Módulo pendiente de integración').count() === 0);
+    check('sin aviso de "módulo en preparación"', await page.getByText('Módulo en preparación').count() === 0);
     for (const t of ['Revisiones/modificaciones', 'Solicitud a proveedores (RFQ)', 'Matriz de RFQ', 'Cotizaciones recibidas', 'Comparativo y selección preliminar', 'Cotización al cliente', 'Formato para el cliente', 'Matriz de cotizaciones al cliente', 'Decisión del cliente', 'Adjudicación definitiva', 'Matriz interna de proveedores'])
       check(`tarjeta "${t}" visible`, await page.getByRole('button', { name: new RegExp(t.replace(/[()]/g, '\\$&')) }).first().isVisible());
-    check('aviso de modo consulta visible (qué sigue bloqueado y qué se registra)', await page.getByText(/Modo consulta MariaDB: la selección preliminar \(tarjeta 5\), la adjudicación definitiva \(tarjeta 10\) y las órdenes de compra/).isVisible() && await page.getByText(/Se registran las RFQ \(tarjeta 2\), las cotizaciones de proveedores \(tarjeta 4\), la cotización al cliente como borrador \(tarjeta 6\) y su control interno/).isVisible());
+    check('aviso de lo habilitado visible (qué sigue bloqueado y qué se registra), sin «Modo consulta MariaDB» ni «Fuente: MariaDB»', await page.getByText(/^La selección preliminar \(tarjeta 5\), la adjudicación definitiva \(tarjeta 10\) y las órdenes de compra aún no están habilitadas\./).isVisible()
+      && await page.getByText(/Modo consulta MariaDB|Fuente: MariaDB|escrituras comerciales bloqueadas/).count() === 0 && await page.getByText(/Se registran las RFQ \(tarjeta 2\), las cotizaciones de proveedores \(tarjeta 4\), la cotización al cliente como borrador \(tarjeta 6\) y su control interno/).isVisible());
     const rc = await api('/api/v1/quotes/rfq-contacts');
     await page.getByTestId('rfq-contact').first().waitFor();
     check('una tarjeta por contacto de compras más "Todas las RFQ"', await page.getByTestId('rfq-contact').count() === rc.contacts.length && await page.getByTestId('rfq-contact-all').isVisible());
@@ -546,7 +547,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       await modal8.getByRole('button', { name: 'X Cerrar' }).click();
     } else {
       await page.getByTestId('rev-blocked').waitFor();
-      check('MODIFICAR DESDE REQ. bloqueado con motivo', /importado|RF1|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText()));
+      check('MODIFICAR DESDE REQ. bloqueado con motivo', /importado|RF1|no se capturó|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText()));
       await page.getByRole('button', { name: 'Entendido' }).click();
     }
     // ELIMINAR una cotización aprobada → se conserva (regla de trazabilidad)
@@ -641,7 +642,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       check('modificación: el modal se cierra sin registrar', await page.getByTestId('change-modal').count() === 0);
     } else {
       await page.getByTestId('rev-blocked').waitFor();
-      check('modificación bloqueada con motivo', /importado|RF1|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText()));
+      check('modificación bloqueada con motivo', /importado|RF1|no se capturó|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText()));
       await page.getByRole('button', { name: 'Entendido' }).click();
     }
     await shot(page, 'cot_1_revisiones');
@@ -745,7 +746,7 @@ const usd = v => `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 
       check('Historial: decisión "Cambios solicitados" con canal y nota', /Cambios solicitados [0-9-: ]+· (Correo electrónico|Portal del cliente|Teléfono|Reunión|Otro) ·/.test(flat(await (await q9On(chg9.folio)).getByTestId('cqd-history').innerText())), flat(await (await q9On(chg9.folio)).getByTestId('cqd-history').innerText()));
       await (await q9On(chg9.folio)).getByRole('button', { name: /Modificar desde req\./i }).click();
       if (chg9.can_request_change) { const m9 = page.getByTestId('change-modal'); await m9.getByTestId('change-line').first().waitFor(); check('MODIFICAR DESDE REQ. abre la modificación R3A', flat(await m9.innerText()).includes(chg9.requisition)); await m9.getByRole('button', { name: 'X Cerrar' }).click(); }
-      else { await page.getByTestId('rev-blocked').waitFor(); check('MODIFICAR DESDE REQ. bloqueado con motivo', /importado|RF1|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText())); await page.getByRole('button', { name: 'Entendido' }).click(); }
+      else { await page.getByTestId('rev-blocked').waitFor(); check('MODIFICAR DESDE REQ. bloqueado con motivo', /importado|RF1|no se capturó|Solo quien capturó|pendiente de revisión/.test(await page.getByTestId('rev-blocked').innerText())); await page.getByRole('button', { name: 'Entendido' }).click(); }
     }
     // Aprobadas → historial de la revisión aprobada (canal, responsable y nota reales)
     const apr9 = page.waitForResponse(r => /\/customer-quotes\?.*group=approved/.test(r.url()));

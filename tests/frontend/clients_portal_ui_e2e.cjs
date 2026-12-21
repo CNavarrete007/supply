@@ -288,7 +288,7 @@ const ALLOWED = [
     await page.getByRole('row').filter({ hasText: code }).first().waitFor();
     await page.getByRole('row').filter({ hasText: code }).getByTestId('client-delete').click();
     await T(page, 'delete-code').filter({ hasText: code }).waitFor();
-    check('diálogo: explica eliminación lógica, número reservado y sin historial', /no se borra nada de MariaDB/i.test(await T(page, 'delete-dialog').innerText()) && /reservado/.test(await T(page, 'delete-dialog').innerText()));
+    check('diálogo: explica eliminación lógica, número reservado y sin historial', /no se borra ningún dato/i.test(await T(page, 'delete-dialog').innerText()) && !/MariaDB/.test(await T(page, 'delete-dialog').innerText()) && /reservado/.test(await T(page, 'delete-dialog').innerText()));
     check('«Eliminar cliente» deshabilitado hasta escribir el número exacto', await T(page, 'delete-submit').isDisabled());
     await T(page, 'delete-confirm-code').fill(code.toLowerCase());
     check('número con otras mayúsculas no habilita', await T(page, 'delete-submit').isDisabled());
@@ -341,7 +341,7 @@ const ALLOWED = [
     check('vista previa: nuevo, incompleto, inválido, existente, repetido', JSON.stringify(outcomes) === JSON.stringify(['new', 'new_incomplete', 'invalid', 'existing_skip', 'duplicate_in_file', 'new']), outcomes.join());
     check('nota: el portal de los importados queda deshabilitado', (await T(page, 'import-portal-note').innerText()).includes('deshabilitado'));
     await T(page, 'import-save').click();
-    check('«Guardar en MariaDB» pide confirmación con el resumen', (await T(page, 'import-confirm').innerText()).includes('Se enviarán 6 fila(s)'));
+    check('«Guardar importación» pide confirmación con el resumen', (await T(page, 'import-confirm').innerText()).includes('Se enviarán 6 fila(s)'));
     const imp = page.waitForResponse(r => r.request().method() === 'POST' && /\/catalogs\/clients\/import$/.test(r.url()));
     await T(page, 'import-confirm-yes').click();
     const impR = await imp;

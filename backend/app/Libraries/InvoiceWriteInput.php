@@ -242,7 +242,7 @@ final class InvoiceWriteInput
             }
             $bytes = base64_decode($f['data'], true);
             if (! is_string($bytes)) {
-                self::bad('file', 'El archivo no es válido (base64).');
+                self::bad('file', 'El archivo no es válido.');
             }
             $p['file'] = self::file($bytes, $f['name'] ?? null, $f['type'] ?? null);
         }

@@ -89,15 +89,15 @@ final class SettingsWriteController extends BaseController
         }
         if ($e instanceof SettingsWriteUnavailable) {
             $messages = [
-                'SETTINGS_WRITE_NOT_PROVISIONED' => 'El guardado de Configuración no está habilitado en este equipo (falta la cuenta de escritura: overlay compose.supply-settingswrite.yml y su secreto). No se guardó nada.',
-                'SETTINGS_WRITE_ACCOUNT_REJECTED' => 'MariaDB rechazó la cuenta de escritura de Configuración (no existe o su contraseña no coincide con el secreto). No se guardó nada.',
+                'SETTINGS_WRITE_NOT_PROVISIONED' => 'El guardado de Configuración no está disponible en este equipo. Para habilitarlo, contacta al administrador del sistema. No se guardó nada.',
+                'SETTINGS_WRITE_ACCOUNT_REJECTED' => 'El guardado de Configuración no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardó nada.',
             ];
             $code = $e->getMessage();
-            return $this->fail(503, $code, $messages[$code] ?? 'No se pudo conectar con MariaDB para guardar. No se guardó nada.');
+            return $this->fail(503, $code, $messages[$code] ?? 'No fue posible guardar en este momento. Intenta de nuevo; no se guardó nada.');
         }
         $errno = $e instanceof \mysqli_sql_exception ? (int) $e->getCode() : 0;
         if (in_array($errno, [1142, 1143, 1044], true)) {
-            return $this->fail(503, 'SETTINGS_WRITE_GRANTS_INCOMPLETE', 'A la cuenta de escritura de Configuración le faltan permisos en MariaDB. No se guardó nada.');
+            return $this->fail(503, 'SETTINGS_WRITE_GRANTS_INCOMPLETE', 'El guardado de Configuración no está disponible por un problema de configuración. Contacta al administrador del sistema. No se guardó nada.');
         }
         log_message('error', 'SupplyFlow settings write failed: ' . get_class($e) . ' errno ' . $errno);
         return $this->fail(503, 'SETTINGS_WRITE_UNAVAILABLE', 'No se pudo completar el guardado. No se confirmaron cambios parciales.');
@@ -145,7 +145,7 @@ final class SettingsWriteController extends BaseController
         }
         $key = $this->request->getHeaderLine('Idempotency-Key');
         if (! ClientInput::uuidValid($key)) {
-            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud (Idempotency-Key).');
+            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud.');
         }
         if (preg_match('/^"([a-f0-9]{32})"$/D', $this->request->getHeaderLine('If-Match'), $m) !== 1) {
             return $this->fail(428, 'IF_MATCH_REQUIRED', 'Se necesita la versión de la pestaña que se abrió (recarga Configuración).');

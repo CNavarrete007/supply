@@ -102,7 +102,7 @@ final class ContractorMgmtWriteController extends BaseController
         }
         $key = $this->request->getHeaderLine('Idempotency-Key');
         if (! ClientInput::uuidValid($key)) {
-            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud (Idempotency-Key).');
+            return $this->fail(422, 'IDEMPOTENCY_REQUIRED', 'Falta la identificación de la solicitud.');
         }
         try {
             $json = json_decode((string) $this->request->getBody(), true, 16, JSON_THROW_ON_ERROR);
@@ -125,15 +125,15 @@ final class ContractorMgmtWriteController extends BaseController
         }
         if ($e instanceof MgmtWriteUnavailable) {
             $messages = [
-                'MGMT_WRITE_NOT_PROVISIONED' => 'El guardado de Gestión del Contratista no está habilitado en este equipo (falta la cuenta de escritura: overlay compose.supply-mgmtwrite.yml y su secreto). No se guardó nada.',
-                'MGMT_WRITE_ACCOUNT_REJECTED' => 'MariaDB rechazó la cuenta de escritura de Gestión del Contratista (no existe o su contraseña no coincide con el secreto). No se guardó nada.',
+                'MGMT_WRITE_NOT_PROVISIONED' => 'El guardado de Gestión del Contratista no está disponible en este equipo. No se guardó nada; para habilitarlo, contacta al administrador del sistema.',
+                'MGMT_WRITE_ACCOUNT_REJECTED' => 'El guardado de Gestión del Contratista no está disponible por un problema de configuración. No se guardó nada; contacta al administrador del sistema.',
             ];
             $code = $e->getMessage();
-            return $this->fail(503, $code, $messages[$code] ?? 'No se pudo conectar con MariaDB para guardar. No se guardó nada.');
+            return $this->fail(503, $code, $messages[$code] ?? 'No fue posible guardar en este momento. Intenta de nuevo; no se guardó nada.');
         }
         $errno = $e instanceof \mysqli_sql_exception ? (int) $e->getCode() : 0;
         if (in_array($errno, [1142, 1143, 1044], true)) {
-            return $this->fail(503, 'MGMT_WRITE_GRANTS_INCOMPLETE', 'A la cuenta de escritura de Gestión del Contratista le faltan permisos en MariaDB. No se guardó nada.');
+            return $this->fail(503, 'MGMT_WRITE_GRANTS_INCOMPLETE', 'El guardado de Gestión del Contratista no está disponible por un problema de configuración. No se guardó nada; contacta al administrador del sistema.');
         }
         log_message('error', 'SupplyFlow contractor management write failed: ' . get_class($e) . ' errno ' . $errno);
         return $this->fail(503, 'MGMT_WRITE_UNAVAILABLE', 'No se pudo completar el guardado. No se confirmaron cambios parciales.');

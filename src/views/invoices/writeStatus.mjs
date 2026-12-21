@@ -10,31 +10,26 @@ export const INVOICE_BLOCKING_CODES = ['INVOICE_WRITE_NOT_PROVISIONED', 'INVOICE
 export function invoiceNotice(status, en = false) {
   if (!status || status.enabled) return null;
   const m = (es, e) => (en ? e : es);
-  const missing = Array.isArray(status.missing_grants) ? status.missing_grants : [];
+  // Textos sin detalles técnicos (21 dic 2026, pedido del usuario); la causa (cuenta, permisos, carpeta) queda en `code`.
+  const admin = m('Contacta al administrador del sistema.', 'Contact the system administrator.');
   switch (status.code) {
     case 'INVOICE_WRITE_NOT_PROVISIONED':
-      return { code: status.code, title: m('El guardado de Factura no está habilitado en este equipo', 'Saving invoices is not enabled on this computer'),
-        text: m('La API se inició sin la cuenta de escritura de Factura (overlay compose.supply-invoicewrite.yml y su secreto). Puedes consultar, capturar y validar, pero las facturas y sus archivos no se guardarán en MariaDB.',
-          'The API was started without the Invoice write account (compose.supply-invoicewrite.yml overlay and its secret). You can view, fill in and check the data, but invoices and their files will not be saved to MariaDB.'),
-        action: m(`Para habilitarlo, el administrador debe seguir «Activación en la PC» de ${INVOICE_GUIDE} (con respaldo previo y autorización).`, `To enable it, the administrator must follow "Activación en la PC" in ${INVOICE_GUIDE} (backup first, with authorization).`) };
+      return { code: status.code, title: m('El guardado de Factura no está disponible en este equipo', 'Saving invoices is not available on this computer'),
+        text: m('Puedes consultar, capturar y validar, pero las facturas y sus archivos no se guardarán.', 'You can view, fill in and check the data, but invoices and their files will not be saved.'),
+        action: m('Para habilitarlo, contacta al administrador del sistema.', 'Contact the system administrator to enable it.') };
     case 'INVOICE_WRITE_ACCOUNT_REJECTED':
-      return { code: status.code, title: m('MariaDB rechazó la cuenta de escritura de Factura', 'MariaDB rejected the Invoice write account'),
-        text: m('La cuenta supplyflow_invoicewrite_local no existe en esta base o su contraseña no coincide con el secreto. No se guardará nada.', 'The supplyflow_invoicewrite_local account does not exist in this database or its password does not match the secret. Nothing will be saved.'),
-        action: m(`El administrador debe ejecutar provision y verify de la cuenta (${INVOICE_GUIDE}).`, `The administrator must run the account's provision and verify steps (${INVOICE_GUIDE}).`) };
     case 'INVOICE_WRITE_GRANTS_INCOMPLETE':
-      return { code: status.code, title: m('A la cuenta de escritura de Factura le faltan permisos', 'The Invoice write account is missing privileges'),
-        text: m(`Faltan ${missing.length} de ${status.expected_grants || '?'} permisos (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? '…' : ''}). Algunos guardados fallarán.`, `${missing.length} of ${status.expected_grants || '?'} privileges are missing. Some saves will fail.`),
-        action: m(`El administrador debe volver a ejecutar provision: agrega solo los permisos que faltan (${INVOICE_GUIDE}).`, `The administrator must run provision again (${INVOICE_GUIDE}).`) };
+      return { code: status.code, title: m('El guardado de Factura no está disponible por un problema de configuración', 'Saving invoices is not available due to a configuration problem'),
+        text: m('No se guardará nada.', 'Nothing will be saved.'), action: admin };
     case 'INVOICE_STORAGE_UNAVAILABLE':
       return { code: status.code, title: m('El almacenamiento privado de archivos de Factura no está disponible', 'The private invoice file storage is unavailable'),
-        text: m('La API no puede escribir en su carpeta privada de archivos de facturas. No se guardará nada.', 'The API cannot write to its private invoice file folder. Nothing will be saved.'),
-        action: m(`El administrador debe revisar el volumen writable de la API (${INVOICE_GUIDE}).`, `The administrator must check the API writable volume (${INVOICE_GUIDE}).`) };
+        text: m('No se pueden guardar los archivos de las facturas. No se guardará nada.', 'Invoice files cannot be stored. Nothing will be saved.'), action: admin };
     case 'FORBIDDEN':
       return { code: status.code, title: m('Tu usuario no puede guardar facturas', 'Your user cannot save invoices'),
         text: forbiddenText(status.message, roleDenied('consultar ni guardar facturas', 'view or save invoices'), en), action: '' };
     default:
       return { code: status.code || 'INVOICE_WRITE_UNAVAILABLE', title: m('No se pudo comprobar el guardado de Factura', 'Could not check whether invoices can be saved'),
-        text: m('No fue posible verificar la conexión de escritura con MariaDB. Si al guardar aparece un error, revisa que la base y la API estén en línea.', 'The write connection could not be verified.'), action: '' };
+        text: m('No fue posible comprobar si el guardado está disponible. Si al guardar aparece un error, intenta de nuevo más tarde.', 'Could not check whether saving is available. If saving fails, please try again later.'), action: '' };
   }
 }
 
@@ -53,7 +48,7 @@ export function invoiceConfigErrorText(code, en = false) {
 export function invoiceSaveError(status, body, en = false, who = 'create') {
   const m = (es, e) => (en ? e : es);
   const code = body?.error?.code; const message = body?.error?.message; const field = body?.error?.field || null;
-  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the server). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del sistema). Presiona el botón otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the system). Press the button again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
   if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.')
     : forbiddenText(message, roleDenied('registrar, editar, cancelar o eliminar facturas', 'record, edit, cancel or delete invoices'), en) };
@@ -62,9 +57,9 @@ export function invoiceSaveError(status, body, en = false, who = 'create') {
   if (code === 'BUSY' || code === 'IDEMPOTENCY_PENDING') return { kind: 'warn', text: message || m('La operación está ocupada. Reintenta.', 'The operation is busy. Retry.'), retry: true };
   if (status === 412 || status === 428 || code === 'STALE_VERSION') return { kind: 'error', text: message || m('La factura cambió desde que la abriste. Actualiza la pantalla y vuelve a intentarlo.', 'The invoice changed since you opened it. Refresh and try again.'), refresh: true };
   const refresh = ['NOT_FOUND', 'ALREADY_CANCELLED', 'INVOICE_CANCELLED', 'INVOICE_PAID', 'ACKNOWLEDGED', 'ACKNOWLEDGED_LOCKED', 'REQUISITION_NOT_READY', 'IMPORTED_READ_ONLY'].includes(code);
-  if ([404, 409, 415, 422].includes(status)) return { kind: 'error', text: message || m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field.'), field: field === 'payload' ? null : field, refresh, code: code || '' };
+  if ([404, 409, 415, 422].includes(status)) return { kind: 'error', text: message || m('Revisa el campo marcado: el sistema no lo aceptó.', 'Check the highlighted field.'), field: field === 'payload' ? null : field, refresh, code: code || '' };
   const what = { create: m('el registro', 'the record'), update: m('la edición', 'the edit'), cancel: m('la cancelación', 'the cancellation'), delete: m('la eliminación', 'the deletion') }[who] || m('el guardado', 'the save');
-  return { kind: 'error', text: m(`No se confirmó ${what} (${message || 'error del servidor'}). Presiona el botón otra vez: se repite la misma operación sin duplicarla.`, `${what} was not confirmed. Press the button again.`), retry: true };
+  return { kind: 'error', text: m(`No se confirmó ${what} (${message || 'error del sistema'}). Presiona el botón otra vez: se repite la misma operación sin duplicarla.`, `${what} was not confirmed. Press the button again.`), retry: true };
 }
 
 /** Clave nueva para una operación (Idempotency-Key). */

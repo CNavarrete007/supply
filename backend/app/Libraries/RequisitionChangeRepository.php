@@ -157,7 +157,7 @@ final class RequisitionChangeRepository
                 WHERE r.organization_id=? AND e.public_id=? AND e.archived_at IS NULL FOR UPDATE
                 SQL,[$org,$reqPublic]);
             if(!$r||$r['imported_at']!==null||!(bool)$r['rf1_owned']||(int)$r['created_by']!==$actor)
-                throw new RequisitionChangeConflict('READ_ONLY_RECORD','Solo se permiten solicitudes sobre requisiciones RF1 propias, no importadas.');
+                throw new RequisitionChangeConflict('READ_ONLY_RECORD','Solo se permiten solicitudes sobre requisiciones propias capturadas en SupplyFlow, no importadas.');
             if((int)$r['row_version']!==$expected)throw new RequisitionChangeStale('La requisición cambió desde que fue consultada.');
             $reqId=(int)$r['db_id'];
             if($this->one("SELECT id FROM requisition_change_requests WHERE organization_id=? AND requisition_id=? AND status_code='pending_review' LIMIT 1",[$org,$reqId]))

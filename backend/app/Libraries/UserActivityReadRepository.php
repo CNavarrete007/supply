@@ -97,7 +97,7 @@ final class UserActivityReadRepository
         }
         $items = [];
         foreach ($found as $src => $n) {
-            $items[] = ['source' => $src, 'label' => self::HISTORY_LABELS[$src] ?? self::HISTORY_LABELS[explode('.', $src)[0]] ?? explode('.', $src)[0], 'count' => $n];
+            $items[] = ['source' => $src, 'label' => self::HISTORY_LABELS[$src] ?? self::HISTORY_LABELS[explode('.', $src)[0]] ?? 'otros registros del sistema', 'count' => $n];
         }
         return ['user_id' => (int) $u['id'], 'items' => $items];
     }

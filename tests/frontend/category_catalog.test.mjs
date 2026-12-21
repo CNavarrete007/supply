@@ -67,19 +67,19 @@ test('edit warnings: rename keeps historical labels; deactivate/reactivate conse
   assert.deepEqual(categoryWarnings({ ...fromCategory(LIST[3]), status: 'inactive' }, LIST[3]), ['Dejará de aparecer en la lista desplegable de nuevas partidas.']);
 });
 
-test('save: payload like the server (CategoryInput) and success text from MariaDB', () => {
+test('save: payload like the server (CategoryInput) and success text without technical details', () => {
   assert.deepEqual(payloadOf({ ...emptyCategory(), name: ' Equipos  de buceo ', description: '  Alcance  ' }), { name: 'Equipos de buceo', description: 'Alcance', status: 'active' });
-  assert.equal(savedText({ code: 'cat_equipos_de_buceo' }, { ...emptyCategory(), name: 'Equipos de buceo' }), 'Categoría «Equipos de buceo» registrada en MariaDB con el código cat_equipos_de_buceo. Ya aparece en la lista de categorías de las partidas.');
-  assert.equal(savedText({ code: 'cat_x' }, { ...emptyCategory(), name: 'Inactiva QA', status: 'inactive' }), 'Categoría «Inactiva QA» registrada en MariaDB con el código cat_x.');
-  assert.equal(savedText({ code: 'cat_con' }, { ...fromCategory(LIST[0]), status: 'inactive' }, LIST[0]), 'Cambios de «Consumibles» guardados en MariaDB (Estatus).');
+  assert.equal(savedText({ code: 'cat_equipos_de_buceo' }, { ...emptyCategory(), name: 'Equipos de buceo' }), 'Categoría «Equipos de buceo» registrada correctamente con el código cat_equipos_de_buceo. Ya aparece en la lista de categorías de las partidas.');
+  assert.equal(savedText({ code: 'cat_x' }, { ...emptyCategory(), name: 'Inactiva QA', status: 'inactive' }), 'Categoría «Inactiva QA» registrada correctamente con el código cat_x.');
+  assert.equal(savedText({ code: 'cat_con' }, { ...fromCategory(LIST[0]), status: 'inactive' }, LIST[0]), 'Cambios de «Consumibles» guardados correctamente (Estatus).');
 });
 
 test('server errors: tone, text and whether the same operation may be retried', () => {
   assert.deepEqual(writeErrorText({ status: 409, code: 'DUPLICATE_CATEGORY', message: 'Ya existe la categoría «X».' }), ['danger', 'Ya existe la categoría «X».', false]);
   assert.equal(writeErrorText({ status: 412, code: 'STALE_VERSION', message: 'La categoría cambió desde que se abrió.' })[0], 'warn');
   assert.match(writeErrorText({ status: 412, message: 'La categoría cambió.' }, 'eliminar')[1], /vuelve a eliminar/);
-  assert.match(writeErrorText({ status: 412, message: 'La categoría cambió.' }, 'guardar')[1], /versión vigente de MariaDB; vuelve a aplicar tus cambios/);
-  assert.equal(writeErrorText({ status: 503, code: 'CATALOG_WRITE_NOT_PROVISIONED', message: 'El guardado de categorías aún no está habilitado en este equipo.' })[2], false);
+  assert.match(writeErrorText({ status: 412, message: 'La categoría cambió.' }, 'guardar')[1], /Se abrió la versión vigente; vuelve a aplicar tus cambios/);
+  assert.equal(writeErrorText({ status: 503, code: 'CATALOG_WRITE_NOT_PROVISIONED', message: 'El guardado de categorías no está disponible en este equipo.' })[2], false);
   assert.deepEqual(writeErrorText({ status: 503, code: 'CATEGORY_WRITE_UNAVAILABLE', message: 'No se pudo guardar.' }).slice(0, 1).concat(writeErrorText({ status: 503 })[2]), ['danger', true]);
   assert.equal(writeErrorText({ status: 0, message: 'Failed to fetch' })[2], true);
   assert.match(writeErrorText({ status: 401 })[1], /sesión expiró/);
@@ -94,5 +94,5 @@ test('delete: used categories must be deactivated; unused ones require typing th
   assert.match(deleteError(LIST[3], 'transporte'), /Escribe exactamente «Transporte y logística»/);
   assert.equal(deleteError(LIST[3], ' Transporte y logística '), null);
   assert.match(deleteError(LIST[0], 'Consumibles'), /Desactívala/);
-  assert.equal(deletedText(LIST[3]), 'Categoría «Transporte y logística» eliminada de MariaDB (nunca se usó).');
+  assert.equal(deletedText(LIST[3]), 'Categoría «Transporte y logística» eliminada correctamente (nunca se usó).');
 });

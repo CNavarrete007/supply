@@ -72,7 +72,7 @@ export function validateRegularization(form){
  const notes=String(form.notes||'').trim();
  if(chars(notes)>16000||control.test(notes))return 'Las observaciones admiten hasta 16,000 caracteres sin caracteres de control.';
  if(!form.evidence&&form.method!=='contract')return 'Adjunta la evidencia (PDF, PNG, JPEG o WebP) para cerrar la regularización.';
- if(form.evidence){if(!form.evidence.data||!form.evidence.name)return 'Vuelve a seleccionar el archivo de evidencia.';if(form.evidence.size>REG_FILE_LIMIT)return 'Límite técnico de este piloto local: 8 MiB por archivo.';if(form.evidence.mime&&!REG_FILE_TYPES.includes(form.evidence.mime))return 'Selecciona un PDF o una imagen PNG, JPEG o WebP.';}
+ if(form.evidence){if(!form.evidence.data||!form.evidence.name)return 'Vuelve a seleccionar el archivo de evidencia.';if(form.evidence.size>REG_FILE_LIMIT)return 'El archivo supera el límite de 8 MiB.';if(form.evidence.mime&&!REG_FILE_TYPES.includes(form.evidence.mime))return 'Selecciona un PDF o una imagen PNG, JPEG o WebP.';}
  return null;
 }
 export function regularizationPayload(form){const notes=String(form.notes||'').trim();return {method:form.method,date:form.date,reference:String(form.reference).trim(),notes:notes||null,evidence:form.evidence?{name:form.evidence.name,data:form.evidence.data}:null};}

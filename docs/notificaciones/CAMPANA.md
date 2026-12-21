@@ -444,7 +444,8 @@ $compose += @('-f', (Join-Path $root 'compose.supply-notifywrite.yml'))
 
 1. Con tu sesión abre `http://localhost:8080/api/v1/notifications/write-status`. Debe decir `"enabled":true`, `"code":"OK"` y
    `"expected_grants":7`.
-2. Recarga SupplyFlow con **Ctrl+F5**. Al pie de la campana dice «Tus avisos y lo que marcas como leído se guardan en MariaDB».
+2. Recarga SupplyFlow con **Ctrl+F5**. Al pie de la campana dice «Solo se notifica al registrar, actualizar o eliminar en cada módulo…» (sin la cuenta diría «El guardado
+   de la campana no está disponible en este equipo…»; textos sin detalles técnicos desde el 21 dic 2026).
 3. Prueba sin datos de negocio: **Reportes → Generar reporte → Exportar CSV**. El contador de la campana sube 1 al instante y el
    aviso aparece como «Aviso de tu sesión». Recarga la página: sigue ahí. Presiona «Marcar leída» y recarga: sigue leída.
 

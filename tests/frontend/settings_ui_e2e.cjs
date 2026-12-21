@@ -61,9 +61,9 @@ async function login(page, email) {
     await page.locator('nav button').filter({ hasText: /Configuración$/ }).click();
     check('la pantalla consulta GET /api/v1/settings (200)', (await resp).status() === 200);
     await T('cfg-status').filter({ hasText: 'solo lectura' }).waitFor();
-    check('aviso: datos de MariaDB (solo lectura) y "Guardar" no guarda', /Datos de MariaDB \(solo lectura\)/i.test(await T('cfg-status').innerText()) && (await T('cfg-status').innerText()).includes('no los guarda'));
-    check('aviso: indica cómo habilitar el guardado en este equipo', (await T('cfg-status').innerText()).includes('SupplyFlow-Activate-Settings.ps1') && (await T('cfg-status').getAttribute('data-mode')) === 'disabled');
-    check('sin el aviso genérico de módulo pendiente', !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
+    check('aviso: solo lectura y "Guardar" no guarda', /Solo lectura/i.test(await T('cfg-status').innerText()) && (await T('cfg-status').innerText()).includes('no los guarda'));
+    check('aviso: indica a quién acudir para habilitar el guardado, sin detalles técnicos', (await T('cfg-status').innerText()).includes('contacta al administrador del sistema') && !/MariaDB|settingswrite|\.ps1|docs\//.test(await T('cfg-status').innerText()) && (await T('cfg-status').getAttribute('data-mode')) === 'disabled');
+    check('sin el aviso genérico de módulo en preparación', !(await page.locator('main').innerText()).includes('Módulo en preparación'));
     const body = flat(await page.locator('main').innerText());
     check('sin datos de demostración del diseño', !/Hornbeck|Hool Energy|compras@grupogerez|REQ-2026-0042/i.test(body));
     await shot('tab1');
@@ -92,8 +92,8 @@ async function login(page, email) {
     await page.locator('[name=idiomaProveedores]').selectOption(s.identity.supplier_document_language === 'en' ? 'Español' : 'English');
     await save('Guardar identidad e idiomas');
     const m1 = await msg('identity');
-    check('Guardar con cambios: validado y NO guardado, con los campos detectados', m1.includes('Datos validados, pero no se guardó la identidad e idiomas') && m1.includes('Nombre mostrado en el sistema') && m1.includes('Documentos para proveedores') && m1.endsWith('No se guardó nada en MariaDB.'), m1);
-    check('Guardar con cambios: explica que falta activar la cuenta settingswrite', m1.includes('falta activar la cuenta de escritura settingswrite'));
+    check('Guardar con cambios: validado y NO guardado, con los campos detectados', m1.includes('Datos validados, pero no se guardó la identidad e idiomas') && m1.includes('Nombre mostrado en el sistema') && m1.includes('Documentos para proveedores') && m1.endsWith('No se guardó nada.') && !/MariaDB/.test(m1), m1);
+    check('Guardar con cambios: explica que el guardado no está disponible en este equipo', m1.includes('no está disponible en este equipo') && !/settingswrite|cuenta de escritura/.test(m1));
     await page.locator('[name=nombreSistema]').fill('');
     await save('Guardar identidad e idiomas');
     check('validación: nombre vacío', (await T('cfg-msg-identity').getAttribute('role')) === 'alert' && (await msg('identity')).includes('Captura nombre mostrado en el sistema'));
@@ -116,7 +116,7 @@ async function login(page, email) {
     check('validación: IVA fuera de rango', (await msg('params')).includes('El IVA debe ser un porcentaje entre 0 y 100'));
     await page.locator('[name=ivaDefecto]').fill('8');
     await save('Guardar parámetros');
-    check('parámetros: validado y no guardado (IVA)', (await msg('params')).includes('Cambios detectados: IVA por defecto %. No se guardó nada en MariaDB.'));
+    check('parámetros: validado y no guardado (IVA)', (await msg('params')).includes('Cambios detectados: IVA por defecto %. No se guardó nada.'));
     check('pestaña conserva los cambios locales al cambiar de pestaña', (await tab(1), await tab(2), await val('ivaDefecto')) === '8');
 
     // ---- Pestaña 3 ----
@@ -131,7 +131,7 @@ async function login(page, email) {
     await page.locator('[name=limiteArticulo]').fill(String(Number(a.total_limit || 0) + 1000));
     check('aviso no bloqueante: total menor que artículo', (await T('cfg-policy').innerText()).includes('El límite total es menor que el límite por artículo'));
     await save('Guardar límites de aprobación');
-    check('aprobaciones: validado y no guardado', (await msg('approvals')).includes('Límite por artículo') && (await msg('approvals')).includes('No se guardó nada en MariaDB'));
+    check('aprobaciones: validado y no guardado', (await msg('approvals')).includes('Límite por artículo') && (await msg('approvals')).includes('No se guardó nada.'));
 
     // ---- Pestaña 4 ----
     await tab(4); await shot('tab4');
@@ -148,7 +148,7 @@ async function login(page, email) {
     await save('Guardar condiciones de cotización');
     check('condiciones: validado y no guardado (número de condiciones)', (await msg('conditions')).includes(`Número de condiciones (${s.conditions.length} → 8)`));
     dialogAnswer = true; await page.locator('button').filter({ hasText: 'Restablecer predeterminadas' }).click(); await page.waitForTimeout(200);
-    check('Restablecer vuelve a las condiciones de MariaDB', await rows.count() === s.conditions.length * 2 && dialogs.some(d => d.includes('condiciones registradas en MariaDB')));
+    check('Restablecer vuelve a las condiciones de MariaDB', await rows.count() === s.conditions.length * 2 && dialogs.some(d => d.includes('condiciones registradas') && !d.includes('MariaDB')));
     await save('Guardar condiciones de cotización');
     check('tras restablecer: sin cambios por guardar', (await msg('conditions')).includes('Sin cambios por guardar'));
 
@@ -199,17 +199,17 @@ async function login(page, email) {
     await page.locator('[name=correoResponder]').fill(e.reply_to || '');
     await page.locator('input[name=avisarAvances]').click();
     await save('Guardar correos automáticos');
-    check('correos: validado y no guardado', (await msg('email')).includes('Avisar avances del proceso') && (await msg('email')).includes('No se guardó nada en MariaDB'));
+    check('correos: validado y no guardado', (await msg('email')).includes('Avisar avances del proceso') && (await msg('email')).includes('No se guardó nada.'));
 
     // ---- Pestaña 6 ----
     await tab(6); await shot('tab6');
     const t6 = flat(await page.locator('main').innerText());
-    check('textos corregidos: MariaDB, sin Google Sheets', t6.includes('MariaDB + Archivo JSON') && !/Google Sheets|Google Apps Script/.test(t6));
+    check('textos corregidos: sin detalles técnicos ni Google Sheets', !/MariaDB|INT03|organization_settings/.test(t6) && !/Google Sheets|Google Apps Script/.test(t6));
     const dl = page.waitForEvent('download');
     await page.locator('button').filter({ hasText: 'Exportar respaldo' }).click();
     const file = path.join(os.tmpdir(), `sf-config-${process.pid}.json`); await (await dl).saveAs(file);
     const exp = JSON.parse(fs.readFileSync(file, 'utf8'));
-    check('exportar: JSON con la configuración leída de MariaDB', exp.source === 'MariaDB · organization_settings' && exp.parameters.currency === s.parameters.currency && exp.conditions.length === s.conditions.length && !/password/i.test(JSON.stringify(exp)));
+    check('exportar: JSON con la configuración leída de MariaDB', !('source' in exp) && !/MariaDB|organization_settings/.test(JSON.stringify(exp)) && exp.parameters.currency === s.parameters.currency && exp.conditions.length === s.conditions.length && !/password/i.test(JSON.stringify(exp)));
     await page.locator('input[type=file][accept^=".json"]').setInputFiles(file);
     await page.waitForTimeout(300);
     check('importar: verifica el archivo y NO lo aplica', (await msg('backup')).includes('Archivo JSON válido') && (await msg('backup')).includes('No se aplicó'));
@@ -221,17 +221,17 @@ async function login(page, email) {
     // ---- Pestaña 7 ----
     await tab(7); await shot('tab7');
     const t7 = flat(await page.locator('main').innerText());
-    check('textos corregidos: solo datos de este navegador; MariaDB no se toca', t7.includes('no toca MariaDB') && t7.includes('Limpiar datos de este navegador') && !t7.includes('estado de fábrica'));
+    check('textos corregidos: solo datos de este navegador; MariaDB no se toca', t7.includes('no modifica los registros del sistema') && !t7.includes('MariaDB') && t7.includes('Limpiar datos de este navegador') && !t7.includes('estado de fábrica'));
     dialogAnswer = 'OTRA'; await page.locator('button').filter({ hasText: 'Limpiar datos de este navegador' }).click(); await page.waitForTimeout(200);
     check('confirmación incorrecta: se cancela', (await msg('reset')).includes('Texto de confirmación incorrecto'));
     dialogAnswer = 'REINICIAR'; await page.locator('button').filter({ hasText: 'Limpiar datos de este navegador' }).click(); await page.waitForTimeout(200);
-    check('confirmación correcta: limpia solo el navegador', (await msg('reset')).includes('Los registros de MariaDB no se modificaron'));
+    check('confirmación correcta: limpia solo el navegador', (await msg('reset')).includes('Los registros del sistema no se modificaron'));
     const after = await api('/api/v1/settings');
     check('MariaDB intacta tras todas las acciones', JSON.stringify(after) === JSON.stringify(s));
 
     // ---- Inglés ----
     await page.locator('header button').filter({ hasText: 'English' }).click(); await page.waitForTimeout(300);
-    check('idioma inglés: aviso traducido', (await T('cfg-status').innerText()).toLowerCase().includes('mariadb data (read-only)'));
+    check('idioma inglés: aviso traducido', (await T('cfg-status').innerText()).toLowerCase().includes('read-only') && !/mariadb/i.test(await T('cfg-status').innerText()));
     await page.locator('header button').filter({ hasText: 'Español' }).click();
 
     // ---- Usuario sin Master Admin ----

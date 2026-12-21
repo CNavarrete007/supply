@@ -161,11 +161,11 @@ export function quoteSavedText(out, en = false) {
   if (Array.isArray(out?.changed)) {
     const labels = changeLabels(out.changed, en).join(', ');
     return out.changed.length
-      ? m(`Cambios de ${t(out.folio)} guardados en MariaDB (${labels}); versión ${out.version}. Total $${total} ${out.currency}${doc}.`, `Changes to ${t(out.folio)} saved to MariaDB (${labels}); version ${out.version}. Total $${total} ${out.currency}${doc}.`)
+      ? m(`Cambios de ${t(out.folio)} guardados correctamente (${labels}); versión ${out.version}. Total $${total} ${out.currency}${doc}.`, `Changes to ${t(out.folio)} saved successfully (${labels}); version ${out.version}. Total $${total} ${out.currency}${doc}.`)
       : m('No había cambios por guardar.', 'No changes to save.');
   }
-  return m(`Cotización ${t(out?.folio)} de ${t(out?.supplier_name)} registrada en MariaDB contra ${t(out?.rfq)} (${t(out?.requisition)}): total $${total} ${out?.currency}${doc}.`,
-    `Quote ${t(out?.folio)} from ${t(out?.supplier_name)} recorded in MariaDB against ${t(out?.rfq)} (${t(out?.requisition)}): total $${total} ${out?.currency}${doc}.`);
+  return m(`Cotización ${t(out?.folio)} de ${t(out?.supplier_name)} registrada correctamente contra ${t(out?.rfq)} (${t(out?.requisition)}): total $${total} ${out?.currency}${doc}.`,
+    `Quote ${t(out?.folio)} from ${t(out?.supplier_name)} recorded successfully against ${t(out?.rfq)} (${t(out?.requisition)}): total $${total} ${out?.currency}${doc}.`);
 }
 
 const FORM_FIELD = { rfq_id: 'rfq', supplier_reference: 'supplier_reference', quote_date: 'quote_date', valid_until: 'valid_until', vat: 'vat', currency: 'currency', lead_days: 'lead_days',
@@ -178,19 +178,19 @@ export function quoteSaveError(status, body, lines = [], en = false) {
   const code = body?.error?.code; const message = body?.error?.message; const raw = body?.error?.field || '';
   const ln = /^line:(\d+)$/.exec(raw); const line = ln ? lines.find(l => Number(l.line_number) === Number(ln[1])) : null;
   const field = line ? `line:${line.key}` : FORM_FIELD[raw] || null;
-  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del servidor). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no server response). Press Save again: the same operation is repeated without duplicating it.'), retry: true };
+  if (!status) return { kind: 'error', text: m('No se confirmó el guardado (sin respuesta del sistema). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The save was not confirmed (no response from the system). Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 401) return { kind: 'error', text: m('Tu sesión expiró. Inicia sesión nuevamente; no se guardó nada.', 'Your session expired; nothing was saved.') };
-  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'The security token changed. Try again.') : forbiddenText(message, roleDenied('registrar cotizaciones', 'record quotes'), en) };
-  if (QUOTE_BLOCKING_CODES.includes(code)) return { kind: 'warn', text: `${message || m('El guardado de Cotizaciones no está habilitado en este equipo.', 'Saving quotes is not enabled on this computer.')} ${m(`Consulta «Activación en la PC» en ${QUOTE_GUIDE}.`, `See "Activación en la PC" in ${QUOTE_GUIDE}.`)}` };
+  if (status === 403) return { kind: 'error', text: code === 'CSRF_INVALID' ? m('La sesión de seguridad cambió. Vuelve a intentarlo.', 'Your security session changed. Try again.') : forbiddenText(message, roleDenied('registrar cotizaciones', 'record quotes'), en) };
+  if (QUOTE_BLOCKING_CODES.includes(code)) return { kind: 'warn', text: message || m('El guardado de Cotizaciones no está disponible en este equipo. Contacta al administrador del sistema; no se guardó nada.', 'Saving quotes is not available on this computer. Contact the system administrator; nothing was saved.') };
   if (status === 412) return { kind: 'warn', text: m('Otra persona modificó la cotización. Vuelve a abrirla desde la matriz interna de proveedores.', 'Someone else changed the quote. Reopen it from the internal suppliers matrix.') };
   if (status === 413) return { kind: 'error', text: m('El PDF es demasiado grande: admite hasta 8 MB.', 'The PDF is too large: up to 8 MB.'), field: 'document' };
   if (status === 422) {
     const text = code === 'INVALID_QUOTE'
-      ? (field === 'document' ? m('El servidor no aceptó el PDF (debe ser un PDF válido de hasta 8 MB).', 'The server did not accept the PDF (valid PDF up to 8 MB).') : line ? m(`Partida ${line.line_number}: revisa cantidad y precio unitario.`, `Item ${line.line_number}: check quantity and unit price.`) : m('Revisa el campo marcado: el servidor no lo aceptó.', 'Check the highlighted field: the server did not accept it.'))
+      ? (field === 'document' ? m('El sistema no aceptó el PDF (debe ser un PDF válido de hasta 8 MB).', 'The system did not accept the PDF (valid PDF up to 8 MB).') : line ? m(`Partida ${line.line_number}: revisa cantidad y precio unitario.`, `Item ${line.line_number}: check quantity and unit price.`) : m('Revisa el campo marcado: el sistema no lo aceptó.', 'Check the highlighted field: the system did not accept it.'))
       : message || m('Revisa los datos capturados.', 'Check the entered data.');
     return { kind: 'error', text, field };
   }
-  if (RETRY_SAME_KEY.includes(code)) return { kind: 'warn', text: m('El servidor estaba ocupado con otro guardado y no registró este. Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The server was busy with another save and did not record this one. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
+  if (RETRY_SAME_KEY.includes(code)) return { kind: 'warn', text: m('El sistema estaba ocupado con otro guardado y no registró este. Presiona Guardar otra vez: se repite la misma operación sin duplicarla.', 'The system was busy with another save and did not record this one. Press Save again: the same operation is repeated without duplicating it.'), retry: true };
   if (status === 404 || status === 409) return { kind: 'error', text: message || m('No se pudo guardar.', 'Could not save.') };
-  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del servidor'}). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.`, `The save was not confirmed (${message || 'server error'}). Press Save again: the same operation is repeated without duplicating it.`), retry: true };
+  return { kind: 'error', text: m(`No se confirmó el guardado (${message || 'error del sistema'}). Presiona Guardar otra vez: se repite la misma operación sin duplicarla.`, `The save was not confirmed (${message || 'system error'}). Press Save again: the same operation is repeated without duplicating it.`), retry: true };
 }

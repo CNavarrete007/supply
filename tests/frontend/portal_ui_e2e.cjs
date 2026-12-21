@@ -79,7 +79,7 @@ const ALLOWED = [
     const seenModule = await page.evaluate(() => window.__sfModule);
     check('al abrir el módulo no aparece la tarjeta del portal mientras se comprueba la sesión (solo el espacio vacío)', seenModule.cardChecking === 0 && seenModule.blankChecking > 0
       && await T(page, 'portal-module-checking').count() === 0, JSON.stringify(seenModule));
-    check('módulo: insignia «Acceso seguro de clientes» y sin aviso genérico', (await T(page, 'portal-access-badge').innerText()).includes('Acceso seguro') && !(await page.locator('main').innerText()).includes('Módulo pendiente de integración'));
+    check('módulo: insignia «Acceso seguro de clientes» y sin aviso genérico', (await T(page, 'portal-access-badge').innerText()).includes('Acceso seguro') && !(await page.locator('main').innerText()).includes('Módulo en preparación'));
     check('módulo: sin los avisos «Dirección para tus clientes» ni «Vista previa interna»', await T(page, 'portal-public-address').count() === 0 && await T(page, 'portal-preview-open').count() === 0
       && !/Dirección para tus clientes|Vista previa interna|Abrir vista previa/.test(await page.locator('main').innerText()));
     await T(page, 'portal-client').fill('QA01');

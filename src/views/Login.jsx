@@ -64,7 +64,8 @@ export function Login({ onLoginSuccess }) {
       phUser: 'usuario@grupogerez.com',
       phPass: 'Ingresa tu contraseña',
       btnSubmitInternal: 'Entrar a Grupo Gerez',
-      noteInternal: 'El acceso ahora se valida en el servidor. La administración de cuentas estará disponible en una fase posterior.',
+      // Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz).
+      // noteInternal: 'El acceso ahora se valida en el servidor. La administración de cuentas estará disponible en una fase posterior.',
       titleClient: 'Portal del cliente',
       descClient: 'Consulta exclusivamente el avance, la etapa actual y la información visible de tus trámites.',
       lblClientNum: 'Número de cliente',
@@ -100,7 +101,7 @@ export function Login({ onLoginSuccess }) {
       phUser: 'user@grupogerez.com',
       phPass: 'Enter your password',
       btnSubmitInternal: 'Log in to Grupo Gerez',
-      noteInternal: 'Sign-in is now validated by the server. Account changes are disabled until the next stage.',
+      // noteInternal: 'Sign-in is now validated by the server. Account changes are disabled until the next stage.',
       titleClient: 'Client Portal',
       descClient: 'Exclusively check the status, current stage, and visible information of your procedures.',
       lblClientNum: 'Client Number',
@@ -372,10 +373,11 @@ export function Login({ onLoginSuccess }) {
 
                 {loginError && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg p-3">{loginError}</p>}
                 <button type="button" onClick={() => { setPwChange({ forced: false, email: usuario.trim(), current: '' }); setPwNew(''); setPwConfirm(''); setPwError(''); setLoginError(''); }} className="text-xs font-bold text-blue-700 hover:underline">{lang === 'es' ? '¿Cambiar contraseña?' : 'Change password?'}</button>
-                {/* Nota de pie */}
+                {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
+                {/* Nota de pie
                 <div className="p-3.5 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-500 leading-relaxed font-normal">
                   {t[lang].noteInternal}
-                </div>
+                </div> */}
               </form>
             )}
 

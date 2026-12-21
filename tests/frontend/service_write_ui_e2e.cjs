@@ -63,7 +63,7 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     await page.route('**/api/v1/services/write-status', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, code: 'SERVICE_WRITE_NOT_PROVISIONED', expected_grants: 18, missing_grants: [], read_only: true }) }));
     await toServices(); await toStep3('transporte');
     await T('service-write-status').waitFor({ timeout: 10000 });
-    check('sin cuenta de escritura: el paso 3 avisa qué falta (overlay compose.supply-servicewrite.yml)', (await T('service-write-status').getAttribute('data-code')) === 'SERVICE_WRITE_NOT_PROVISIONED' && (await T('service-write-status').innerText()).includes('compose.supply-servicewrite.yml'));
+    check('sin cuenta de escritura: el paso 3 avisa que el guardado no está disponible y a quién acudir (sin detalles técnicos)', (await T('service-write-status').getAttribute('data-code')) === 'SERVICE_WRITE_NOT_PROVISIONED' && (await T('service-write-status').innerText()).includes('contacta al administrador del sistema') && !/compose|overlay|MariaDB|secreto/.test(await T('service-write-status').innerText()));
     await page.unroute('**/api/v1/services/write-status');
     await page.reload(); await page.locator('nav button').first().waitFor({ timeout: 20000 });
 
@@ -85,7 +85,7 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     await T('svc-new-submit').click();
     await T('service-form').waitFor({ timeout: 20000 });
     check('reintento con la MISMA Idempotency-Key: el servidor devuelve la misma requisición (sin duplicar) y abre «Nuevo servicio»', posts.req.length === 2 && posts.req[0] === posts.req[1] && /^[0-9a-f-]{36}$/.test(posts.req[0]), posts.req.join(' / '));
-    check('«Requisición … creada en MariaDB» y el formulario hereda folio y referencia', (await T('sf-link-note').innerText()).includes(`Requisición ${folio} creada en MariaDB.`) && await val('sf-requisition') === folio && await val('sf-reference') === ref);
+    check('«Requisición … creada correctamente» y el formulario hereda folio y referencia', (await T('sf-link-note').innerText()).includes(`Requisición ${folio} creada correctamente.`) && await val('sf-requisition') === folio && await val('sf-reference') === ref);
     const rm = await api(`/api/v1/recovery/matrix?page=1&page_size=25&q=${encodeURIComponent(folio)}`);
     const rrow = (rm.items || []).filter(x => x.folio === folio);
     check('Solicitud / Requisición → Matriz: UNA requisición con ese folio', rrow.length === 1, JSON.stringify(rrow).slice(0, 200));
@@ -110,7 +110,7 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     const m2 = await api(`/api/v1/services/matrix?page=1&page_size=10&client=all&buyer=all&q=${encodeURIComponent(folio)}`);
     const rows = (m2.items || []).filter(x => x.requisition === folio); const row = rows[0] || {};
     check('reintento con la MISMA clave: UN solo expediente para la requisición (sin duplicar)', posts.svc.length === 2 && posts.svc[0] === posts.svc[1] && rows.length === 1, `${posts.svc.join(' / ')} · ${rows.length}`);
-    check('mensaje: «Servicio SRV-AÑO-00000 guardado en MariaDB, vinculado a la requisición …»', /^SRV-\d{4}-\d{5}$/.test(row.folio || '') && flat(await T('sf-saved').innerText()).includes(`Servicio ${row.folio} guardado en MariaDB, vinculado a la requisición ${folio} (estatus Programado).`), flat(await T('sf-saved').innerText()));
+    check('mensaje: «Servicio SRV-AÑO-00000 guardado correctamente, vinculado a la requisición …»', /^SRV-\d{4}-\d{5}$/.test(row.folio || '') && flat(await T('sf-saved').innerText()).includes(`Servicio ${row.folio} guardado correctamente, vinculado a la requisición ${folio} (estatus Programado).`), flat(await T('sf-saved').innerText()));
     check('botón «Servicio guardado» deshabilitado (un expediente por requisición)', await T('sf-save').isDisabled() && (await T('sf-save').innerText()).includes('Servicio guardado'));
     const d = await api(`/api/v1/services/${row.id}`); const it = d.item || {};
     check('lo capturado quedó en MariaDB: estatus, responsable, autorización, importes, proveedor/OC y datos específicos',

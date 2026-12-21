@@ -48,14 +48,14 @@ const rowOf = (page, folio) => page.getByTestId('reg-row').filter({ hasText: fol
     const open = await createProvisional(page, clientId, 'alternative', `SOL-PROV-UI-${tag}-4`, '2027-01-31');
 
     await page.getByText('Solicitud / Requisición').first().click();
-    await page.getByText('Cargando datos de MariaDB').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await page.getByText('Cargando información…').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
     await page.getByRole('button', { name: /Sin requisición \/ Regularización/ }).click();
     await page.getByTestId('regularization-panel').waitFor();
     // Aislamiento: cada corrida agrega provisionales sintéticas y la lista pagina de 15 en 15; se filtra por la etiqueta de esta corrida.
     await page.getByLabel('Buscar solicitud provisional').fill(`UI-${tag}`);
     await rowOf(page, overdue.folio).waitFor();
     check('tarjeta carga provisionales desde MariaDB', await rowOf(page, overdue.folio).count() === 1);
-    check('aviso RF1 actualizado', await page.getByText('Regularización (R2) conectadas a MariaDB').count() === 1);
+    check('sin aviso técnico superior (oculto el 21 dic 2026)', await page.locator('.rf1-pilot').count() === 0 && await page.locator('section.sf-rf1').getByText('MariaDB').count() === 0);
     check('expediente vencido marcado', (await rowOf(page, overdue.folio).getByTestId('reg-chip').textContent()) === 'Regularización vencida');
     // Diseño original: encabezado, insignia, KPI, filtros y columnas.
     const panel = page.getByTestId('regularization-panel');
@@ -183,8 +183,11 @@ const rowOf = (page, folio) => page.getByTestId('reg-row').filter({ hasText: fol
     await page.getByRole('button', { name: /Sin requisición \/ Regularización/ }).waitFor();
 
     await page.getByRole('button', { name: /Matriz de requisiciones/ }).click();
+    // Al volver al módulo se recarga la información («Cargando información…»): espera a que la tarjeta aparezca.
+    await page.getByText('Requisiciones por cliente').waitFor({ timeout: 20000 }).catch(() => {});
     check('Matriz sigue operando', await page.getByText('Requisiciones por cliente').count() === 1);
     await page.getByRole('button', { name: /Registro de requisición/ }).click();
+    await page.getByText('Solicitud / Requisición del cliente').waitFor({ timeout: 20000 }).catch(() => {});
     check('Registro sigue operando', await page.getByText('Solicitud / Requisición del cliente').count() === 1);
 
     // Mobile layout.

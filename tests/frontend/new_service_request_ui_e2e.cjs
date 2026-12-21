@@ -171,11 +171,11 @@ const today = () => { const d = new Date(); const p = n => String(n).padStart(2,
       && sentBody?.client_id === c0.id && sentBody?.service_type === 'Transporte' && sentBody?.need_date === '2000-01-01' && sentBody?.delivery_place === 'Muelle 3, terminal QA', `${retryKey} vs ${h0['idempotency-key']} · ${JSON.stringify(sentBody).slice(0, 200)}`);
     check('Crear requisición y continuar → cierra el modal y redirige a "Nuevo servicio"', !(await modal.count()) && (await page.getByTestId('service-form').innerText()).includes('Nuevo servicio'));
     const link = flat(await page.getByTestId('sf-link-note').innerText());
-    check('«Requisición … creada en MariaDB» (respuesta 201) y conserva el aviso no bloqueante', link.includes(`Requisición ${folio} creada en MariaDB.`) && link.includes('Matriz de requisiciones') && link.includes('La fecha requerida es anterior a la fecha de solicitud.'), link.slice(0, 300));
+    check('«Requisición … creada correctamente» (respuesta 201) y conserva el aviso no bloqueante', link.includes(`Requisición ${folio} creada correctamente.`) && link.includes('Matriz de requisiciones') && link.includes('La fecha requerida es anterior a la fecha de solicitud.'), link.slice(0, 300));
     check('el formulario hereda requisición, referencia, tipo, cliente, proyecto, fechas y descripción', await page.getByTestId('sf-requisition').inputValue() === folio && await page.getByTestId('sf-reference').inputValue() === ref
       && await page.getByTestId('sf-type').inputValue() === 'transporte' && await page.getByTestId('sf-client_id').inputValue() === c0.id && await page.getByTestId('sf-project').inputValue() === 'Plataforma Ñandú 7'
       && await page.getByTestId('sf-request_date').inputValue() === today() && await page.getByTestId('sf-need_date').inputValue() === '2000-01-01' && await page.getByTestId('sf-description').inputValue() === 'Transporte');
-    check('pestaña "Nueva solicitud" resaltada y aviso propio del expediente', (await page.getByTestId('services-tab-2').getAttribute('class')).includes('from-blue-600') && (await page.getByTestId('services-notice').innerText()).includes('Nuevo servicio con datos reales de MariaDB'));
+    check('pestaña "Nueva solicitud" resaltada y aviso propio del expediente', (await page.getByTestId('services-tab-2').getAttribute('class')).includes('from-blue-600') && (await page.getByTestId('services-notice').innerText()).includes('Nuevo servicio con los tipos, clientes, proveedores y sus OC vigentes') && !(await page.getByTestId('services-notice').innerText()).includes('MariaDB'));
     await shot(page, 'nsr-redirect');
     await page.getByTestId('services-tab-3').click();
     await page.getByTestId('service-matrix').waitFor();

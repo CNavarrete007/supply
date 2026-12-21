@@ -10,7 +10,7 @@ async function getJson(path, signal) {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(body?.error?.message || 'No fue posible consultar MariaDB.');
+    const error = new Error(body?.error?.message || 'No fue posible cargar la información. Intenta de nuevo.');
     error.status = response.status;
     error.code = body?.error?.code;
     throw error;

@@ -42,6 +42,8 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     check('el Dashboard consulta analytics/overview (200) con los bloques ampliados', resp.status() === 200 && ['services', 'service_fee', 'sourcing', 'supplier_activity', 'repeat', 'po_amendments', 'buyers', 'po_roles', 'invoices'].every(k => k in o));
     await T('dash-services').waitFor({ timeout: 20000 });
     const body = flat(await page.locator('main').innerText());
+    check('sin detalles técnicos (pastillas «MariaDB» y «R3 · MariaDB», Apps Script, «en el servidor») · 21 dic 2026', !/MariaDB|Apps Script|R3 ·|en el servidor/.test(body)
+      && body.includes('según la regla de 8 etapas del proceso original'), (body.match(/.{40}(MariaDB|Apps Script|R3 ·|en el servidor).{40}/) || [''])[0]);
     check('ya no hay tarjetas con «Pendiente de integración» (salvo pagos)', !/Pendiente de integraci[oó]n/.test(body.replace(/estatus de pago de cada factura está pendiente de integración/i, '')) && body.includes('Pagadas · sin registro de pagos'), (body.match(/.{60}Pendiente de integraci.{40}/) || [''])[0]);
 
     // ---- Tarjetas superiores ----

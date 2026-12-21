@@ -77,19 +77,19 @@ test('Datos de la empresa: cuerpo del PUT (sin estatus) y logotipo opcional', ()
 });
 
 test('Datos de la empresa: mensajes de guardado y de error', () => {
-  assert.equal(companySavedText({ changed: ['legal_name', 'logo_file'] }), 'Datos de la empresa guardados en MariaDB (razón social, logotipo).');
+  assert.equal(companySavedText({ changed: ['legal_name', 'logo_file'] }), 'Datos de la empresa guardados correctamente (razón social, logotipo).');
   assert.equal(companySavedText({ changed: [] }), 'No había cambios por guardar.');
   assert.match(companySaveError(412, 'STALE_VERSION', '', null)[1], /Otra persona modificó/);
   assert.match(companySaveError(422, 'INVALID_CONTRACTOR', '', 'phone')[1], /teléfono/);
   assert.match(companySaveError(403, 'FORBIDDEN', '', null)[1], /Master Admin/);
-  assert.match(companySaveError(503, 'CATALOG_WRITE_GRANTS_INCOMPLETE', '', null)[1], /faltan permisos.*No se guardó nada.*docs\/contratista\/DATOS_EMPRESA\.md/);
-  const [, net, retry] = companySaveError(0, undefined, 'sin conexión con la API', null);
+  assert.equal(companySaveError(503, 'CATALOG_WRITE_GRANTS_INCOMPLETE', '', null)[1], 'El guardado de los datos de la empresa no está disponible por un problema de configuración. No se guardó nada. Contacta al administrador del sistema.');
+  const [, net, retry] = companySaveError(0, undefined, 'sin conexión con el sistema', null);
   assert.ok(retry && /misma operación sin duplicarla/.test(net));
 });
 
 test('alta de empresas (C1): mensaje de registro, insignia con varias empresas y 409 sin reintento', async () => {
   const { companyCreatedText, matrixBadge, companySaveError, companyPayload, contractorRow } = await import('../../src/views/contractors/model.mjs');
-  assert.equal(companyCreatedText({ id: 'x', version: 1, legal_name: 'Contratista QA S.A.' }), 'Empresa «Contratista QA S.A.» registrada en MariaDB (versión 1). Ya aparece en la Matriz de contratistas.');
+  assert.equal(companyCreatedText({ id: 'x', version: 1, legal_name: 'Contratista QA S.A.' }), 'Empresa «Contratista QA S.A.» registrada correctamente (versión 1). Ya aparece en la Matriz de contratistas.');
   assert.equal(matrixBadge({ total: 3 }), '3 empresas · 1 activa en esta sesión');
   assert.equal(matrixBadge({ total: 1 }), '1 empresa(s) · activa en esta sesión');
   const e = companySaveError(409, 'C1_MIGRATION_REQUIRED', 'Registrar nuevas empresas contratistas requiere aplicar…', null);

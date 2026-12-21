@@ -217,7 +217,7 @@ final class UserWriteRepository
             return $keep;
         }
         $mode = $this->companyMode();
-        $grants = 'a la cuenta useradmin le faltan permisos de «Empresa / contratista» (migraciones U1/U2). Ejecuta «useradmin-db-tools provision» una vez (docs/usuarios/EMPRESA_CONTRATISTA.md).';
+        $grants = 'esta opción no está disponible por un problema de configuración. Contacta al administrador del sistema.';
         if ($want === '') {
             if ($current['company'] === null && ! $current['org']) {
                 return $keep;
@@ -229,7 +229,7 @@ final class UserWriteRepository
         }
         if ($this->organization !== null && $want === strtolower((string) $this->organization['id'])) {
             if (! $this->u2Applied()) {
-                throw new UserAccessConflict('U2_MIGRATION_REQUIRED', 'Asignar a ' . $this->organization['name'] . ' (la organización, contratista activo) como opción propia requiere aplicar una sola vez la migración U2 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). No se guardó nada.', 409);
+                throw new UserAccessConflict('U2_MIGRATION_REQUIRED', 'Asignar a ' . $this->organization['name'] . ' (la organización, contratista activo) como opción propia requiere una actualización del sistema. Contacta al administrador del sistema. No se guardó nada.', 409);
             }
             if ($current['org']) {
                 return $keep;
@@ -240,7 +240,7 @@ final class UserWriteRepository
             return ['changed' => true, 'id' => null, 'org' => true, 'company' => $this->organizationView()];
         }
         if ($mode === 'absent') {
-            throw new UserAccessConflict('U1_MIGRATION_REQUIRED', 'Asignar una empresa requiere aplicar una sola vez la migración U1 en este equipo (docs/usuarios/EMPRESA_CONTRATISTA.md). No se guardó nada.', 409);
+            throw new UserAccessConflict('U1_MIGRATION_REQUIRED', 'Asignar una empresa requiere una actualización del sistema. Contacta al administrador del sistema. No se guardó nada.', 409);
         }
         if ($mode !== 'enabled') {
             throw new UserAccessConflict('COMPANY_ASSIGNMENT_UNAVAILABLE', 'No se pudo asignar la empresa: ' . $grants, 409);
@@ -349,7 +349,7 @@ final class UserWriteRepository
         $old = $this->one('SELECT request_sha256,state_code,response_json FROM idempotency_keys WHERE organization_id=? AND actor_user_id=? AND endpoint_code=? AND key_sha256=? FOR UPDATE', [$org, $actor, $endpoint, $keyHash]);
         if ($old) {
             if (! hash_equals((string) $old['request_sha256'], $reqHash)) {
-                throw new UserAccessConflict('IDEMPOTENCY_CONFLICT', 'La clave de la solicitud ya se usó con otro contenido. Recarga la ficha y vuelve a guardar.');
+                throw new UserAccessConflict('IDEMPOTENCY_CONFLICT', 'La solicitud anterior se envió con otros datos. Recarga la ficha y vuelve a guardar.');
             }
             if ($old['state_code'] !== 'done' || $old['response_json'] === null) {
                 throw new UserAccessConflict('IDEMPOTENCY_IN_PROGRESS', 'La misma solicitud todavía se está procesando. Espera un momento.');
@@ -386,7 +386,7 @@ final class UserWriteRepository
     {
         $r = $this->one('SELECT id,code,name FROM roles WHERE organization_id=? AND code=?', [$org, $code]);
         if (! $r) {
-            throw new UserAccessConflict('ROLE_UNKNOWN', 'El rol seleccionado no existe en MariaDB. Recarga la pantalla.', 422);
+            throw new UserAccessConflict('ROLE_UNKNOWN', 'El rol seleccionado no existe. Recarga la pantalla.', 422);
         }
         return ['id' => (int) $r['id'], 'code' => (string) $r['code'], 'name' => (string) $r['name']];
     }

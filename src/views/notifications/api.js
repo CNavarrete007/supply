@@ -56,7 +56,7 @@ async function post(path, payload, extraHeaders = {}) {
     body: JSON.stringify(payload),
   });
   const body = await readJson(response);
-  if (!response.ok) throw failure(response, body, 'No se pudo guardar en MariaDB.');
+  if (!response.ok) throw failure(response, body, 'No fue posible guardar los cambios. Intenta de nuevo.');
   return body;
 }
 
@@ -123,7 +123,7 @@ function key() {
  */
 export async function saveNotice(title, message, kind) {
   if (Date.now() < pausedUntil) {
-    const error = new Error('El guardado de la campana no está habilitado en este equipo.');
+    const error = new Error('El guardado de la campana no está disponible en este equipo.');
     error.code = 'NOTIFY_WRITE_PAUSED';
     throw error;
   }

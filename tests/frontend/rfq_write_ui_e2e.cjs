@@ -89,7 +89,7 @@ const RUN = Math.random().toString(16).slice(2, 8).toUpperCase();
     check('reintento: POST 201 con CSRF y la MISMA Idempotency-Key; folio RFQ', r1.status() === 201 && !!h1['x-sf-csrf'] && h1['idempotency-key'] === firstKey && /^RFQ-\d{4}-\d{4,}$/.test(b1.folio || '') && b1.status === 'borrador', `${r1.status()} ${JSON.stringify(b1)}`);
     check('cuerpo: partidas elegidas en orden, Borrador, sin precios', JSON.stringify(sent.items) === JSON.stringify([det.items[0].id, det.items[2].id]) && sent.status === 'draft' && sent.supplier_id === sups[0].id
       && sent.contact_id === contact.id && !/price|precio/i.test(JSON.stringify(sent)), JSON.stringify(sent).slice(0, 300));
-    await page.getByTestId('rfq-result').filter({ hasText: 'registrada en MariaDB' }).waitFor();
+    await page.getByTestId('rfq-result').filter({ hasText: 'registrada correctamente' }).waitFor();
     const res1 = flat(await page.getByTestId('rfq-result').innerText());
     check('mensaje: folio, proveedor, Borrador y cómo marcarla enviada; lista para el siguiente proveedor', [b1.folio, sups[0].name, 'Borrador', 'márcala como enviada'].every(x => res1.includes(x))
       && await fld('Proveedor invitado').inputValue() === '' && await page.getByTestId('rfq-hidden').isVisible() && await fld('Requisición validada').inputValue() === req.id, res1);

@@ -39,7 +39,7 @@ export function matrixRow(r, en = false) {
       photos: { text: `${Number(r.photo_count) || 0} ${m('foto(s)', 'photo(s)')}`, tone: 'purple' },
       acceptance: !acc ? { text: m('Sin aceptación', 'No acceptance'), tone: 'gray' } : isAccepted(acc) ? { text: m('Aceptado', 'Accepted'), tone: 'green' }
         : /reject|rechaz/.test(fold(acc)) ? { text: m('Rechazado', 'Rejected'), tone: 'red' } : { text: label(acc, en), tone: 'amber' },
-      integrity: r.locked ? { text: m('Firmada y bloqueada', 'Signed and locked'), tone: 'green', lock: true, hash: shortHash(r.document_sha256) } : { text: m('Sin bloqueo', 'Unlocked'), tone: 'amber', lock: false, hash: null },
+      integrity: r.locked ? { text: m('Firmada y bloqueada', 'Signed and locked'), tone: 'green', lock: true, hash: shortHash(r.document_sha256, en) } : { text: m('Sin bloqueo', 'Unlocked'), tone: 'amber', lock: false, hash: null },
     };
   }
   const q = clean(r?.quality_result);

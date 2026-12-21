@@ -86,7 +86,7 @@ test('Guardar: sin cambios o validado y NO guardado (nunca éxito simulado)', ()
   const r = saveResult('params', ['IVA por defecto %']);
   assert.equal(r.kind, 'locked');
   assert.match(r.text, /^Datos validados, pero no se guardó la matriz de parámetros/);
-  assert.match(r.text, /Cambios detectados: IVA por defecto %\. No se guardó nada en MariaDB\.$/);
+  assert.match(r.text, /Cambios detectados: IVA por defecto %\. No se guardó nada\.$/); assert.doesNotMatch(r.text, /MariaDB/);
 });
 
 test('avisos de la política versionada (approval_policy_versions)', () => {
@@ -105,10 +105,11 @@ test('historial, exportación e importación (solo verificación)', () => {
   const x = exportConfig(SETTINGS, new Date('2026-11-23T12:00:00Z'));
   assert.equal(x.exported_at, '2026-11-23T12:00:00.000Z'); assert.equal(x.identity.logo, 'registrado'); assert.equal(x.parameters.tax_pct, 16);
   assert.ok(!JSON.stringify(x).includes('password'));
+  assert.ok(!('source' in x) && !/MariaDB|organization_settings/.test(JSON.stringify(x)), 'el archivo exportado no lleva la etiqueta técnica (21 dic 2026)');
   assert.equal(importCheck('{').ok, false);
   assert.equal(importCheck('[1]').ok, false);
   const ok = importCheck(JSON.stringify(x));
-  assert.equal(ok.ok, true); assert.match(ok.message, /No se aplicó/);
+  assert.equal(ok.ok, true); assert.match(ok.message, /No se aplicó/); assert.doesNotMatch(ok.message, /INT03|base/);
 });
 
 test('modo de guardado según GET /settings/write-status', () => {
@@ -123,18 +124,20 @@ test('Guardar habilitado: se envía; bloqueado: explica el motivo y no simula é
   assert.equal(saveResult('params', [], 'enabled').kind, 'info');
   assert.equal(saveResult('params', ['IVA por defecto %'], 'enabled').kind, 'save');
   const off = saveResult('params', ['IVA por defecto %'], 'disabled');
-  assert.equal(off.kind, 'locked'); assert.match(off.text, /SupplyFlow-Activate-Settings\.ps1/); assert.match(off.text, /No se guardó nada en MariaDB\.$/);
+  assert.equal(off.kind, 'locked'); assert.match(off.text, /no está disponible en este equipo.*contacta al administrador del sistema/); assert.match(off.text, /No se guardó nada\.$/);
+  assert.doesNotMatch(off.text, /MariaDB|settingswrite|\.ps1|docs\//, 'sin detalles técnicos (21 dic 2026)');
   assert.match(saveResult('email', ['x'], 'role').text, /tu rol solo consulta Configuración/);
   assert.match(saveResult('email', ['x'], 'checking').text, /comprobando/);
   assert.match(saveResult('email', ['x'], 'unknown').text, /recarga la página/);
 });
 
 test('texto del resultado del servidor', () => {
-  assert.equal(savedText('params', { saved: true, changed: ['tax'] }), 'Guardado en MariaDB: la matriz de parámetros.');
+  assert.equal(savedText('params', { saved: true, changed: ['tax'] }), 'Guardado correctamente: la matriz de parámetros.');
   assert.match(savedText('approvals', { saved: true, changed: ['approvalPolicyVersion'], policy_version: 3 }), /Nueva versión v3 de la política/);
   assert.match(savedText('email', { saved: true, changed: ['emailCcAdmin'], replayed: true }), /no se guardó dos veces/);
   assert.match(savedText('email', { saved: false }), /^Sin cambios por guardar/);
-  assert.match(savedText('params', { saved: true, changed: [] }, true), /^Saved in MariaDB/);
+  assert.match(savedText('params', { saved: true, changed: [] }, true), /^Saved successfully/);
+  assert.equal(savedText('params', { saved: false }), 'Sin cambios por guardar: los valores ya están guardados.');
 });
 
 test('cargas útiles del POST con los nombres de SettingsWriteInput.php', () => {
@@ -190,9 +193,9 @@ test('aviso de la cuota: destinatarios disponibles de hoy, usados, fecha y orige
   const es = quotaView(q), en = quotaView(q, true);
   assert.equal(es.main, '1,463 destinatarios disponibles'); assert.equal(es.detail, 'Usados hoy: 37 de 1,500 · 14/12/2026');
   assert.equal(en.main, '1,463 recipients available'); assert.equal(en.detail, 'Used today: 37 of 1,500 · 12/14/2026');
-  assert.match(es.note, /^Límite predeterminado \(cuota de MailApp con Google Workspace\).*«Límite diario de destinatarios»/); assert.match(en.note, /^Default limit/);
+  assert.match(es.note, /^Límite predeterminado \(cuota de envío de Google Workspace\).*«Límite diario de destinatarios»/); assert.doesNotMatch(es.note + en.note, /MariaDB|MailApp/); assert.match(en.note, /^Default limit/);
   const saved = quotaView({ ...q, daily_limit: 100, limit_source: 'saved', used_today: 0, available: 100 });
   assert.equal(saved.main, '100 destinatarios disponibles'); assert.equal(saved.detail, 'Usados hoy: 0 de 100 · 14/12/2026');
-  assert.equal(saved.note, 'Límite diario guardado en la pestaña 5 menos los destinatarios registrados hoy en MariaDB.');
+  assert.equal(saved.note, 'Límite diario guardado en la pestaña 5 menos los destinatarios registrados hoy.');
   assert.equal(quotaView({ daily_limit: 1500, used_today: 0, available: 1500 }).detail, 'Usados hoy: 0 de 1,500');
 });

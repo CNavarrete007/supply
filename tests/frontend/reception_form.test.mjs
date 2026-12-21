@@ -112,8 +112,8 @@ test('cuerpo del POST: solo partidas con cantidad, decimales canónicos, nota op
 
 test('mensaje de guardado (201 y reintento con la misma clave)', () => {
   const r = { folio: 'REC-2026-0005', purchase_order_folio: 'OC-QA-R001A', received_percent: 64.29, complete: false, replayed: false, lines: [{ rejected: '1' }, { rejected: '0' }], photos: [{}, {}] };
-  assert.equal(receiptSavedText(r), 'Recepción REC-2026-0005 guardada en MariaDB: OC-QA-R001A, 2 partida(s), OC recibida al 64.29 %, con piezas rechazadas pendientes de reposición, 2 fotografía(s). La OC no cambia.');
-  assert.match(receiptSavedText({ ...r, replayed: true, complete: true, received_percent: 100, lines: [{ rejected: '0' }] }), /ya estaba guardada en MariaDB: OC-QA-R001A, 1 partida\(s\), OC recibida al 100 % \(completa\)/);
-  assert.match(receiptSavedText(r, true), /^Receipt REC-2026-0005 saved in MariaDB/);
+  assert.equal(receiptSavedText(r), 'Recepción REC-2026-0005 guardada correctamente: OC-QA-R001A, 2 partida(s), OC recibida al 64.29 %, con piezas rechazadas pendientes de reposición, 2 fotografía(s). La OC no cambia.');
+  assert.match(receiptSavedText({ ...r, replayed: true, complete: true, received_percent: 100, lines: [{ rejected: '0' }] }), /ya estaba guardada correctamente: OC-QA-R001A, 1 partida\(s\), OC recibida al 100 % \(completa\)/);
+  assert.match(receiptSavedText(r, true), /^Receipt REC-2026-0005 saved successfully/);
   assert.equal(validateReception(emptyReception(''), {}, true).errors.po, 'Select the purchase order.');
 });

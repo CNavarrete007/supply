@@ -102,7 +102,7 @@ export function validateIdentity(f, { logoFile } = {}) {
 }
 
 export function validateParams(f, currencies = []) {
-  if (!currencies.some(c => c.code === f.monedaBase)) return bad('monedaBase', 'Selecciona una moneda registrada en MariaDB.');
+  if (!currencies.some(c => c.code === f.monedaBase)) return bad('monedaBase', 'Selecciona una moneda registrada en el sistema.');
   for (const k of ['prefijoRequisicion', 'prefijoOrdenCompra']) if (!/^[A-Z0-9][A-Z0-9-]{0,11}$/.test(str(f[k]).trim())) return bad(k, `${fieldLabel(k)}: de 1 a 12 caracteres en mayúsculas, números o guion.`);
   const d = num(f.diasAlerta), q = num(f.cotizacionesMinimas), t = num(f.ivaDefecto);
   if (!Number.isInteger(d) || d < 0 || d > 365) return bad('diasAlerta', 'Los días de alerta deben ser un entero entre 0 y 365.');
@@ -178,22 +178,22 @@ export function writeMode(ws) {
  * Sin `mode` se comporta como antes del 14 dic 2026 (validado y no guardado).
  */
 export function saveResult(section, changes, mode = 'disabled') {
-  if (!changes.length) return { kind: 'info', text: 'Sin cambios por guardar: los valores coinciden con MariaDB.' };
+  if (!changes.length) return { kind: 'info', text: 'Sin cambios por guardar: los valores ya están guardados.' };
   if (mode === 'enabled') return { kind: 'save', text: '' };
   const why = mode === 'role' ? 'tu rol solo consulta Configuración (se necesita «Puede crear, editar…» en Usuarios y roles → Roles y permisos)'
     : mode === 'checking' ? 'aún se está comprobando si el guardado está habilitado; espera un momento y vuelve a presionar «Guardar»'
       : mode === 'unknown' ? 'no se pudo comprobar si el guardado está habilitado (recarga la página)'
-        : 'el guardado de Configuración no está habilitado en este equipo (falta activar la cuenta de escritura settingswrite: SupplyFlow-Activate-Settings.ps1, guía docs/configuracion/GUARDADO_CONFIGURACION.md)';
-  return { kind: 'locked', text: `Datos validados, pero no se guardó ${SECTION[section]}: ${why}. Cambios detectados: ${changes.join(', ')}. No se guardó nada en MariaDB.` };
+        : 'el guardado de Configuración no está disponible en este equipo (para habilitarlo, contacta al administrador del sistema)';
+  return { kind: 'locked', text: `Datos validados, pero no se guardó ${SECTION[section]}: ${why}. Cambios detectados: ${changes.join(', ')}. No se guardó nada.` };
 }
 
 /** Texto del resultado del servidor (POST /api/v1/settings/{recurso}). */
 export function savedText(section, out, en = false) {
-  if (!out?.saved) return en ? 'No changes to save: the values already match MariaDB.' : 'Sin cambios por guardar: los valores ya coinciden con MariaDB.';
+  if (!out?.saved) return en ? 'No changes to save: the values are already saved.' : 'Sin cambios por guardar: los valores ya están guardados.';
   const policy = (out.changed || []).includes('approvalPolicyVersion') && out.policy_version
     ? (en ? ` New version v${out.policy_version} of the quote approval policy (Quotes applies it from today).` : ` Nueva versión v${out.policy_version} de la política de aprobación de cotizaciones (Cotizaciones la aplica desde hoy).`) : '';
-  return en ? `Saved in MariaDB: ${SECTION_EN[section]}.${policy}${out.replayed ? ' (repeated request: it was not saved twice).' : ''}`
-    : `Guardado en MariaDB: ${SECTION[section]}.${policy}${out.replayed ? ' (solicitud repetida: no se guardó dos veces).' : ''}`;
+  return en ? `Saved successfully: ${SECTION_EN[section]}.${policy}${out.replayed ? ' (repeated request: it was not saved twice).' : ''}`
+    : `Guardado correctamente: ${SECTION[section]}.${policy}${out.replayed ? ' (solicitud repetida: no se guardó dos veces).' : ''}`;
 }
 
 // ---- Cargas útiles del guardado (mismos nombres y reglas que SettingsWriteInput.php) ----
@@ -219,7 +219,8 @@ export const recipientLines = list => (list || []).map(r => `${r.kind}: ${r.addr
 /** Exportar configuración: copia JSON de lo leído de MariaDB (solo lectura; no incluye el archivo del logotipo). */
 export function exportConfig(settings, now = new Date()) {
   const { identity, parameters, approvals, conditions, email, currencies } = settings || {};
-  return { source: 'MariaDB · organization_settings', exported_at: now.toISOString(), note: 'Copia de consulta de la configuración. No es un respaldo de la base de datos.',
+  // Etiqueta técnica oculta (21 dic 2026, pedido del usuario: sin detalles técnicos): source: 'MariaDB · organization_settings'.
+  return { exported_at: now.toISOString(), note: 'Copia de consulta de la configuración. No es un respaldo completo del sistema.',
     identity: identity ? { ...identity, logo: identity.logo?.configured ? 'registrado' : 'sin logotipo' } : null, parameters, approvals, conditions, email, currencies };
 }
 
@@ -229,7 +230,7 @@ export function importCheck(text) {
   try { j = JSON.parse(text); } catch { return { ok: false, message: 'El archivo seleccionado contiene un formato JSON inválido.' }; }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, message: 'El archivo no contiene un objeto JSON.' };
   const keys = Object.keys(j);
-  return { ok: true, keys, message: `Archivo JSON válido (${keys.length} sección(es): ${keys.slice(0, 6).join(', ')}${keys.length > 6 ? '…' : ''}). No se aplicó: la restauración de la base se hace con el procedimiento de respaldo y restauración (INT03) fuera de la interfaz.` };
+  return { ok: true, keys, message: `Archivo JSON válido (${keys.length} sección(es): ${keys.slice(0, 6).join(', ')}${keys.length > 6 ? '…' : ''}). No se aplicó: restaurar la configuración requiere autorización del administrador del sistema.` };
 }
 
 /** Texto del aviso de la esquina de «Consultar cuota disponible» (GET /settings/email-quota). */
@@ -241,8 +242,8 @@ export function quotaView(q, en = false) {
     main: en ? `${n(q?.available)} recipients available` : `${n(q?.available)} destinatarios disponibles`,
     detail: (en ? `Used today: ${n(q?.used_today)} of ${n(q?.daily_limit)}` : `Usados hoy: ${n(q?.used_today)} de ${n(q?.daily_limit)}`) + (date ? ` · ${date}` : ''),
     note: q?.limit_source === 'saved'
-      ? (en ? 'Daily limit saved in tab 5 minus the recipients recorded today in MariaDB.' : 'Límite diario guardado en la pestaña 5 menos los destinatarios registrados hoy en MariaDB.')
-      : (en ? 'Default limit (MailApp quota with Google Workspace) minus the recipients recorded today in MariaDB. Change it in «Daily recipient limit».'
-        : 'Límite predeterminado (cuota de MailApp con Google Workspace) menos los destinatarios registrados hoy en MariaDB. Cámbialo en «Límite diario de destinatarios».'),
+      ? (en ? 'Daily limit saved in tab 5 minus the recipients recorded today.' : 'Límite diario guardado en la pestaña 5 menos los destinatarios registrados hoy.')
+      : (en ? 'Default limit (Google Workspace sending quota) minus the recipients recorded today. Change it in «Daily recipient limit».'
+        : 'Límite predeterminado (cuota de envío de Google Workspace) menos los destinatarios registrados hoy. Cámbialo en «Límite diario de destinatarios».'),
   };
 }

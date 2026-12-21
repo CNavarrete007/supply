@@ -95,7 +95,7 @@ export function applyBlockers(impact) {
   const out = [];
   if (impact.status && impact.status !== 'pending_review') out.push('La solicitud ya no está pendiente de revisión.');
   if (impact.revision_number_current === false) out.push('El número de revisión propuesto ya no es el vigente de la requisición.');
-  if (impact.snapshot_number_occupied) out.push('El historial ya usa ese número de revisión (requiere conciliación R2/R3).');
+  if (impact.snapshot_number_occupied) out.push('El historial ya usa ese número de revisión (requiere conciliar el historial de revisiones).');
   const deps = Object.entries(impact.dependencies || {}).filter(([, v]) => v === true || (v && v.count > 0)).map(([k]) => DEPENDENCIES[k] || k);
   if (deps.length) out.push(`Existen documentos o planes dependientes: ${deps.join(', ')}. Se requiere conciliación comercial antes de aplicar.`);
   return out;
@@ -152,7 +152,7 @@ export const decisionOutcome = e => outcome(e, 'Registrar decisión', {
   DECISION_FINAL: 'Esta solicitud ya tiene una decisión. Se recargó su estado.',
   OTHER_PENDING: 'La requisición tiene otra solicitud pendiente. Resuélvela antes de aplicar esta.',
   DOWNSTREAM_RECONCILIATION_REQUIRED: 'La requisición tiene documentos o planes dependientes (cotizaciones, RFQ, OC, validaciones…). No se aplicó: requiere conciliación comercial. Puedes rechazarla con motivo.',
-  SNAPSHOT_NUMBER_OCCUPIED: 'El historial ya utiliza el número de revisión propuesto. Requiere conciliación R2/R3 antes de aplicar.',
+  SNAPSHOT_NUMBER_OCCUPIED: 'El historial ya utiliza el número de revisión propuesto. Requiere conciliar el historial de revisiones antes de aplicar.',
   CATEGORY_UNAVAILABLE: 'Una categoría propuesta ya no existe o está inactiva. No se aplicó el cambio.',
   LAST_LINE: 'La solicitud dejaría la requisición sin partidas activas. No se aplicó el cambio.',
   BAD_SNAPSHOT: 'El detalle de la solicitud no es consistente con el historial. No se aplicó el cambio.',
@@ -232,7 +232,7 @@ export function impactCell(r) {
   const chips = [];
   if (r?.requires_sourcing) chips.push('Reabastecimiento');
   if (r?.requires_supplier_confirmation) chips.push('Confirmación de proveedor');
-  if (r?.assessment_count) chips.push(`Conciliación R3C2 (${r.assessment_count})`);
+  if (r?.assessment_count) chips.push(`Conciliación comercial (${r.assessment_count})`);
   if (r?.executions_pending) chips.push(`Evidencia por revisar (${r.executions_pending})`);
   return { main: t(r?.impact) || '—', chips };
 }

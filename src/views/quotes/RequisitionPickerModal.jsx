@@ -14,7 +14,7 @@ export function RequisitionPickerModal({ en = false, title, buyerName, search, o
       </div>
       <div className="p-4 space-y-3 overflow-y-auto">
         <div className="relative font-medium"><Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" /><input type="search" aria-label={tx('Buscar requisición', 'Search requisition')} value={search} onChange={e => onSearch(e.target.value)} maxLength={120} placeholder={tx('Buscar folio, cliente, referencia, descripción o validación...', 'Search folio, client, reference, description or validation...')} className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500" /></div>
-        {state?.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Consultando MariaDB…', 'Loading from MariaDB…')}</p>}
+        {state?.status === 'loading' && <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{tx('Cargando…', 'Loading…')}</p>}
         {state?.error && <p role="alert" className="text-xs text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />{state.error.message}</p>}
         {state?.status === 'ready' && !items.length && <p className="text-center text-slate-400 py-8">{emptyText}</p>}
         <div className="space-y-2">{items.map(r => <div key={r.id} data-testid="rfq-req-option" className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${selectedId === r.id ? 'border-purple-400 bg-purple-50/40' : 'border-slate-200'}`}>

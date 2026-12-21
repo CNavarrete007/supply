@@ -42,7 +42,7 @@ test('fila ENTREGA con las columnas del diseño', () => {
   assert.deepEqual([v.status.text, v.status.tone], ['Firmada y bloqueada', 'blue']);
   assert.deepEqual([v.docs.text, v.docs.chip, v.docs.sub], ['FOTOS', false, 'ESEASA']);
   assert.equal(v.photos.text, '1 foto(s)');
-  assert.deepEqual([v.acceptance.text, v.integrity.text, v.integrity.hash], ['Aceptado', 'Firmada y bloqueada', 'SHA-256 5e1399d964e4…']);
+  assert.deepEqual([v.acceptance.text, v.integrity.text, v.integrity.hash], ['Aceptado', 'Firmada y bloqueada', 'Código de integridad 5e1399d964e4…']);
   const draft = matrixRow({ ...DEL, locked: false, status: 'draft', acceptance_status: 'pending' });
   assert.deepEqual([draft.status.text, draft.integrity.text, draft.acceptance.text], ['Borrador', 'Sin bloqueo', 'Pendiente']);
   assert.equal(matrixRow({ ...DEL, legacy_status: 'Cancelada' }).status.text, 'Cancelada');
@@ -99,7 +99,7 @@ test('formato HTML Grupo Gerez: escapado, encabezado, tabla, firmas e integridad
   const html = deliveryFormatHtml(DET);
   assert.ok(html.includes('ENT-QA-&lt;4&gt;') && html.includes('Ejemplo &amp; Uno') && html.includes('&lt;B&gt;ABRAHAM&lt;/B&gt;') && !html.includes('<b>Abraham</b>'));
   for (const t of ['GRUPO GEREZ', 'FORMATO DE ENTREGA', 'DELIVERY NOTE / EVIDENCIA DE ENTREGA', 'Aceptación: Aceptado', 'OC: OC-QA-0032', 'ENTREGÓ POR EL CONTRATISTA', 'RECIBIÓ POR EL CLIENTE',
-    'CONTROL ELECTRÓNICO E INTEGRIDAD'.toLowerCase(), 'ID de control: CTRL-QA-04', 'SHA-256 expediente: 5e1399d964e4434eec9c35d2', 'Documento firmado y bloqueado.', 'image_923273.svg', 'Tampico'])
+    'CONTROL ELECTRÓNICO E INTEGRIDAD'.toLowerCase(), 'ID de control: CTRL-QA-04', 'Código de integridad del expediente: 5e1399d964e4434eec9c35d2', 'Documento firmado y bloqueado.', 'image_923273.svg', 'Tampico'])
     assert.ok(html.toLowerCase().includes(t.toLowerCase()), t);
   assert.ok(html.includes('<td class="n b">2.00</td>'), 'Entregado en negritas');
   assert.ok(deliveryFormatHtml({ ...DET, item: { ...DET.item, locked: false } }).includes('Registro sin bloqueo de firma.'));

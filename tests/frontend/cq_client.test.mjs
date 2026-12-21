@@ -76,7 +76,8 @@ test('fecha local de un instante UTC del servidor', () => {
 });
 
 test('mensajes del resultado: éxito, reintento, sesión, versión, campo, etapa y permisos', () => {
-  assert.match(clientResult(200, { folio: 'COT-1', pdf_sha256: 'ab'.repeat(32) }, 'issue').text, /PDF oficial de COT-1 quedó guardado.*SHA-256 abababababab…/);
+  assert.match(clientResult(200, { folio: 'COT-1', pdf_sha256: 'ab'.repeat(32) }, 'issue').text, /PDF oficial de COT-1 quedó guardado correctamente en SupplyFlow\. La revisión ya no se edita/);
+  assert.doesNotMatch(clientResult(200, { folio: 'COT-1', pdf_sha256: 'ab'.repeat(32) }, 'issue').text, /SHA-256|abababababab/, 'sin la huella (21 dic 2026)');
   assert.match(clientResult(200, { folio: 'COT-1', status: 'Enviada al cliente', sent_at: '2026-12-03 10:30' }, 'send').text, /COT-1 queda «Enviada al cliente» desde 2026-12-03 10:30/);
   assert.match(clientResult(200, { folio: 'COT-1', status: 'Aprobada', evidence: true, valid_until_exceeded: true }, 'decision').text, /«Aprobada» con evidencia \(fuera de vigencia\)/);
   const net = clientResult(0, {}, 'send'); assert.equal(net.retry, true); assert.match(net.text, /sin duplicarla/);
@@ -88,7 +89,8 @@ test('mensajes del resultado: éxito, reintento, sesión, versión, campo, etapa
   const fe = clientResult(422, { error: { field: 'sent_date' } }, 'send'); assert.equal(fe.field, 'sent_date'); assert.match(fe.text, /anterior a la emisión/);
   assert.match(clientResult(422, { error: { field: 'evidence' } }, 'decision').text, /PDF, PNG o JPG de hasta 8 MB/);
   const done = clientResult(409, { error: { code: 'ALREADY_SENT', message: 'Ya registrado.' } }, 'send'); assert.equal(done.reload, true); assert.equal(done.text, 'Ya registrado.');
-  assert.match(clientResult(409, { error: { code: 'QUOTE_WRITE_GRANTS_INCOMPLETE', message: 'Faltan permisos.' } }, 'issue').text, /Faltan permisos\. Consulta «Activación en la PC» en docs\/cotizaciones\/ENTREGA_CLIENTE\.md/);
+  assert.match(clientResult(409, { error: { code: 'QUOTE_WRITE_GRANTS_INCOMPLETE', message: 'Faltan permisos.' } }, 'issue').text, /^Faltan permisos\.$/, 'sin la ruta de la guía (21 dic 2026)');
+  assert.match(clientResult(503, { error: { code: 'QUOTE_WRITE_NOT_PROVISIONED' } }, 'issue').text, /Contacta al administrador del sistema; no se registró nada/);
   assert.equal(clientResult(409, { error: { code: 'IMPORTED_READ_ONLY', message: 'Importada.' } }, 'issue').text, 'Importada.');
   assert.match(clientResult(0, {}, 'issue', true).text, /without duplicating/);
 });

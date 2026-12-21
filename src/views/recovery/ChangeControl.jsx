@@ -8,7 +8,7 @@ import { FLOW_FILTERS, BOARD_PAGE, STATUS, TREATMENTS, EXECUTION_STATE, flowChip
 // + Idempotency-Key. R3C2/R3C3 (conciliación y evidencia comercial) se muestran solo en consulta.
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random()}`.replace(/\./g, ''));
 const settle = p => p.then(v => ({ ok: true, v }), e => ({ ok: false, e }));
-const errText = e => (e?.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : e?.status === 403 ? 'Solo un Master Admin puede consultar el Control de cambios.' : e?.message || 'No se pudo consultar MariaDB.');
+const errText = e => (e?.status === 401 ? 'Tu sesión expiró. Inicia sesión nuevamente.' : e?.status === 403 ? 'Solo un Master Admin puede consultar el Control de cambios.' : e?.message || 'No fue posible cargar la información. Intenta de nuevo.');
 
 function ChangeDetail({ row, onClose, onChanged, onNotify }) {
   const mode = detailMode(row);
@@ -85,7 +85,7 @@ function ChangeDetail({ row, onClose, onChanged, onNotify }) {
         {msg && <div className={'note ' + msg.tone} role={msg.tone === 'danger' ? 'alert' : 'status'} data-testid="chg-msg" style={{ marginBottom: 12 }}>{msg.text}</div>}
         <div className="sf-chg-summary">{summary.map(([k, v]) => <div key={k}><label>{k}</label><div>{v}</div></div>)}</div>
         {mode === 'imported' ? <div className="note" style={{ marginTop: 12 }}>Solicitud importada del sistema original: se conserva su estado; el detalle por partida no está disponible.</div>
-          : load.status === 'loading' ? <p className="sf-prov179-small" style={{ marginTop: 12 }}>Consultando la solicitud en MariaDB…</p>
+          : load.status === 'loading' ? <p className="sf-prov179-small" style={{ marginTop: 12 }}>Cargando la solicitud…</p>
           : load.status === 'error' ? <div className="note danger" role="alert" style={{ marginTop: 12 }}>{load.error} <button type="button" className="btn sm ghost" onClick={reload}>Reintentar</button></div>
           : <>
             <h4 className="sf-chg-h">Partidas antes / después</h4>
@@ -96,7 +96,7 @@ function ChangeDetail({ row, onClose, onChanged, onNotify }) {
               <h4 className="sf-chg-h">Impacto y dependencias</h4>
               {data.impact ? <div data-testid="chg-impact">{deps.length ? <div className="sf-chg-chips">{deps.map(x => <span className="sf-prov179-chip pending" key={x.key}>{x.label}{x.count > 1 ? ` (${x.count})` : ''}</span>)}</div> : <p className="sf-prov179-small">Sin documentos ni planes dependientes.</p>}
                 {blockers.map(b => <div className="sf-prov179-banner warn" key={b}>{b}</div>)}</div> : <p className="sf-prov179-small">Impacto no disponible.</p>}
-              <h4 className="sf-chg-h">Conciliación comercial (R3C2) y evidencia (R3C3) · solo consulta</h4>
+              <h4 className="sf-chg-h">Evaluación de impacto / conciliación comercial y constancias de ejecución · solo consulta</h4>
               <div className="sf-prov179-small" data-testid="chg-commercial">
                 {treatments ? <ul className="sf-chg-list">{Object.entries(treatments).map(([k, v]) => <li key={k}><b>{k}</b>: {TREATMENTS[v?.treatment] || TREATMENTS[v] || (typeof v === 'string' ? v : JSON.stringify(v))}</li>)}</ul> : <p>Sin evaluación comercial registrada.</p>}
                 {executions.length ? <ul className="sf-chg-list">{executions.map(x => <li key={x.id}>{x.document_kind} · {x.action_code} · {x.reference_text || ''} · {EXECUTION_STATE[x.state] || x.state || ''}</li>)}</ul> : <p>Sin constancias de ejecución registradas.</p>}
@@ -104,7 +104,7 @@ function ChangeDetail({ row, onClose, onChanged, onNotify }) {
               </div>
             </>}
             {row.reviewable && mode === 'review' && <div className="sf-chg-form" data-testid="chg-decision">
-              <h4 className="sf-chg-h">Revisión independiente (R3B)</h4>
+              <h4 className="sf-chg-h">Revisión independiente</h4>
               {/* Inputs lock while a result is uncertain; the retry button stays outside so the SAME operation can be resent. */}
               <fieldset className="rf1-fields" disabled={locked}>
                 <div className="sf-chg-radios">{[['approve', 'Aprobar y aplicar'], ['reject', 'Rechazar']].map(([v, l]) => <label key={v}><input type="radio" name="chg-decision" value={v} checked={form.decision === v} onChange={() => { setForm(f => ({ ...f, decision: v })); setMsg(null); }} /> {l}</label>)}</div>
@@ -120,7 +120,7 @@ function ChangeDetail({ row, onClose, onChanged, onNotify }) {
               </fieldset>
               <div className="toolbar"><button type="button" className="btn danger" onClick={() => run('withdraw')} disabled={busy || (!!pending && pending.kind !== 'withdraw')}>{busy ? 'Registrando…' : pending ? '🔁 Reintentar retiro' : 'Retirar solicitud'}</button></div>
             </div>}
-            {pending && <div className="note warn" style={{ marginTop: 10 }}>Operación protegida: se reintentará exactamente el mismo contenido (clave {pending.key.slice(0, 8)}…).</div>}
+            {pending && <div className="note warn" style={{ marginTop: 10 }}>Operación protegida: se reintentará exactamente el mismo contenido, sin duplicarlo.</div>}
           </>}
       </div>
       <div className="sf-prov179-modal-foot"><button type="button" className="btn light" onClick={close} disabled={busy}>Cerrar</button></div>
@@ -157,7 +157,7 @@ export function ChangeControl({ onNotify }) {
     </div>
     {board.status === 'error' && <div className="note danger" role="alert">{board.error} <button type="button" className="btn sm ghost" onClick={() => setTick(n => n + 1)}>Reintentar</button></div>}
     <div className="table-wrap"><table className="sf-prov179-table sf-chg-table"><thead><tr>{['Cambio', 'Requisición', 'Cliente', 'Revisión', 'Fecha / solicitado por', 'Origen', 'Impacto', 'Cotización cliente', 'OC / enmienda', 'Estado', 'Acciones'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{board.status === 'loading' && !items.length ? <tr><td colSpan={11}><div className="empty">Consultando solicitudes en MariaDB…</div></td></tr>
+      <tbody>{board.status === 'loading' && !items.length ? <tr><td colSpan={11}><div className="empty">Cargando solicitudes…</div></td></tr>
         : !items.length ? <tr><td colSpan={11}><div className="empty" data-testid="chg-empty">{d?.kpis?.total ? 'Sin solicitudes con estos filtros.' : 'No hay modificaciones registradas.'}</div></td></tr>
         : items.map(r => { const c = changeCell(r), rq = requestCell(r), im = impactCell(r), qc = quoteCell(r), pc = poCell(r), [tone, label] = flowChip(r);
           return <tr key={r.id} data-testid="chg-row">

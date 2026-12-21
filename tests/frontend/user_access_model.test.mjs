@@ -30,7 +30,7 @@ test('formulario: motivo, contraseña del administrador y confirmación de perso
 test('mensajes: reautenticación, versión, cuenta sin aprovisionar y resultado', () => {
   assert.match(accessError(403, 'REAUTH_FAILED', '')[1], /Tu contraseña no es correcta/);
   assert.equal(accessError(412, 'STALE_VERSION', '')[0], 'warn');
-  assert.match(accessError(503, 'USERADMIN_NOT_PROVISIONED', 'No habilitada.')[1], /docs\/usuarios\/SEGUNDO_MASTER_ADMIN\.md/);
+  assert.equal(accessError(503, 'USERADMIN_NOT_PROVISIONED', 'No habilitada.')[1], 'No habilitada.', 'sin rutas de documentación (21 dic 2026)');
   assert.match(accessError(0, undefined, 'red')[1], /MISMA operación/);
   const out = { name: 'Ana', email: 'ana@x.invalid', action: 'grant_master_admin', temporary_password_issued: true, sessions_revoked: 0 };
   assert.match(accessDone(out), /^Ana \(ana@x\.invalid\) ya es Master Admin\. Entrégale la contraseña temporal/);

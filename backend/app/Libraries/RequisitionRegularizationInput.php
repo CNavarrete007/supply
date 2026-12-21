@@ -50,7 +50,7 @@ final class RequisitionRegularizationInput
                 throw new InvalidArgumentException('Evidencia vacía o demasiado grande.');
             $mime=(new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
             if(!in_array($mime,['application/pdf','image/png','image/jpeg','image/webp'],true))
-                throw new InvalidArgumentException('Este incremento admite PDF, PNG, JPEG o WebP.');
+                throw new InvalidArgumentException('Solo se admiten PDF, PNG, JPEG o WebP.');
             if($mime==='application/pdf'&&!str_starts_with($bytes,'%PDF-'))
                 throw new InvalidArgumentException('PDF inválido.');
             if($mime!=='application/pdf'&&@getimagesizefromstring($bytes)===false)
