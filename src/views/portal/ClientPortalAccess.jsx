@@ -165,12 +165,16 @@ export default function ClientPortalAccess({ lang: initialLang = 'es', embedded 
   };
   const sessionEnded = () => { setState({ status: 'signed-out', client: null }); setMessage({ tone: 'info', text: t.expired }); };
 
-  // Cerrada la sesión, la pestaña se va al sistema o al inicio de sesión: mientras carga se muestra solo el fondo oscuro de esas
-  // pantallas, sin la tarjeta del portal (21 dic 2026, pedido del usuario). El aviso queda para lectores de pantalla.
-  if (state.status === 'leaving') {
+  // Transiciones sin la tarjeta del portal (21 dic 2026, pedido del usuario): solo el fondo oscuro del sistema, con el aviso solo
+  // para lectores de pantalla.
+  //  - leaving: cerrada la sesión, la pestaña se va al sistema o al inicio de sesión.
+  //  - arriving: la pestaña viene del sistema (inicio de sesión o módulo) y se comprueba la sesión del portal antes de mostrar la
+  //    vista del cliente. Quien entra directo a /portal sí ve la tarjeta mientras se comprueba (es su pantalla de acceso).
+  if (state.status === 'leaving' || (state.status === 'checking' && fromSystem && !embedded)) {
+    const leaving = state.status === 'leaving';
     return (
-      <div data-testid="portal-leaving" role="status" className="min-h-screen bg-slate-950">
-        <span className="sr-only">{fromSystem === 'login' ? t.leavingLogin : t.leaving}</span>
+      <div data-testid={leaving ? 'portal-leaving' : 'portal-arriving'} role="status" className="min-h-screen bg-slate-950">
+        <span className="sr-only">{leaving ? (fromSystem === 'login' ? t.leavingLogin : t.leaving) : t.checking}</span>
       </div>
     );
   }

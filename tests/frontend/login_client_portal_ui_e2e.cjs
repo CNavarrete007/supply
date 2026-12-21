@@ -8,7 +8,8 @@
 //   cliente y REGRESA a la pantalla de inicio de sesión con la pestaña «Portal del cliente» abierta y «Cerraste tu sesión del portal»
 //   (21 dic 2026, pedido del usuario). Mientras se va, NO aparece la tarjeta del portal («Regresando al inicio de sesión…») ni el
 //   texto «Comprobando sesión segura...»: solo el fondo oscuro de la pantalla de inicio (observado en cada documento de la pestaña).
-//   Quien entra directo a /portal se sigue quedando en su pantalla de acceso.
+//   Al ENTRAR (y al recargar) tampoco aparece la tarjeta del portal ni «Comprobando sesión segura...»: fondo oscuro y luego la
+//   vista del cliente. Quien entra directo a /portal se sigue quedando en su pantalla de acceso.
 // Solo se permiten: inicio/cierre de sesión interno del administrador, acceso/cierre del cliente y generar/deshabilitar la clave del
 // cliente sintético elegido. Cualquier otra escritura se aborta y se reporta.
 // Uso: SF_UI=http://127.0.0.1:5173 SF_QA_PASSWORD=... SF_SYNTHETIC_WRITES=1 [SF_SHOTS=<dir>] node tests/frontend/login_client_portal_ui_e2e.cjs
@@ -62,7 +63,8 @@ const ALLOWED = [
   page.on('console', m => consoleLines.push(m.text()));
   page.on('dialog', d => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
   // Observador de la transición al cerrar sesión: cada documento de la pestaña informa lo que se llega a dibujar.
-  let watching = false; const seen = { card: [], leaving: [], checking: [] };
+  let watching = false; const seen = { card: [], leaving: [], checking: [], arriving: [] };
+  const resetSeen = () => { for (const k of Object.keys(seen)) seen[k].length = 0; };
   await page.exposeFunction('sfSeen', (what, v) => { if (watching && seen[what]) seen[what].push(v); });
   await page.addInitScript(() => {
     const report = (w, v) => { try { if (window.sfSeen) window.sfSeen(w, v); } catch { /* */ } };
@@ -71,6 +73,8 @@ const ALLOWED = [
       if (document.querySelector('[data-testid="portal-login"]')) report('card', location.pathname + location.search);
       const lv = document.querySelector('[data-testid="portal-leaving"]');
       // fondo | elementos fuera del aviso para lectores de pantalla | texto del aviso (oculto a la vista)
+      const av = document.querySelector('[data-testid="portal-arriving"]');
+      if (av) report('arriving', `${getComputedStyle(av).backgroundColor}|${[...av.children].filter(el => !el.classList.contains('sr-only')).length}|${av.querySelector('.sr-only')?.textContent || ''}`);
       if (lv) report('leaving', `${getComputedStyle(lv).backgroundColor}|${[...lv.children].filter(el => !el.classList.contains('sr-only')).length}|${lv.querySelector('.sr-only')?.textContent || ''}`);
       const visible = [...document.body.querySelectorAll('*')].some(el => el.childElementCount === 0 && !el.classList.contains('sr-only')
         && /Comprobando sesión segura|Regresando al inicio/.test(el.textContent || ''));
@@ -122,10 +126,16 @@ const ALLOWED = [
     await T('login-client-key').fill(k.body.key);
     check('al escribir de nuevo se quita el mensaje de error', await T('login-client-error').count() === 0);
     const good = page.waitForResponse(r => /\/api\/v1\/portal\/client\/login$/.test(r.url()));
+    const DARK = /^(rgb\(2, 6, 23\)|oklch\(0\.129 0\.042 264\.695\))\|0\|Comprobando sesión segura\.\.\.$/;
+    resetSeen(); watching = true;
     await T('login-client-submit').click();
     check('clave correcta → 200', (await good).status() === 200);
     await page.waitForURL(u => new URL(u).pathname === '/portal', { timeout: 15000 });
     await T('client-portal').waitFor({ timeout: 20000 });
+    await page.waitForTimeout(300);
+    watching = false;
+    check('al entrar no aparece la tarjeta del portal ni «Comprobando sesión segura...»', seen.card.length === 0 && seen.checking.length === 0, [...seen.card, ...seen.checking].join(', '));
+    check('al entrar: solo el fondo oscuro mientras se comprueba la sesión', seen.arriving.length > 0 && seen.arriving.every(v => DARK.test(v)), seen.arriving.slice(0, 2).join(' ; '));
     check('la misma pestaña pasa a /portal con la vista del cliente', (await T('cp-session-client').innerText()).includes(chosen.code));
     check('la dirección queda /portal (sin «?origen») y la pestaña recuerda que vino del inicio de sesión', new URL(page.url()).search === ''
       && await page.evaluate(() => sessionStorage.getItem('sf_portal_origin')) === 'login', page.url());
@@ -135,9 +145,14 @@ const ALLOWED = [
     check('la clave correcta solo viajó en el inicio de sesión y no está en consola', bodies.filter(b => b.includes(k.body.key)).length === 1 && !consoleLines.some(l => l.includes(k.body.key)));
     await shot('3_portal');
 
+    resetSeen(); watching = true;
     await page.reload();
     await T('client-portal').waitFor({ timeout: 20000 });
+    await page.waitForTimeout(300);
+    watching = false;
     check('al recargar /portal sigue la vista del cliente', new URL(page.url()).pathname === '/portal');
+    check('al recargar tampoco aparece la tarjeta del portal', seen.card.length === 0 && seen.checking.length === 0 && seen.arriving.every(v => DARK.test(v)), [...seen.card, ...seen.checking].join(', '));
+    resetSeen();
 
     const out = page.waitForResponse(x => /\/portal\/client\/logout$/.test(x.url()));
     watching = true;
