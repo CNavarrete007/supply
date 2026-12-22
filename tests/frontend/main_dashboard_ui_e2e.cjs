@@ -59,13 +59,36 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     const prog = (() => { const tot = sv.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv.stages.reduce((a, n, i) => a + n * [10, 22, 36, 50, 64, 76, 90, 100][i], 0) / tot) : null; })();
     check('avance del ciclo: Service-to-Cash y Service fee aplicado', top.includes(`Service-to-Cash ${prog === null ? '—' : prog + '%'}`) && top.includes(`Service fee aplicado ${fee.versions ? Math.round(fee.with_fee * 100 / fee.versions) + '%' : '—'}`));
     check('Ahorro y Desempeño: evaluados reales; ahorro y costo sin estimar', (await card('Evaluados')).startsWith(fc(o.supplier_activity.evaluated)) && top.includes('no se estiman'));
-    check('nota del mapa de abastecimiento actualizada', top.includes('Las cifras reales por lote, partida, proveedor y RFQ están en las tarjetas de arriba.'));
+    check('la nota de referencia del mapa se reemplazó por las cifras reales (22 dic 2026)', !top.includes('Mapa de referencia del proceso'));
     // ---- Abastecimiento por lotes ----
     const sc = await page.getByTestId('dash-sourcing-card').allInnerTexts();
     const src = o.sourcing;
     const exp = [[src.to_batch, 'Por lotificar'], [src.batched, 'Requisiciones lotificadas'], [src.items_with_rfq, 'Partidas con RFQ'], [src.assigned_suppliers, 'Proveedores asignados'], [src.pending_rfqs, 'RFQ pendientes'], [src.parallel, 'Rutas paralelas']];
     check('abastecimiento por lotes: 6 tarjetas con los valores reales', sc.length === 6 && exp.every(([n, l], i) => flat(sc[i]).startsWith(`${fc(n)} ${l}`)), sc.map(flat).join(' | '));
     check('nota del abastecimiento ya no dice «no hay endpoint»', !body.includes('todavía no hay un endpoint de consulta'));
+    // ---- Mapa del abastecimiento (22 dic 2026): barras con las cifras reales ----
+    const KEYS = [['controlled_items', 'Partidas controladas'], ['active_lots', 'Lotes activos'], ['items_with_rfq', 'Partidas con RFQ'], ['direct_items', 'Ruta directa'], ['pending_rfqs', 'RFQ pendientes'], ['assigned_suppliers', 'Proveedores']];
+    const bars = await T('dash-sourcing-bar').evaluateAll(els => els.map(e => ({ key: e.dataset.key, value: Number(e.dataset.value), text: e.innerText.replace(/\s+/g, ' ').trim(), width: e.querySelector('[style]')?.style.width || '' })));
+    const mx = Math.max(0, ...KEYS.map(([k]) => src[k]));
+    check('mapa: 6 barras en el orden de la imagen con los valores de la base', bars.length === 6 && KEYS.every(([k, l], i) => bars[i].key === k && bars[i].value === src[k] && bars[i].text === `${l} ${fc(src[k])}`), JSON.stringify(bars));
+    check('mapa: ancho de cada barra = valor / valor mayor', bars.every(b => Math.abs(parseFloat(b.width) - (mx ? b.value * 100 / mx : 0)) < 0.1), bars.map(b => b.width).join(' '));
+    check('mapa: Partidas con RFQ, RFQ pendientes y Proveedores = las tarjetas de arriba', flat(sc[2]).startsWith(fc(bars[2].value)) && flat(sc[4]).startsWith(fc(bars[4].value)) && flat(sc[3]).startsWith(fc(bars[5].value)));
+    const sum = flat(await T('dash-sourcing-summary').innerText());
+    check('mapa: resumen con partidas controladas, lotes, por RFQ y ruta directa', sum.startsWith(`${fc(src.controlled_items)} partidas controladas · ${fc(src.active_lots)} lotes · ${fc(src.rfq_lines)} requieren cotización de proveedor · ${fc(src.direct_items)} siguen precio histórico (ruta directa).`), sum);
+    const stateId = !src.active_lots ? 'dash-sourcing-empty' : src.lots_without_supplier ? 'dash-sourcing-alert' : 'dash-sourcing-ok';
+    check('mapa: estado de proveedores de los lotes según la base', await T(stateId).count() === 1, stateId);
+    // Lotes sin proveedor (solo posible con lotes importados): respuesta simulada en el navegador, sin escribir en la base.
+    await page.route('**/api/v1/analytics/overview*', async route => {
+      const res = await route.fetch(); const j = await res.json();
+      j.sourcing = { ...j.sourcing, lots_without_supplier: 2, active_lots: Math.max(2, j.sourcing.active_lots) };
+      await route.fulfill({ response: res, json: j });
+    });
+    await page.locator('div.rounded-3xl').filter({ hasText: 'Abastecimiento por lotes y rutas paralelas' }).first().getByRole('button', { name: 'Actualizar' }).click();
+    await T('dash-sourcing-alert').waitFor({ timeout: 20000 });
+    check('mapa: con lotes sin proveedor seleccionado muestra el aviso ámbar', flat(await T('dash-sourcing-alert').innerText()) === '2 lote(s) sin proveedor seleccionado.' && await T('dash-sourcing-ok').count() === 0);
+    await page.unroute('**/api/v1/analytics/overview*');
+    await page.locator('div.rounded-3xl').filter({ hasText: 'Abastecimiento por lotes y rutas paralelas' }).first().getByRole('button', { name: 'Actualizar' }).click();
+    await T(stateId).waitFor({ timeout: 20000 });
 
     // ---- Proveedores, servicios, Service-to-Cash, Service Fee ----
     const sup = o.supplier_activity.suppliers;

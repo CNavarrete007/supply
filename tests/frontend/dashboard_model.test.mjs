@@ -108,3 +108,19 @@ test('avance Service-to-Cash con la escala de 8 etapas de Procure-to-Pay', () =>
   assert.equal(s2cProgress({ stages: [0, 0, 0, 0, 0, 0, 0, 0] }), null);
   assert.equal(s2cProgress(null), null);
 });
+
+test('mapa del abastecimiento: 6 barras, ancho relativo al mayor y resumen (22 dic 2026)', async () => {
+  const { sourcingMap, SOURCING_BARS } = await import('../../src/views/dashboard/model.mjs');
+  assert.equal(sourcingMap(null), null);
+  assert.deepEqual(SOURCING_BARS.map(b => b[1]), ['Partidas controladas', 'Lotes activos', 'Partidas con RFQ', 'Ruta directa', 'RFQ pendientes', 'Proveedores']);
+  const m = sourcingMap({ controlled_items: 11, active_lots: 8, items_with_rfq: 11, direct_items: 0, pending_rfqs: 19, assigned_suppliers: 8, rfq_lines: 11, lots_without_supplier: 0 });
+  assert.deepEqual(m.bars.map(b => [b.n, b.pct]), [[11, 57.9], [8, 42.1], [11, 57.9], [0, 0], [19, 100], [8, 42.1]], 'ejemplo de la imagen: la mayor (RFQ pendientes) llena la barra');
+  assert.deepEqual([m.controlled, m.lots, m.rfqLines, m.direct, m.withoutSupplier, m.complete], [11, 8, 11, 0, 0, true]);
+  const en = sourcingMap({ controlled_items: 1 }, true);
+  assert.equal(en.bars[0].label, 'Controlled lines');
+  assert.equal(en.complete, false, 'sin las cifras nuevas (servidor anterior) no se muestra el resumen');
+  assert.deepEqual(en.bars.map(b => b.known), [true, false, false, false, false, false]);
+  const zero = sourcingMap({ controlled_items: 0, active_lots: 0, items_with_rfq: 0, direct_items: 0, pending_rfqs: 0, assigned_suppliers: 0, rfq_lines: 0, lots_without_supplier: 0 });
+  assert.equal(zero.max, 0); assert.ok(zero.bars.every(b => b.pct === 0));
+  assert.deepEqual(sourcingMap({ controlled_items: -3, active_lots: '4', items_with_rfq: 'x' }).bars.slice(0, 3).map(b => b.n), [0, 4, 0], 'valores inválidos o negativos cuentan como 0');
+});

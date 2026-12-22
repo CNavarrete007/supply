@@ -182,7 +182,7 @@ final class AnalyticsReadRepository
                 'po_amendments' => 'Versiones posteriores de OC (version_number > 1) y solicitudes de modificación por estatus; las escrituras siguen bloqueadas.',
                 'buyers' => 'Comprador de la validación interna más reciente de cada requisición (usuario o nombre importado); "con OC" = la requisición tiene orden de compra.',
                 'po_roles' => 'Última versión de cada OC de las requisiciones del filtro, agrupada por comprador, quien preparó/revisó y quien autorizó (usuarios registrados; vacío = sin asignar).',
-                'sourcing' => 'Abastecimiento por lotes (mismas reglas que Gestión del Contratista): por lotificar = última validación permite cotizar, sin plan ni OC; lotificadas = con lotes en su último plan; rutas paralelas = 2 o más lotes; RFQ pendientes = sin oferta registrada ni cancelación.',
+                'sourcing' => 'Abastecimiento por lotes (mismas reglas que Gestión del Contratista): por lotificar = última validación permite cotizar, sin plan ni OC; lotificadas = con lotes en su último plan; rutas paralelas = 2 o más lotes; RFQ pendientes = sin oferta registrada ni cancelación. Mapa del abastecimiento: partidas controladas = partidas vigentes del último plan (en un lote o guardadas como «Precio histórico auto»); por RFQ = en un lote; ruta directa = «Precio histórico auto»; lotes activos = lotes del último plan; lotes sin proveedor = con partidas por RFQ y sin proveedor seleccionado.',
             ],
         ];
     }
@@ -507,7 +507,50 @@ final class AnalyticsReadRepository
             . " AND LOWER(COALESCE(f.legacy_status,f.status_code,'')) NOT LIKE 'cancel%'"
             . ' AND NOT EXISTS (SELECT 1 FROM supplier_quotes sq WHERE sq.organization_id=f.organization_id AND sq.rfq_id=f.id)', $binds);
         return ['to_batch' => (int) ($r['to_batch'] ?? 0), 'batched' => (int) ($r['batched'] ?? 0), 'items_with_rfq' => (int) ($items['n'] ?? 0),
-            'assigned_suppliers' => (int) ($suppliers['n'] ?? 0), 'pending_rfqs' => (int) ($pending['n'] ?? 0), 'parallel' => (int) ($r['parallel'] ?? 0)];
+            'assigned_suppliers' => (int) ($suppliers['n'] ?? 0), 'pending_rfqs' => (int) ($pending['n'] ?? 0), 'parallel' => (int) ($r['parallel'] ?? 0)]
+            + $this->sourcingMap($where, $binds, $plan);
+    }
+
+    /**
+     * «Mapa del abastecimiento» del Dashboard (22 dic 2026, solo SELECT): partidas del último plan de cada requisición del filtro,
+     * con las mismas reglas que «Estrategia y lotificación» de Gestión del Contratista (`ContractorManagementReadRepository::strategy`):
+     * - partidas controladas = partidas vigentes (sin cancelar) asignadas a un lote del último plan o guardadas sin lote como
+     *   «Precio histórico auto» (lista `no_rfq_items` del evento `strategy.saved` de esa misma versión del plan);
+     * - por RFQ = las de los lotes con otra estrategia (requieren cotización de proveedor); ruta directa = «Precio histórico auto»
+     *   (si una partida aparece en ambos, manda «Precio histórico auto», como en la pantalla de la estrategia);
+     * - lotes activos = lotes del último plan; lotes sin proveedor = lotes del último plan con partidas por RFQ y ningún proveedor
+     *   seleccionado (posible en lotes importados: el guardado de SupplyFlow exige al menos uno).
+     */
+    private function sourcingMap(string $where, array $binds, string $plan): array
+    {
+        $noRfq = ContractorMgmtInput::NO_RFQ;
+        $lotLines = 'SELECT sli.requisition_item_id AS item,(COALESCE(sli.strategy,\'\')=?) AS direct' . self::baseFrom()
+            . " JOIN sourcing_plans sp ON {$plan}"
+            . ' JOIN sourcing_lots sl ON sl.sourcing_plan_id=sp.id AND sl.organization_id=sp.organization_id'
+            . ' JOIN sourcing_lot_items sli ON sli.sourcing_lot_id=sl.id AND sli.organization_id=sl.organization_id'
+            . ' JOIN requisition_items ri ON ri.id=sli.requisition_item_id AND ri.organization_id=sli.organization_id AND ri.requisition_id=r.id AND ri.cancelled_at IS NULL'
+            . ' WHERE ' . $where;
+        $event = "we.organization_id=r.organization_id AND we.entity_id=r.id AND we.workflow_code='sourcing_strategy' AND we.action_code='strategy.saved'";
+        $directLines = 'SELECT ri.id AS item,1 AS direct' . self::baseFrom()
+            . " JOIN sourcing_plans sp ON {$plan}"
+            . " JOIN workflow_events we ON {$event}"
+            . " AND NOT EXISTS (SELECT 1 FROM workflow_events w2 WHERE w2.organization_id=we.organization_id AND w2.entity_id=we.entity_id AND w2.workflow_code='sourcing_strategy' AND w2.action_code='strategy.saved' AND w2.id>we.id)"
+            . " AND CAST(JSON_VALUE(we.payload_json,'$.plan_version') AS UNSIGNED)=sp.version_number"
+            . ' JOIN requisition_items ri ON ri.organization_id=r.organization_id AND ri.requisition_id=r.id AND ri.cancelled_at IS NULL'
+            . " AND JSON_CONTAINS(JSON_EXTRACT(we.payload_json,'$.no_rfq_items'),JSON_QUOTE(ri.public_id))"
+            . ' WHERE ' . $where;
+        $lines = $this->one('SELECT COUNT(*) AS controlled,COALESCE(SUM(direct),0) AS direct,COALESCE(SUM(1-direct),0) AS rfq'
+            . " FROM (SELECT item,MAX(direct) AS direct FROM ({$lotLines} UNION ALL {$directLines}) u GROUP BY item) x",
+            [$noRfq, ...$binds, ...$binds]);
+        $lots = $this->one('SELECT COUNT(*) AS active,COALESCE(SUM(EXISTS (SELECT 1 FROM sourcing_lot_items li'
+            . ' JOIN requisition_items li_i ON li_i.id=li.requisition_item_id AND li_i.organization_id=li.organization_id AND li_i.cancelled_at IS NULL'
+            . " WHERE li.organization_id=sl.organization_id AND li.sourcing_lot_id=sl.id AND COALESCE(li.strategy,'')<>?)"
+            . ' AND NOT EXISTS (SELECT 1 FROM sourcing_lot_suppliers ls WHERE ls.organization_id=sl.organization_id AND ls.sourcing_lot_id=sl.id AND ls.selected=1)),0) AS without_supplier'
+            . self::baseFrom() . " JOIN sourcing_plans sp ON {$plan}"
+            . ' JOIN sourcing_lots sl ON sl.sourcing_plan_id=sp.id AND sl.organization_id=sp.organization_id WHERE ' . $where,
+            [$noRfq, ...$binds]);
+        return ['controlled_items' => (int) ($lines['controlled'] ?? 0), 'rfq_lines' => (int) ($lines['rfq'] ?? 0), 'direct_items' => (int) ($lines['direct'] ?? 0),
+            'active_lots' => (int) ($lots['active'] ?? 0), 'lots_without_supplier' => (int) ($lots['without_supplier'] ?? 0)];
     }
 
     public function report(int $org, array $filter, int $page, int $size): array

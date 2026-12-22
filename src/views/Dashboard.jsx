@@ -7,7 +7,7 @@ import { regKpis } from './recovery/model.mjs';
 import {
   P2P_STAGES, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
   nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, changeSummary, historyBased,
-  servicesSummary, s2cStages, supplierScore, s2cProgress,
+  servicesSummary, s2cStages, supplierScore, s2cProgress, sourcingMap,
 } from './dashboard/model.mjs';
 import { PRICE_MODES, SOURCING_MODES } from './recovery/historyModel.mjs';
 import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './clients/form.mjs';
@@ -151,6 +151,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const s2c = useMemo(() => s2cStages(data?.services), [data]);
   const fee = data?.service_fee || null;
   const src = data?.sourcing || null;
+  const map = sourcingMap(src, isEn); // «Mapa del abastecimiento» con cifras reales (22 dic 2026)
   const rep = data?.repeat || null;
   const poa = data?.po_amendments || null;
   const sup = data?.supplier_activity?.suppliers || [];
@@ -247,7 +248,27 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
                 </React.Fragment>)}
               </div>
             </div>
-            <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 text-[11px] text-slate-600">{t('Mapa de referencia del proceso. Las cifras reales por lote, partida, proveedor y RFQ están en las tarjetas de arriba.', 'Reference process map. Real figures per batch, line, supplier and RFQ are shown in the cards above.')}</div>
+            {/* Cifras reales del mapa (22 dic 2026, pedido del usuario): reemplazan la nota «Mapa de referencia del proceso…». */}
+            <div data-testid="dash-sourcing-map" className="space-y-3">
+              {map ? <>
+                {map.complete && <p data-testid="dash-sourcing-summary" className="text-[11px] text-slate-600 leading-relaxed">
+                  <b className="text-slate-800">{formatCount(map.controlled)} {t('partidas controladas', 'controlled lines')}</b> · {formatCount(map.lots)} {t('lotes', 'lots')} · {formatCount(map.rfqLines)} {t('requieren cotización de proveedor', 'need a supplier quote')} · {formatCount(map.direct)} {t('siguen precio histórico (ruta directa).', 'follow the historical price (direct route).')}{' '}
+                  {!map.lots
+                    ? <b data-testid="dash-sourcing-empty" className="text-slate-500">{t('Aún no hay lotes registrados.', 'No lots recorded yet.')}</b>
+                    : map.withoutSupplier
+                      ? <b data-testid="dash-sourcing-alert" className="text-amber-700">{formatCount(map.withoutSupplier)} {t('lote(s) sin proveedor seleccionado.', 'lot(s) without a selected supplier.')}</b>
+                      : <b data-testid="dash-sourcing-ok" className="text-emerald-600">{t('Todos los lotes tienen proveedor seleccionado.', 'Every lot has a selected supplier.')}</b>}
+                </p>}
+                <div className="border-t border-dashed border-slate-200" />
+                <div className="space-y-2.5">
+                  {map.bars.map(b => <div key={b.key} data-testid="dash-sourcing-bar" data-key={b.key} data-value={b.n} title={b.help} className="flex items-center gap-3">
+                    <span className="w-28 sm:w-36 shrink-0 text-[10px] font-bold text-slate-700 truncate">{b.label}</span>
+                    <div className="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 transition-all duration-500" style={{ width: `${b.pct}%` }} /></div>
+                    <span className="w-8 text-right text-[11px] font-black text-slate-800 tabular-nums">{b.known ? formatCount(b.n) : DASH}</span>
+                  </div>)}
+                </div>
+              </> : <Pending text={loading ? t('Cargando…', 'Loading…') : DASH} />}
+            </div>
           </div>
           <div className="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-100 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100"><h3 className="text-sm font-extrabold text-slate-900">{t('Siguientes acciones guiadas', 'Next Guided Actions')}</h3><span className="px-2 py-0.5 bg-amber-100 text-amber-800 font-extrabold text-[10px] rounded-full">{v(actions.total)} {t('pendiente(s)', 'pending')}</span></div>

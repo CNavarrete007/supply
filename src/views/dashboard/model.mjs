@@ -171,3 +171,29 @@ export function s2cProgress(sv) {
   const total = counts.reduce((a, b) => a + b, 0);
   return total ? Math.round(counts.reduce((a, n, i) => a + n * (S2C_PROGRESS[i] || 0), 0) / total) : null;
 }
+
+// «Mapa del abastecimiento» (22 dic 2026): barras con las cifras reales de analytics/overview → sourcing.
+// Partidas controladas, lotes activos y ruta directa vienen del último plan de cada requisición (reglas de «Estrategia y
+// lotificación»); Partidas con RFQ, RFQ pendientes y Proveedores son las mismas cifras de las tarjetas de arriba.
+export const SOURCING_BARS = [
+  ['controlled_items', 'Partidas controladas', 'Controlled lines', 'Partidas vigentes del último plan de abastecimiento (en un lote o por precio histórico).', 'Active lines in the latest sourcing plan (in a lot or by historical price).'],
+  ['active_lots', 'Lotes activos', 'Active lots', 'Lotes del último plan de cada requisición.', 'Lots in the latest plan of each requisition.'],
+  ['items_with_rfq', 'Partidas con RFQ', 'Items with RFQ', 'Partidas incluidas en RFQ (igual que la tarjeta).', 'Lines included in RFQs (same as the card).'],
+  ['direct_items', 'Ruta directa', 'Direct route', 'Partidas del último plan con «Precio histórico auto»: no requieren RFQ.', 'Lines in the latest plan with "Automatic historical price": no RFQ needed.'],
+  ['pending_rfqs', 'RFQ pendientes', 'Pending RFQs', 'RFQ sin oferta registrada ni cancelación (igual que la tarjeta).', 'RFQs without a recorded offer or cancellation (same as the card).'],
+  ['assigned_suppliers', 'Proveedores', 'Suppliers', 'Proveedores seleccionados en los lotes (igual que la tarjeta).', 'Suppliers selected in the lots (same as the card).'],
+];
+const count = x => { const n = Number(x); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
+/** Bars and summary of the procurement map; null while analytics has not loaded. Bar width = value / largest value. */
+export function sourcingMap(src, en = false) {
+  if (!src || typeof src !== 'object') return null;
+  const bars = SOURCING_BARS.map(([key, es, eng, help, helpEn]) => ({ key, label: en ? eng : es, help: en ? helpEn : help, n: count(src[key]), known: src[key] !== undefined && src[key] !== null }));
+  const max = Math.max(0, ...bars.map(b => b.n));
+  for (const b of bars) b.pct = max ? Math.round(b.n * 1000 / max) / 10 : 0;
+  return {
+    bars, max,
+    controlled: count(src.controlled_items), lots: count(src.active_lots), rfqLines: count(src.rfq_lines), direct: count(src.direct_items),
+    withoutSupplier: count(src.lots_without_supplier),
+    complete: ['controlled_items', 'active_lots', 'rfq_lines', 'direct_items', 'lots_without_supplier'].every(k => src[k] !== undefined && src[k] !== null),
+  };
+}
