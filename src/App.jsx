@@ -65,7 +65,10 @@ export default function App() {
 
 
   // Manejador central de navegación
-  const handleNavigate = (viewName, clientData = null, openInNewTab = false) => {
+  // «Abrir →» del Dashboard (22 dic 2026): requisición que Solicitud / Requisición debe abrir al montarse; cualquier otra
+  // navegación la limpia. El nonce permite volver a abrir la misma requisición.
+  const [requisitionFocus, setRequisitionFocus] = useState(null);
+  const handleNavigate = (viewName, clientData = null, openInNewTab = false, focus = null) => {
     // Las fichas de Clientes, Proveedores y Suministros guardan solo con su botón: salir con cambios sin guardar pide confirmar.
     if (!openInNewTab && viewName !== activeTab && !confirmDiscard(language === 'en')) return;
     if (openInNewTab) {
@@ -77,6 +80,7 @@ export default function App() {
       window.open(newTabUrl, '_blank');
     } else {
       if (clientData) setSelectedClient(clientData);
+      setRequisitionFocus(viewName === 'requisition' && focus?.requisition ? { id: String(focus.requisition), nonce: Date.now() + Math.random() } : null);
       setActiveTab(viewName);
     }
   };
@@ -394,6 +398,7 @@ export default function App() {
           {shownTab === 'requisition' && (
             <RequisitionTransactional 
               onNavigate={handleNavigate}
+              focus={requisitionFocus}
               onNotify={pushNotification} 
               lang={language} 
             />

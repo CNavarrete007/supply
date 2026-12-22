@@ -182,7 +182,7 @@ final class AnalyticsReadRepository
                 'po_amendments' => 'Versiones posteriores de OC (version_number > 1) y solicitudes de modificación por estatus; las escrituras siguen bloqueadas.',
                 'buyers' => 'Comprador de la validación interna más reciente de cada requisición (usuario o nombre importado); "con OC" = la requisición tiene orden de compra.',
                 'po_roles' => 'Última versión de cada OC de las requisiciones del filtro, agrupada por comprador, quien preparó/revisó y quien autorizó (usuarios registrados; vacío = sin asignar).',
-                'sourcing' => 'Abastecimiento por lotes (mismas reglas que Gestión del Contratista): por lotificar = última validación permite cotizar, sin plan ni OC; lotificadas = con lotes en su último plan; rutas paralelas = 2 o más lotes; RFQ pendientes = sin oferta registrada ni cancelación. Mapa del abastecimiento: partidas controladas = partidas vigentes del último plan (en un lote o guardadas como «Precio histórico auto»); por RFQ = en un lote; ruta directa = «Precio histórico auto»; lotes activos = lotes del último plan; lotes sin proveedor = con partidas por RFQ y sin proveedor seleccionado.',
+                'sourcing' => 'Abastecimiento por lotes (mismas reglas que Gestión del Contratista): por lotificar = última validación permite cotizar, sin plan ni OC; lotificadas = con lotes en su último plan; rutas paralelas = 2 o más lotes; proveedores asignados = proveedores distintos seleccionados en los lotes del último plan; RFQ pendientes = sin oferta registrada ni cancelación. Mapa del abastecimiento: partidas controladas = partidas vigentes del último plan (en un lote o guardadas como «Precio histórico auto»); por RFQ = en un lote; ruta directa = «Precio histórico auto»; lotes activos = lotes del último plan; lotes sin proveedor = con partidas por RFQ y sin proveedor seleccionado.',
             ],
         ];
     }
@@ -500,8 +500,11 @@ final class AnalyticsReadRepository
         );
         $items = $this->one('SELECT COUNT(DISTINCT ri.requisition_item_id) AS n' . self::baseFrom()
             . ' JOIN rfqs f ON f.requisition_id=r.id AND f.organization_id=r.organization_id JOIN rfq_items ri ON ri.rfq_id=f.id AND ri.organization_id=f.organization_id WHERE ' . $where, $binds);
+        // Proveedores asignados: solo los lotes del último plan de cada requisición (22 dic 2026, pedido del usuario); antes contaba
+        // también los proveedores seleccionados en versiones anteriores del plan.
         $suppliers = $this->one('SELECT COUNT(DISTINCT ls.supplier_id) AS n' . self::baseFrom()
-            . ' JOIN sourcing_lots sl ON sl.requisition_id=r.id AND sl.organization_id=r.organization_id'
+            . " JOIN sourcing_plans sp ON {$plan}"
+            . ' JOIN sourcing_lots sl ON sl.sourcing_plan_id=sp.id AND sl.organization_id=sp.organization_id'
             . ' JOIN sourcing_lot_suppliers ls ON ls.sourcing_lot_id=sl.id AND ls.organization_id=sl.organization_id AND ls.selected=1 WHERE ' . $where, $binds);
         $pending = $this->one('SELECT COUNT(*) AS n' . self::baseFrom() . ' JOIN rfqs f ON f.requisition_id=r.id AND f.organization_id=r.organization_id WHERE ' . $where
             . " AND LOWER(COALESCE(f.legacy_status,f.status_code,'')) NOT LIKE 'cancel%'"

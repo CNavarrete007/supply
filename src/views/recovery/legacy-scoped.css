@@ -1713,3 +1713,6 @@ radial-gradient(circle at 100% 10%,rgba(124,58,237,.13),transparent 30%),var(--b
 .sf-rf1 .sf-chg-radios input,.sf-rf1 .sf-chg-ack input{width:auto}
 .sf-rf1 .sf-chg-ack{margin-top:10px;font-weight:600}
 @media (max-width:860px){.sf-rf1 .sf-chg-summary{grid-template-columns:1fr}}
+/* «Abrir →» del Dashboard (22 dic 2026): renglón de la requisición abierta que permanece en consulta. */
+.sf-rf1 tr.req-row-focus td{background:#eef4ff}
+.sf-rf1 tr.req-row-focus td:first-child{box-shadow:inset 4px 0 0 #2563eb}

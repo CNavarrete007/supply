@@ -147,6 +147,28 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     check('teléfono (390 px): sin desplazamiento horizontal de la página', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    // ---- «Abrir →» de Siguientes acciones guiadas abre la requisición elegida (22 dic 2026) ----
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const matrixRows = await page.evaluate(async () => (await (await fetch('/api/v1/recovery/matrix', { credentials: 'same-origin' })).json()).items || []);
+    const shown = await T('dash-next-open').evaluateAll(els => els.map(e => e.dataset.id));
+    const byId = Object.fromEntries(matrixRows.map(r => [r.id, r]));
+    check('Siguientes acciones: cada «Abrir →» lleva el id de una requisición en recepción o validación', shown.length > 0 && shown.every(id => byId[id] && [0, 1].includes(byId[id].stage_index)), shown.join(', '));
+    const kinds = [shown.find(id => byId[id]?.editable), shown.find(id => byId[id] && !byId[id].editable)].filter(Boolean);
+    for (const id of kinds) {
+      const r = byId[id];
+      await page.locator('nav button').filter({ hasText: 'Inicio y Dashboard' }).first().click();
+      await page.locator(`[data-testid="dash-next-open"][data-id="${id}"]`).click();
+      await page.locator('.sf-rf1 [role="status"]').filter({ hasText: r.folio }).waitFor({ timeout: 20000 });
+      const notice = flat(await page.locator('.sf-rf1 [role="status"]').filter({ hasText: r.folio }).first().innerText());
+      if (r.editable) {
+        check(`«Abrir →» (editable) abre ${r.folio} en Registro con sus datos`, await page.locator('#reqFolio').inputValue() === r.folio && notice.includes('abierta desde el Dashboard') && notice.includes('Guardar requisición'), notice);
+      } else {
+        const row = T('req-focus-row');
+        check(`«Abrir →» (en consulta) muestra ${r.folio} resaltada en la Matriz`, await row.count() === 1 && flat(await row.innerText()).includes(r.folio) && notice.includes('permanece en consulta'), notice);
+      }
+    }
+    check('se probó «Abrir →» con al menos una requisición', kinds.length >= 1, `${kinds.length} caso(s)`);
+    await page.locator('nav button').filter({ hasText: 'Solicitud / Requisición' }).first().click().catch(() => {});
     check('ninguna escritura enviada (solo GET)', writes.length === 0, writes.join(', '));
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 300));
   } catch (e) {

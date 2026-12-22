@@ -4,11 +4,14 @@ Comprueba las cifras nuevas de GET /api/v1/analytics/overview → sourcing (cont
 lots_without_supplier) contra Gestión del Contratista («Estrategia y lotificación»: GET /contractor-management/strategy-setup y
 /strategy/{id}, otro código que lee el último plan de cada requisición), los filtros de cliente y periodo, que las seis cifras de
 las tarjetas sigan presentes y, con SF_SQLQ (comando mariadb de solo lectura), una tercera cuenta directa en la base.
-Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo admin> SF_QA_PASSWORD=<clave> [SF_SQLQ=<cmd mariadb>] python3 tests/dashboard_sourcing_map_http_check.py
+«Proveedores asignados» cuenta solo los lotes del último plan (22 dic 2026). Con SF_SYNTHETIC_WRITES=1 (SOLO base sintética) guarda
+dos versiones nuevas del plan de una requisición sintética (QA / Sintético): la primera agrega un proveedor que no está en ningún
+último plan y la segunda lo quita; la tarjeta debe subir y regresar (la regla anterior lo seguía contando).
+Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo admin> SF_QA_PASSWORD=<clave> [SF_SQLQ=<cmd mariadb>] [SF_SYNTHETIC_WRITES=1] python3 tests/dashboard_sourcing_map_http_check.py
 """
-import http.cookiejar, json, os, re, shlex, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import http.cookiejar, json, os, re, shlex, subprocess, sys, urllib.error, urllib.parse, urllib.request, uuid
 API = os.environ.get('SF_API', 'http://127.0.0.1:8090').rstrip('/'); USER = os.environ.get('SF_USER', 'qa.admin.a@supplyflow.invalid')
-PASSWORD = os.environ.get('SF_QA_PASSWORD', ''); SQLQ = os.environ.get('SF_SQLQ', '')
+PASSWORD = os.environ.get('SF_QA_PASSWORD', ''); SQLQ = os.environ.get('SF_SQLQ', ''); WRITES = os.environ.get('SF_SYNTHETIC_WRITES') == '1'
 if not re.match(r'^http://(127\.0\.0\.1|localhost)(:\d+)?$', API) or not PASSWORD: print('BLOCKED: solo API local y SF_QA_PASSWORD.'); sys.exit(2)
 results = []; check = lambda n, ok, d='': results.append((n, bool(ok), d))
 NO_RFQ = 'Precio histórico auto'
@@ -31,6 +34,25 @@ def sql(q):
     r = subprocess.run(shlex.split(SQLQ) + ['-N', '-B', '-e', q], capture_output=True, text=True, timeout=60)
     if r.returncode: raise RuntimeError('SF_SQLQ falló (sin mostrar credenciales).')
     return [l.split('\t') for l in r.stdout.splitlines()]
+
+def put(op, path, body, version):
+    tok = json.loads(op.open(API + '/api/v1/auth/csrf').read())['csrf_token']
+    h = {'Content-Type': 'application/json', 'X-SF-CSRF': tok, 'Idempotency-Key': str(uuid.uuid4()), 'If-Match': f'"{version}"'}
+    try:
+        r = op.open(urllib.request.Request(API + path, json.dumps(body).encode(), h, method='PUT')); return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
+def selected_ids(plans): return {s['id'] for p in plans for lot in p['lots'] for s in lot['suppliers'] if s['selected']}
+def strategy_body(plan, items, extra=None):
+    """Same plan as read in «Estrategia y lotificación» (optionally with one more selected supplier in the first lot)."""
+    inlot = {it['id']: (lot['key'], it.get('strategy')) for lot in plan['lots'] for it in lot['items']}
+    its = []
+    for i in items:
+        if i['id'] in inlot and inlot[i['id']][1] and inlot[i['id']][1] != NO_RFQ: its.append({'id': i['id'], 'strategy': inlot[i['id']][1], 'lot': inlot[i['id']][0]})
+        elif i['id'] in (plan.get('no_rfq_items') or []): its.append({'id': i['id'], 'strategy': NO_RFQ, 'lot': ''})
+        else: return None
+    lots = [{'key': l['key'], 'name': l['name'], 'min_quotes': l['min_quotes'], 'suppliers': [{'id': x['id'], 'selected': x['selected'], 'suggested': x['suggested']} for x in l['suppliers']]
+             + ([{'id': extra, 'selected': True, 'suggested': False}] if extra and n == 0 else [])} for n, l in enumerate(plan['lots'])]
+    return {'min_quotes': plan['min_quotes'], 'items': its, 'lots': lots}
 
 def expected(plans):
     """Same rules as the map, computed from the strategy screens: active lines in a lot or saved as «Precio histórico auto»."""
@@ -65,7 +87,7 @@ try:
         if r['plan_count'] > 0:
             d = get('/api/v1/contractor-management/strategy/' + urllib.parse.quote(r['id']))
             if d.get('plan'): plans.append(d['plan']); names.setdefault(d['item']['client_name'], []).append(d['plan'])
-    exp = expected(plans)
+    exp = expected(plans); exp_sup = len(selected_ids(plans))
     with_lots = sum(1 for p in plans if p['lots'])
     complete = with_lots == src['batched']  # every requisition with lots in its latest plan is listed in «Estrategia y lotificación»
     if SQLQ:
@@ -75,6 +97,7 @@ try:
         check('mapa = «Estrategia y lotificación» de Gestión del Contratista (todas las requisiciones con plan)', all(src[k] == exp[k] for k in NEW), f'mapa {json.dumps({k: src[k] for k in NEW})} · gestión {json.dumps(exp)}')
     else:
         check('mapa ≥ «Estrategia y lotificación» (hay planes de requisiciones que esa pantalla no lista)', all(src[k] >= exp[k] for k in NEW), f'mapa {json.dumps({k: src[k] for k in NEW})} · gestión {json.dumps(exp)}')
+    check('Proveedores asignados = proveedores seleccionados en los lotes del último plan (Gestión del Contratista)', src['assigned_suppliers'] == exp_sup if complete else src['assigned_suppliers'] >= exp_sup, f"tarjeta {src['assigned_suppliers']} · gestión {exp_sup}")
     check('hay datos para comparar (al menos un plan con lotes)', with_lots > 0 or src['active_lots'] == 0, f'{len(plans)} planes')
 
     # Client filter: each client of a planned requisition, compared with its own requisitions.
@@ -115,6 +138,33 @@ try:
           WHERE sp.version_number=(SELECT MAX(version_number) FROM sourcing_plans m WHERE m.requisition_id=sp.requisition_id)""")[0][0]
         check('base de datos (cuenta directa): controladas, ruta directa y lotes activos', [src['controlled_items'], src['direct_items'], src['active_lots']] == [int(rows[0]), int(rows[1]), int(lots)],
               f"mapa {[src['controlled_items'], src['direct_items'], src['active_lots']]} · base {[rows[0], rows[1], lots]}")
+    if WRITES:
+        # Escenario sintético: un proveedor seleccionado solo en una versión anterior del plan ya no cuenta.
+        setup_full = get('/api/v1/contractor-management/strategy-setup')
+        assignable = [x['id'] for x in setup_full['suppliers'] if x['status'] in ('authorized', 'active')]
+        done = False
+        for r in setup_full['requisitions']:
+            if done or r['plan_count'] == 0 or r['has_po'] or not re.search(r'QA|sint[eé]tic', f"{r['folio']} {r['client_name']}", re.I): continue
+            path = '/api/v1/contractor-management/strategy/' + urllib.parse.quote(r['id'])
+            d = get(path); pl = d.get('plan')
+            if not pl or not pl['lots']: continue
+            taken = selected_ids(plans) | {x['id'] for x in pl['lots'][0]['suppliers']}
+            sx = next((x for x in assignable if x not in taken), None)
+            base, more = strategy_body(pl, d['items']), strategy_body(pl, d['items'], sx)
+            if not sx or not base: continue
+            before = get('/api/v1/analytics/overview')['sourcing']['assigned_suppliers']
+            st, out = put(adm, path, more, pl['version'])
+            if st != 200: check(f"versión con un proveedor más ({r['folio']}): 200", False, f'{st} {out}'); break
+            mid = get('/api/v1/analytics/overview')['sourcing']['assigned_suppliers']
+            check(f"proveedor agregado en el último plan de {r['folio']}: la tarjeta sube 1", mid == before + 1, f'{before} → {mid}')
+            st, out2 = put(adm, path, base, out['plan_version'])
+            after = get('/api/v1/analytics/overview')['sourcing']['assigned_suppliers']
+            check('versión siguiente sin ese proveedor: la tarjeta regresa (solo cuenta el último plan)', st == 200 and after == before, f'{st} {before} → {mid} → {after}')
+            if SQLQ:
+                old_rule = int(sql('SELECT COUNT(DISTINCT supplier_id) FROM sourcing_lot_suppliers WHERE selected=1')[0][0])
+                check('la regla anterior (todas las versiones) sí lo seguiría contando', old_rule > after, f'anterior {old_rule} · último plan {after}')
+            done = True
+        if not done: check('escenario sintético: se encontró una requisición sintética con plan y un proveedor libre', False, 'sin candidata')
     body = json.dumps(o['sourcing'])
     check('sin ids internos en el bloque', not re.search(r'"(id|db_id|requisition_id)"', body))
 finally:

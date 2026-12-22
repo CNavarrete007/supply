@@ -181,7 +181,7 @@ export const SOURCING_BARS = [
   ['items_with_rfq', 'Partidas con RFQ', 'Items with RFQ', 'Partidas incluidas en RFQ (igual que la tarjeta).', 'Lines included in RFQs (same as the card).'],
   ['direct_items', 'Ruta directa', 'Direct route', 'Partidas del último plan con «Precio histórico auto»: no requieren RFQ.', 'Lines in the latest plan with "Automatic historical price": no RFQ needed.'],
   ['pending_rfqs', 'RFQ pendientes', 'Pending RFQs', 'RFQ sin oferta registrada ni cancelación (igual que la tarjeta).', 'RFQs without a recorded offer or cancellation (same as the card).'],
-  ['assigned_suppliers', 'Proveedores', 'Suppliers', 'Proveedores seleccionados en los lotes (igual que la tarjeta).', 'Suppliers selected in the lots (same as the card).'],
+  ['assigned_suppliers', 'Proveedores', 'Suppliers', 'Proveedores seleccionados en los lotes del último plan (igual que la tarjeta).', 'Suppliers selected in the lots of the latest plan (same as the card).'],
 ];
 const count = x => { const n = Number(x); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
 /** Bars and summary of the procurement map; null while analytics has not loaded. Bar width = value / largest value. */

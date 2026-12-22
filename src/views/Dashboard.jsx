@@ -277,7 +277,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
               {actions.items.map(r => <div key={r.id} className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-blue-50/50 rounded-xl border border-slate-100 transition-all duration-200">
                 <div className="space-y-0.5 pr-2 min-w-0"><p className="font-extrabold text-slate-900 text-xs">{r.folio}</p><p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight truncate">{r.client}</p>
                   <p className="text-[9px] text-slate-400 font-medium">{t('Etapa', 'Stage')}: {stageName(r.stage_index)} · {t('siguiente', 'next')}: {stageName(Number(r.stage_index) + 1)}{r.need_date ? ` · ${t('requerida', 'needed')} ${r.need_date}` : ''}</p></div>
-                <button onClick={() => onNavigate('requisition')} className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold rounded-lg shadow-xs hover:scale-105 transition-all shrink-0 cursor-pointer">{t('Abrir →', 'Open →')}</button>
+                <button data-testid="dash-next-open" data-id={r.id} aria-label={`${t('Abrir', 'Open')} ${r.folio}`} onClick={() => onNavigate('requisition', null, false, { requisition: r.id })} className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold rounded-lg shadow-xs hover:scale-105 transition-all shrink-0 cursor-pointer">{t('Abrir →', 'Open →')}</button>
               </div>)}
               {!actions.items.length && <Pending text={t('Sin requisiciones en recepción o validación.', 'No requisitions in receipt or validation.')} />}
             </div>}
