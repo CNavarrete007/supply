@@ -58,7 +58,18 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     check('lectura ejecutiva: servicios activos (abiertos) reales', top.includes(`servicio(s) activo(s)`) && top.includes(`${fc(sv.open)} servicio(s) activo(s)`));
     const prog = (() => { const tot = sv.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv.stages.reduce((a, n, i) => a + n * [10, 22, 36, 50, 64, 76, 90, 100][i], 0) / tot) : null; })();
     check('avance del ciclo: Service-to-Cash y Service fee aplicado', top.includes(`Service-to-Cash ${prog === null ? '—' : prog + '%'}`) && top.includes(`Service fee aplicado ${fee.versions ? Math.round(fee.with_fee * 100 / fee.versions) + '%' : '—'}`));
-    check('Ahorro y Desempeño: evaluados reales; ahorro y costo sin estimar', (await card('Evaluados')).startsWith(fc(o.supplier_activity.evaluated)) && top.includes('no se estiman'));
+    // ---- Procure-to-Pay y Service-to-Cash (22 dic 2026): reemplazan «Gestión de Cotizaciones» y «Ahorro y Desempeño» ----
+    check('ya no están «Gestión de Cotizaciones» ni «Ahorro y Desempeño»', !top.includes('Gestión de Cotizaciones') && !top.includes('Ahorro y Desempeño'));
+    const p2p = o.p2p; const sv2 = o.services;
+    const kp = async id => T(`dash-${id}-kpi`).evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()]));
+    const s2cPct = (() => { const tot = sv2.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv2.stages.reduce((a, n, i) => a + n * [10, 22, 36, 50, 64, 76, 90, 100][i], 0) / tot) : null; })();
+    check('Procure-to-Pay: encabezado «Compra / renta · N etapas» y procesos', flat(await T('dash-p2p-subtitle').innerText()) === `Compra / renta · ${p2p.stage_count} etapas` && flat(await T('dash-p2p-badge').innerText()) === `${fc(p2p.total)} proceso(s)`);
+    check('Procure-to-Pay: Abiertos, Vencidos, Decisión cliente y Cerrados de la base', JSON.stringify(await kp('p2p')) === JSON.stringify([['open', `${fc(p2p.open)} Abiertos`], ['overdue', `${fc(p2p.overdue)} Vencidos`], ['pending_client', `${fc(p2p.pending_client)} Decisión cliente`], ['closed', `${fc(p2p.closed)} Cerrados`]]), JSON.stringify(await kp('p2p')));
+    check('Procure-to-Pay: avance ponderado', flat(await T('dash-p2p-progress').innerText()) === (p2p.progress === null ? '—' : `${p2p.progress}%`));
+    check('Service-to-Cash: encabezado «Servicios Operativos · 8 etapas» y servicios', flat(await T('dash-s2c-subtitle').innerText()) === `Servicios Operativos · ${sv2.stage_names.length} etapas` && flat(await T('dash-s2c-badge').innerText()) === `${fc(sv2.total)} servicio(s)`);
+    check('Service-to-Cash: Activos, Autorización pendiente, Vencidos y Facturados de la base', JSON.stringify(await kp('s2c')) === JSON.stringify([['open', `${fc(sv2.open)} Activos`], ['pending_auth', `${fc(sv2.pending_auth)} Autorización pendiente`], ['overdue', `${fc(sv2.overdue)} Vencidos`], ['invoiced', `${fc(sv2.invoiced)} Facturados`]]), JSON.stringify(await kp('s2c')));
+    check('Service-to-Cash: avance ponderado = escala de 8 etapas', flat(await T('dash-s2c-progress').innerText()) === (s2cPct === null ? '—' : `${s2cPct}%`));
+    check('Avance del ciclo · Procure-to-Pay = avance de la tarjeta', p2p.progress === null || top.includes(`Procure-to-Pay ${p2p.progress}%`));
     check('la nota de referencia del mapa se reemplazó por las cifras reales (22 dic 2026)', !top.includes('Mapa de referencia del proceso'));
     // ---- Abastecimiento por lotes ----
     const sc = await page.getByTestId('dash-sourcing-card').allInnerTexts();

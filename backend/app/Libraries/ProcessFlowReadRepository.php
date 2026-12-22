@@ -87,18 +87,28 @@ final class ProcessFlowReadRepository
         return is_numeric($v) && (int) $v > 0 ? (int) $v : null;
     }
 
-    public function overview(int $org): array
+    /** Requisiciones no archivadas con los datos que deciden su etapa (filtro opcional de la analítica: periodo y cliente). */
+    private function requisitionRows(int $org, array $filter = []): array
     {
-        $reqs = $this->rows(<<<'SQL'
-            SELECT r.id AS db_id,r.folio,r.request_date,r.route_code,r.history_based,r.latest_change_request_id,e.imported_at,c.legal_name AS client_name,
+        $w = ['r.organization_id=?', 'e.archived_at IS NULL'];
+        $b = [$org];
+        if (($filter['from'] ?? '') !== '') { $w[] = 'r.request_date>=?'; $b[] = $filter['from']; }
+        if (($filter['to'] ?? '') !== '') { $w[] = 'r.request_date<=?'; $b[] = $filter['to']; }
+        if (($filter['client'] ?? 'all') !== 'all') { $w[] = 'ce.public_id=?'; $b[] = $filter['client']; }
+        return $this->rows(
+            "SELECT r.id AS db_id,r.folio,r.request_date,r.need_date,r.route_code,r.history_based,r.latest_change_request_id,e.imported_at,c.legal_name AS client_name,
               EXISTS (SELECT 1 FROM service_orders so WHERE so.organization_id=r.organization_id AND so.requisition_id=r.id) AS has_service
             FROM requisitions r
             JOIN business_entities e ON e.id=r.id AND e.organization_id=r.organization_id AND e.entity_kind='requisition'
             JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id
-            WHERE r.organization_id=? AND e.archived_at IS NULL
-            ORDER BY r.request_date,r.id
-            SQL, [$org]);
-        $maps = $this->associations($org);
+            JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id
+            WHERE " . implode(' AND ', $w) . '
+            ORDER BY r.request_date,r.id', $b);
+    }
+
+    /** Etapa de 15 (y clave de estatus) de la cotización al cliente vigente más avanzada de cada requisición. */
+    private function quoteStages(int $org): array
+    {
         $key = QuoteReadRepository::STATUS_KEY;
         $quoteStage = [];
         foreach ($this->rows("SELECT v.requisition_id,({$key}) AS k FROM customer_quote_versions v WHERE v.organization_id=? AND v.requisition_id IS NOT NULL
@@ -109,6 +119,72 @@ final class ProcessFlowReadRepository
                 $quoteStage[$id] = ['stage' => $s, 'key' => $q['k']];
             }
         }
+        return $quoteStage;
+    }
+
+    /** «Hoy» en la zona horaria de la organización (Configuración; America/Mexico_City si no hay una válida). */
+    public function businessToday(int $org): string
+    {
+        $tz = $this->rows('SELECT business_timezone FROM organizations WHERE id=?', [$org])[0]['business_timezone'] ?? null;
+        try {
+            $zone = new \DateTimeZone(is_string($tz) && $tz !== '' ? $tz : 'America/Mexico_City');
+        } catch (\Throwable) {
+            $zone = new \DateTimeZone('America/Mexico_City');
+        }
+        return (new \DateTimeImmutable('today', $zone))->format('Y-m-d');
+    }
+
+    /**
+     * Tarjeta «Procure-to-Pay» del Dashboard (22 dic 2026): mismo alcance y reglas que la pestaña Procure-to-Pay del Flujo del
+     * Proceso (requisiciones no archivadas que no son de la ruta de servicios; etapa de la política de 8 que afinan las 15), con
+     * el filtro de periodo y cliente de la analítica. Abiertos = total − cerrados (incluye los que no tienen etapa); cerrados =
+     * etapa 15 «Factura y cierre»; decisión del cliente = cotización vigente enviada en espera de la decisión (etapa 10, igual
+     * que «Pendientes cliente» del Flujo del Proceso); vencidos = con etapa antes de «Entrega consolidada al cliente» y fecha
+     * requerida anterior a hoy (zona de la organización; misma regla de vencido del Dashboard); avance ponderado = promedio del
+     * avance de la política de 8 etapas (RequisitionRecoveryRepository::PROGRESS) de los que tienen etapa. Solo SELECT.
+     */
+    public function p2pSummary(int $org, array $filter = []): array
+    {
+        $maps = $this->associations($org);
+        $quoteStage = $this->quoteStages($org);
+        $today = $this->businessToday($org);
+        $out = ['total' => 0, 'open' => 0, 'overdue' => 0, 'pending_client' => 0, 'closed' => 0, 'unmapped' => 0, 'progress' => null, 'stage_count' => count(self::P2P_STAGES), 'today' => $today];
+        $sum = 0;
+        $known = 0;
+        foreach ($this->requisitionRows($org, $filter) as $r) {
+            if ($r['route_code'] === 'service' || (bool) $r['has_service']) {
+                continue;
+            }
+            $out['total']++;
+            $g = RequisitionRecoveryRepository::stage($r, $maps);
+            if ($g === null) {
+                $out['unmapped']++;
+                continue;
+            }
+            $known++;
+            $sum += RequisitionRecoveryRepository::PROGRESS[$g];
+            if ($g === 7) {
+                $out['closed']++;
+            }
+            if ($g === 3 && ($quoteStage[(int) $r['db_id']]['stage'] ?? 5) === 9) {
+                $out['pending_client']++;
+            }
+            $need = $r['need_date'] === null ? '' : substr((string) $r['need_date'], 0, 10);
+            if ($g < 6 && $need !== '' && $need < $today) {
+                $out['overdue']++;
+            }
+        }
+        $out['open'] = $out['total'] - $out['closed'];
+        $out['progress'] = $known ? (int) round($sum / $known) : null;
+        return $out;
+    }
+
+    public function overview(int $org): array
+    {
+        $reqs = $this->requisitionRows($org);
+        $maps = $this->associations($org);
+        $key = QuoteReadRepository::STATUS_KEY;
+        $quoteStage = $this->quoteStages($org);
         $plan = 'sp.organization_id=r.organization_id AND sp.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM sourcing_plans np WHERE np.organization_id=sp.organization_id AND np.requisition_id=sp.requisition_id AND np.version_number>sp.version_number)';
         $latest = ContractorManagementReadRepository::LATEST_REVIEW;
         $can = ContractorManagementReadRepository::CAN_QUOTE;

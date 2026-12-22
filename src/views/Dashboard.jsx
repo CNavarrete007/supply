@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShoppingBag, TrendingUp, Plus, CheckCircle, ChevronRight, Target, Loader2, AlertCircle, ArrowRight } from 'lucide-react';
+import { Plus, CheckCircle, ChevronRight, Target, Loader2, AlertCircle, ArrowRight } from 'lucide-react';
 import { analyticsOverview, analyticsReport } from '../analyticsApi';
 import { listCatalog } from '../catalogApi';
 import { request as recoveryRequest } from './recovery/api';
@@ -151,6 +151,8 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const s2c = useMemo(() => s2cStages(data?.services), [data]);
   const fee = data?.service_fee || null;
   const src = data?.sourcing || null;
+  const p2p = data?.p2p || null; // tarjeta Procure-to-Pay (22 dic 2026)
+  const s2cSrc = data?.services || null; // tarjeta Service-to-Cash (22 dic 2026)
   const map = sourcingMap(src, isEn); // «Mapa del abastecimiento» con cifras reales (22 dic 2026)
   const rep = data?.repeat || null;
   const poa = data?.po_amendments || null;
@@ -285,33 +287,37 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </div>
       </div>
 
-      {/* 4. CUADROS PRINCIPALES (GESTIÓN Y AHORRO) */}
+      {/* 4. CUADROS PRINCIPALES · Procure-to-Pay y Service-to-Cash (22 dic 2026, pedido del usuario con la imagen del original):
+          reemplazan «Gestión de Cotizaciones» y «Ahorro y Desempeño». P2P = reglas de la pestaña Procure-to-Pay del Flujo del
+          Proceso (analytics → p2p); S2C = Servicios Operativos (analytics → services). */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm relative overflow-hidden flex flex-col justify-between space-y-4 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-blue-500/10 hover:border-blue-100 transition-all duration-300">
-          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-blue-600 to-indigo-600" />
-          <div className="flex items-center justify-between relative z-10"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-2xl bg-blue-500 text-white flex items-center justify-center shadow-md shadow-blue-500/20"><ShoppingBag className="w-5 h-5" /></div>
-            <div><h3 className="font-extrabold text-slate-900 text-sm">{t('Gestión de Cotizaciones', 'Quotes Management')}</h3><p className="text-[11px] text-slate-400 font-medium">{t('Requisiciones con documentos de cotización', 'Requisitions with quotation documents')}</p></div></div>
-            <span className="bg-blue-50 text-blue-600 font-extrabold text-[11px] px-3 py-1 rounded-full border border-blue-100">{formatCount(total)} {t('proceso(s)', 'process(es)')}</span></div>
-          <div className="grid grid-cols-4 gap-2 relative z-10">
-            {[[summary.with_rfq, 'RFQ', 'hover:bg-blue-50'], [summary.with_supplier_quote, t('Ofertas', 'Offers'), 'hover:bg-emerald-50'], [summary.with_customer_quote, t('Cliente', 'Client'), 'hover:bg-purple-50'], [summary.with_purchase_order, t('Con OC', 'With PO'), 'hover:bg-amber-50']].map(([n, label, hv]) =>
-              <div key={label} className={`bg-slate-50 p-2.5 rounded-xl text-center ${hv} transition-all`}><p className="text-lg font-black text-slate-900">{formatCount(n)}</p><p className="text-[10px] font-bold text-slate-400">{label}</p></div>)}
+        {[
+          { id: 'p2p', title: 'Procure-to-Pay', icon: '📦', iconBg: 'from-blue-500 to-sky-600 shadow-blue-500/25', top: 'from-blue-600 to-teal-500', pill: 'bg-blue-50 text-blue-700 border-blue-100', hover: 'hover:shadow-blue-500/10 hover:border-blue-100', bar: 'bg-gradient-to-r from-blue-600 to-sky-500', pctText: 'text-blue-700',
+            subtitle: p2p ? t(`Compra / renta · ${p2p.stage_count} etapas`, `Purchase / rental · ${p2p.stage_count} stages`) : t('Compra / renta', 'Purchase / rental'),
+            badge: p2p ? `${formatCount(p2p.total)} ${t('proceso(s)', 'process(es)')}` : DASH, progress: p2p ? p2p.progress : null,
+            kpis: [['open', p2p?.open, t('Abiertos', 'Open'), t(`Requisiciones de compra o renta sin factura${p2p?.unmapped ? ` (incluye ${p2p.unmapped} desde historial o con cambio controlado, sin etapa)` : ''}.`, 'Purchase or rental requisitions without an invoice.')],
+              ['overdue', p2p?.overdue, t('Vencidos', 'Overdue'), t('Fecha requerida anterior a hoy y sin entrega al cliente.', 'Required date before today and not delivered to the client.')],
+              ['pending_client', p2p?.pending_client, t('Decisión cliente', 'Client decision'), t('Cotización enviada al cliente, en espera de su decisión.', 'Quote sent to the client, awaiting the decision.')],
+              ['closed', p2p?.closed, t('Cerrados', 'Closed'), t('Con factura registrada (Factura y cierre).', 'With a recorded invoice (Invoice and closing).')]] },
+          { id: 's2c', title: 'Service-to-Cash', icon: '🚛', iconBg: 'from-purple-600 to-pink-500 shadow-purple-500/25', top: 'from-purple-600 to-pink-500', pill: 'bg-purple-50 text-purple-700 border-purple-100', hover: 'hover:shadow-purple-500/10 hover:border-purple-100', bar: 'bg-gradient-to-r from-purple-600 to-pink-500', pctText: 'text-purple-700',
+            subtitle: s2cSrc ? t(`Servicios Operativos · ${(s2cSrc.stage_names || []).length} etapas`, `Operational Services · ${(s2cSrc.stage_names || []).length} stages`) : t('Servicios Operativos', 'Operational Services'),
+            badge: s2cSrc ? `${formatCount(s2cSrc.total)} ${t('servicio(s)', 'service(s)')}` : DASH, progress: s2cProgress(s2cSrc),
+            kpis: [['open', s2cSrc?.open, t('Activos', 'Active'), t('Servicios sin completar, facturar ni cancelar.', 'Services not completed, invoiced or cancelled.')],
+              ['pending_auth', s2cSrc?.pending_auth, t('Autorización pendiente', 'Pending authorization'), t('Servicios sin cancelar y sin autorización válida del cliente.', 'Non-cancelled services without a valid client authorization.')],
+              ['overdue', s2cSrc?.overdue, t('Vencidos', 'Overdue'), t('Servicios activos con fecha requerida anterior a hoy.', 'Active services with a required date before today.')],
+              ['invoiced', s2cSrc?.invoiced, t('Facturados', 'Invoiced'), t('Servicios con factura registrada.', 'Services with a recorded invoice.')]] },
+        ].map(c => <div key={c.id} data-testid={`dash-${c.id}-card`} className={`bg-white rounded-2xl p-5 border border-slate-100 shadow-sm relative overflow-hidden flex flex-col justify-between space-y-4 hover:-translate-y-1.5 hover:shadow-xl ${c.hover} transition-all duration-300`}>
+          <div className={`absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r ${c.top}`} />
+          <div className="flex items-start justify-between gap-3 relative z-10"><div className="flex items-center gap-3 min-w-0"><div className={`w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br ${c.iconBg} text-white flex items-center justify-center shadow-md text-xl`} aria-hidden="true">{c.icon}</div>
+            <div className="min-w-0"><h3 className="font-extrabold text-slate-900 text-base">{c.title}</h3><p data-testid={`dash-${c.id}-subtitle`} className="text-[11px] text-slate-500 font-medium">{c.subtitle}</p></div></div>
+            <span data-testid={`dash-${c.id}-badge`} className={`${c.pill} font-extrabold text-[11px] px-3 py-1 rounded-full border shrink-0`}>{c.badge}</span></div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 relative z-10">
+            {c.kpis.map(([key, n, label, help]) => <div key={key} data-testid={`dash-${c.id}-kpi`} data-key={key} data-value={n ?? ''} title={help} className="bg-slate-50/60 border border-slate-200/70 p-2.5 rounded-xl hover:bg-white transition-all">
+              <p className="text-lg font-black text-slate-900 tabular-nums">{n0(n)}</p><p className="text-[10px] font-semibold text-slate-500 leading-tight">{label}</p></div>)}
           </div>
-          <div className="relative z-10"><div className="flex justify-between items-center text-[11px] font-extrabold mb-1"><span className="text-slate-800">{t('Avance ponderado', 'Weighted progress')}</span><span className="text-blue-600">{avg === null || !opsReady ? DASH : `${avg}%`}</span></div>
-            <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden"><div className="bg-blue-600 h-full rounded-full" style={{ width: `${opsReady ? avg || 0 : 0}%` }} /></div></div>
-        </div>
-        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm relative overflow-hidden flex flex-col justify-between space-y-4 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-purple-500/10 hover:border-purple-100 transition-all duration-300">
-          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500" />
-          <div className="flex items-center justify-between relative z-10"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shadow-md shadow-purple-500/20"><TrendingUp className="w-5 h-5" /></div>
-            <div><h3 className="font-extrabold text-slate-900 text-sm">{t('Ahorro y Desempeño', 'Savings & Performance')}</h3><p className="text-[11px] text-slate-400 font-medium">{t('Evaluaciones de proveedores', 'Supplier evaluations')}</p></div></div>
-            <span className="bg-purple-50 text-purple-600 font-extrabold text-[11px] px-3 py-1 rounded-full border border-purple-100">{t('Ahorro: pendiente', 'Savings: pending')}</span></div>
-          <div className="grid grid-cols-4 gap-2 relative z-10">
-            {[[DASH, t('Ahorro pot.', 'Pot. savings')], [n0(data?.supplier_activity?.evaluated), t('Evaluados', 'Evaluated')], [DASH, t('Costo prom.', 'Avg. cost')], [`${pct(summary.with_invoice, total)}%`, t('Facturados', 'Invoiced')]].map(([n, label]) =>
-              <div key={label} className="bg-slate-50 p-2.5 rounded-xl text-center hover:bg-purple-50 transition-all"><p className="text-lg font-black text-slate-900">{n}</p><p className="text-[10px] font-bold text-slate-400">{label}</p></div>)}
-          </div>
-          <p className="text-[10px] text-slate-400 relative z-10">{t('Evaluados = proveedores del catálogo con calificación. Ahorro potencial y costo promedio requieren la regla de comparación del sistema original (precio adjudicado contra referencia); no se estiman.', 'Evaluated = catalog suppliers with a rating. Potential savings and average cost need the original comparison rule (awarded price vs. reference); they are not estimated.')}</p>
-          <div className="relative z-10"><div className="flex justify-between items-center text-[11px] font-extrabold mb-1"><span className="text-slate-800">{t('Requisiciones facturadas', 'Invoiced requisitions')}</span><span className="text-purple-600">{pct(summary.with_invoice, total)}%</span></div>
-            <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden"><div className="bg-gradient-to-r from-purple-500 to-pink-500 h-full rounded-full" style={{ width: `${pct(summary.with_invoice, total)}%` }} /></div></div>
-        </div>
+          <div className="relative z-10"><div className="flex justify-between items-center text-[11px] font-extrabold mb-1"><span className="text-slate-800">{t('Avance ponderado', 'Weighted progress')}</span><span data-testid={`dash-${c.id}-progress`} className={c.pctText}>{c.progress === null || c.progress === undefined ? DASH : `${c.progress}%`}</span></div>
+            <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden"><div className={`${c.bar} h-full rounded-full transition-all duration-500`} style={{ width: `${c.progress || 0}%` }} /></div></div>
+        </div>)}
       </div>
 
       {/* 5. SECCIÓN DE GRÁFICAS PROCURE-TO-PAY */}
@@ -476,7 +482,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
             <div className="mb-6"><span className="text-4xl font-black text-blue-600 tracking-tight">{avg === null ? DASH : `${avg}%`}</span>
               <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden mt-2"><div className="bg-gradient-to-r from-blue-600 via-purple-600 to-pink-500 h-full rounded-full" style={{ width: `${avg || 0}%` }} /></div></div>
             <div className="space-y-2 pt-1 border-t border-slate-100">
-              {[['Procure-to-Pay', avg === null ? DASH : `${avg}%`], ['Service-to-Cash', s2cProgress(data?.services) === null ? DASH : `${s2cProgress(data?.services)}%`], [t('Service fee aplicado', 'Applied service fee'), fee && fee.versions ? `${pct(fee.with_fee, fee.versions)}%` : DASH], [t('Cerradas (factura)', 'Closed (invoice)'), `${pct(status.closed, status.total)}%`]].map(([label, val]) =>
+              {[['Procure-to-Pay', (p2p?.progress ?? avg) === null ? DASH : `${p2p?.progress ?? avg}%`], ['Service-to-Cash', s2cProgress(data?.services) === null ? DASH : `${s2cProgress(data?.services)}%`], [t('Service fee aplicado', 'Applied service fee'), fee && fee.versions ? `${pct(fee.with_fee, fee.versions)}%` : DASH], [t('Cerradas (factura)', 'Closed (invoice)'), `${pct(status.closed, status.total)}%`]].map(([label, val]) =>
                 <div key={label} className="flex items-center justify-between text-xs py-1 border-b border-slate-50"><span className="text-slate-500 font-medium">{label}</span><span className="font-black text-slate-900">{val}</span></div>)}
             </div>
           </>}

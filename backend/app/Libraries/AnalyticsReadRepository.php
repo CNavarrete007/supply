@@ -148,6 +148,7 @@ final class AnalyticsReadRepository
             . $from . ' WHERE ' . $where . ' AND r.budget_amount IS NOT NULL'
             . ' GROUP BY r.currency_code ORDER BY r.currency_code', $binds);
         $budgets = array_map([self::class,'intFields'], $budgets);
+        $p2p = (new ProcessFlowReadRepository($this->db))->p2pSummary($org, $filter);
         return [
             'source' => 'mariadb',
             'filters' => $filter,
@@ -156,7 +157,9 @@ final class AnalyticsReadRepository
             'top_clients' => $topClients,
             'financial' => ['requisition_budgets' => $budgets, 'purchase_orders' => $po, 'customer_quotes' => $quotes],
             // Indicadores ampliados (23 nov 2026, solo SELECT): mismos filtros de periodo y cliente.
-            'services' => $this->services($org, $filter),
+            'services' => $this->services($org, $filter, $p2p['today']),
+            // Tarjeta «Procure-to-Pay» del Dashboard (22 dic 2026): reglas de la pestaña Procure-to-Pay del Flujo del Proceso.
+            'p2p' => $p2p,
             'service_fee' => $this->serviceFee($org, $where, $binds),
             'supplier_activity' => $this->supplierActivity($org, $where, $binds),
             'repeat' => $this->repeatPricing($where, $binds) + ['client_policies' => $this->clientPolicies($org, $filter)],
@@ -249,9 +252,12 @@ final class AnalyticsReadRepository
      * Servicios Operativos para el Dashboard principal: portafolio, importes por moneda y etapa Service-to-Cash.
      * La etapa actual es el primer criterio del Flujo del Proceso que el servicio todavía no cumple.
      */
-    private function services(int $org, array $filter): array
+    private function services(int $org, array $filter, ?string $today = null): array
     {
-        $out = ['total' => 0, 'open' => 0, 'executed' => 0, 'invoiced' => 0, 'cancelled' => 0, 'authorized' => 0, 'with_evidence' => 0, 'stages' => array_fill(0, 8, 0), 'money' => []];
+        // pending_auth y overdue (22 dic 2026, tarjeta «Service-to-Cash» del Dashboard): sin cancelar y sin autorización válida
+        // (igual que el Flujo del Proceso); abiertos con fecha requerida anterior a hoy (zona de la organización).
+        $out = ['total' => 0, 'open' => 0, 'executed' => 0, 'invoiced' => 0, 'cancelled' => 0, 'authorized' => 0, 'pending_auth' => 0, 'overdue' => 0, 'with_evidence' => 0, 'stages' => array_fill(0, 8, 0), 'money' => []];
+        $today ??= (new \DateTimeImmutable('today'))->format('Y-m-d');
         $money = [];
         foreach ($this->serviceRows($org, $filter) as $r) {
             $s = self::serviceState($r);
@@ -265,8 +271,9 @@ final class AnalyticsReadRepository
             $money[$cur]['services']++;
             $money[$cur]['price'] += (float) $r['price_amount'];
             $money[$cur]['cost'] += (float) $r['cost_amount'];
+            if ($s['open'] && $r['required_date'] !== null && $r['required_date'] !== '' && substr((string) $r['required_date'], 0, 10) < $today) { $out['overdue']++; }
             if ($s['cancelled']) { $out['cancelled']++; continue; }
-            if ($s['authorized']) { $out['authorized']++; }
+            if ($s['authorized']) { $out['authorized']++; } else { $out['pending_auth']++; }
             $out['stages'][$s['stage']]++;
         }
         ksort($money);
