@@ -184,6 +184,8 @@ final class AnalyticsReadRepository
             'po_amendments' => $this->poAmendments($org, $where, $binds),
             'sourcing' => $this->sourcing($where, $binds),
             'invoices' => $invoices,
+            // «Facturación y cierre» de la Analítica ampliada (22 dic 2026).
+            'invoice_status' => $this->invoiceStatus($org, $where, $binds),
             'catalogs' => [
                 'clients' => (int) ($this->one('SELECT COUNT(*) AS total FROM clients c JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id WHERE c.organization_id=? AND ce.archived_at IS NULL', [$org])['total'] ?? 0),
                 'suppliers' => (int) ($this->one('SELECT COUNT(*) AS total FROM suppliers s JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id WHERE s.organization_id=? AND se.archived_at IS NULL', [$org])['total'] ?? 0), // sin proveedores eliminados (17 dic 2026)
@@ -198,6 +200,9 @@ final class AnalyticsReadRepository
                 'service_fee' => 'Última versión de cada cotización al cliente de las requisiciones del filtro; Service Fee = service_fee_total_amount con service_fee_enabled; aprobada = estado "Aprobada", decisión del cliente aprobada o decisión registrada.',
                 'supplier_activity' => 'Por proveedor: RFQ emitidas (sin borradores), ofertas registradas y partidas adjudicadas vigentes de las requisiciones del filtro; puntaje = RFQ + 2 × ofertas + 3 × adjudicaciones (orden del ranking; empate: adjudicaciones, ofertas, RFQ, nombre); evaluados = proveedores del catálogo con calificación.',
                 'funnel' => 'Embudo comercial: documentos (no requisiciones) de las requisiciones del filtro. RFQ emitidas = RFQ sin borradores; ofertas recibidas = ofertas de proveedores; cotizaciones al cliente, aprobadas y Service Fee aplicable = última versión de cada cotización al cliente (igual que service_fee); OC proveedor = última versión de cada OC; servicios facturados = Servicios Operativos con factura; facturas = facturas no canceladas ni eliminadas.',
+                'invoice_status' => 'Facturación y cierre: facturas de las requisiciones del filtro sin canceladas ni eliminadas; pagada = estatus «Pagada» de la factura (SupplyFlow no registra pagos); pendientes = las demás; vencidas = pendientes con fecha de vencimiento anterior a hoy.',
+                'quote_status' => 'Cotización + Service Fee: pendiente cliente = última versión enviada al cliente sin decisión (incluye vencidas sin decisión); en revisión = borrador o en revisión interna, aún sin autorizar (regla de estatus de Cotizaciones).',
+                'service_types' => 'Servicios Operativos por tipo de servicio (todos los del filtro, igual que el Panel ejecutivo del módulo); top 8.',
                 'repeat' => 'Partidas de requisiciones desde historial: precio fijo (fixed), por recotizar con proveedor (requote) y precio comercial por definir (requote/validate).',
                 'po_amendments' => 'Versiones posteriores de OC (version_number > 1) y solicitudes de modificación por estatus; las escrituras siguen bloqueadas.',
                 'buyers' => 'Comprador de la validación interna más reciente de cada requisición (usuario o nombre importado); "con OC" = la requisición tiene orden de compra.',
@@ -286,12 +291,15 @@ final class AnalyticsReadRepository
         // value / value_without_currency (22 dic 2026, «Valor económico integral»): precio de los servicios no cancelados por moneda
         // comercial; los que no tienen moneda registrada se cuentan aparte (no se suman a ninguna moneda).
         $out = ['total' => 0, 'open' => 0, 'executed' => 0, 'invoiced' => 0, 'cancelled' => 0, 'authorized' => 0, 'pending_auth' => 0, 'overdue' => 0, 'with_evidence' => 0, 'stages' => array_fill(0, 8, 0), 'money' => [], 'value' => [], 'value_without_currency' => 0];
+        $types = []; // «Analítica ampliada» (22 dic 2026): servicios por tipo, igual que el Panel ejecutivo de Servicios Operativos (todos los del filtro).
         $value = [];
         $today ??= (new \DateTimeImmutable('today'))->format('Y-m-d');
         $money = [];
         foreach ($this->serviceRows($org, $filter) as $r) {
             $s = self::serviceState($r);
             $out['total']++;
+            $type = trim((string) ($r['service'] ?? ''));
+            $types[$type] = ($types[$type] ?? 0) + 1;
             if ($s['open']) { $out['open']++; }
             if ($s['executed']) { $out['executed']++; }
             if ($s['invoiced']) { $out['invoiced']++; }
@@ -318,6 +326,12 @@ final class AnalyticsReadRepository
         ksort($value);
         $out['value'] = array_values(array_map(static fn ($v) => ['amount' => round($v['amount'], 6)] + $v, $value));
         $out['stage_names'] = self::S2C_STAGES;
+        $byType = [];
+        foreach ($types as $name => $n) { $byType[] = ['name' => $name === '' ? null : (string) $name, 'services' => $n]; }
+        // Más servicios primero; empate por nombre (sin tipo al final).
+        usort($byType, static fn ($a, $b) => [$b['services'], $a['name'] === null, mb_strtolower((string) $a['name'])] <=> [$a['services'], $b['name'] === null, mb_strtolower((string) $b['name'])]);
+        $out['types'] = count($byType);
+        $out['by_type'] = array_slice($byType, 0, 8);
         return $out;
     }
 
@@ -399,7 +413,44 @@ final class AnalyticsReadRepository
             $r['fee_amount'] = (float) $r['fee_amount'];
         }
         unset($r);
-        return $total + ['by_currency' => $rows];
+        // «Analítica ampliada» (22 dic 2026): estatus de la última versión con la regla de Cotizaciones (QuoteReadRepository::STATUS_KEY).
+        // pending_client = enviadas al cliente sin decisión (incluye vencidas sin decisión; grupo «client» de la tarjeta 9);
+        // in_review = en preparación o revisión interna, aún sin autorizar (borrador o en revisión interna).
+        $key = QuoteReadRepository::STATUS_KEY;
+        $status = [];
+        foreach ($this->rows("SELECT ({$key}) AS k,COUNT(*) AS n FROM customer_quote_versions v WHERE v.organization_id=?"
+            . ' AND NOT EXISTS (SELECT 1 FROM customer_quote_versions newer WHERE newer.organization_id=v.organization_id'
+            . ' AND newer.customer_quote_id=v.customer_quote_id AND newer.version_number>v.version_number)'
+            . ' AND EXISTS (SELECT 1 FROM requisitions r'
+            . ' JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id'
+            . " JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'"
+            . ' WHERE r.id=v.requisition_id AND r.organization_id=v.organization_id AND ' . $where . ')'
+            . ' GROUP BY k ORDER BY k', [$org, ...$binds]) as $st) {
+            $status[(string) $st['k']] = (int) $st['n'];
+        }
+        $sum = static fn (array $keys): int => array_sum(array_map(static fn ($k) => $status[$k] ?? 0, $keys));
+        return $total + ['pending_client' => $sum(['sent', 'expired']), 'in_review' => $sum(['draft', 'review']), 'statuses' => $status, 'by_currency' => $rows];
+    }
+
+    /**
+     * «Facturación y cierre» (22 dic 2026): facturas de las requisiciones del filtro (sin canceladas ni eliminadas, igual que
+     * `invoices`) por estado de cobro con la regla de Factura (InvoiceReadRepository): pagada = «Pagada»/paid; pendiente = las demás
+     * (incluye vencidas: fecha de vencimiento anterior a hoy). SupplyFlow no registra pagos: «pagada» es el estatus de la factura.
+     */
+    private function invoiceStatus(int $org, string $where, array $binds): array
+    {
+        $state = "LOWER(COALESCE(inv.legacy_status,inv.status_code,''))";
+        $row = $this->one("SELECT COUNT(*) AS documents,COALESCE(SUM({$state} IN ('pagada','paid')),0) AS paid,"
+            . " COALESCE(SUM({$state} NOT IN ('pagada','paid') AND inv.due_date IS NOT NULL AND inv.due_date<CURDATE()),0) AS overdue"
+            . ' FROM invoices inv WHERE inv.organization_id=? AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL)'
+            . " AND {$state} NOT IN ('cancelada','cancelled','cancelado')"
+            . ' AND EXISTS (SELECT 1 FROM requisitions r'
+            . ' JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id'
+            . " JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'"
+            . ' WHERE r.id=inv.requisition_id AND r.organization_id=inv.organization_id AND ' . $where . ')', [$org, ...$binds]) ?? [];
+        $docs = (int) ($row['documents'] ?? 0);
+        $paid = (int) ($row['paid'] ?? 0);
+        return ['documents' => $docs, 'paid' => $paid, 'pending' => $docs - $paid, 'overdue' => (int) ($row['overdue'] ?? 0)];
     }
 
     /** Proveedores con mayor actividad: RFQ emitidas, ofertas y partidas adjudicadas vigentes; top 8 por puntaje de actividad. */

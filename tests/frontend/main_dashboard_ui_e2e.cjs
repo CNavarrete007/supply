@@ -44,7 +44,7 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     const body = flat(await page.locator('main').innerText());
     check('sin detalles técnicos (pastillas «MariaDB» y «R3 · MariaDB», Apps Script, «en el servidor») · 21 dic 2026', !/MariaDB|Apps Script|R3 ·|en el servidor/.test(body)
       && body.includes('Incluye estrategia y lotificación por partida antes de las RFQ a proveedores.'), (body.match(/.{40}(MariaDB|Apps Script|R3 ·|en el servidor).{40}/) || [''])[0]);
-    check('ya no hay tarjetas con «Pendiente de integración» (salvo pagos)', !/Pendiente de integraci[oó]n/.test(body.replace(/estatus de pago de cada factura está pendiente de integración/i, '')) && body.includes('Pagadas · sin registro de pagos'), (body.match(/.{60}Pendiente de integraci.{40}/) || [''])[0]);
+    check('ya no hay tarjetas con «Pendiente de integración» ni «Pagadas · sin registro de pagos» (22 dic 2026)', !/Pendiente de integraci[oó]n/.test(body.replace(/estatus de pago de cada factura está pendiente de integración/i, '')) && !body.includes('Pagadas · sin registro de pagos'), (body.match(/.{60}Pendiente de integraci.{40}/) || [''])[0]);
 
     // ---- Tarjetas superiores ----
     const sv = o.services; const fee = o.service_fee;
@@ -56,19 +56,19 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     check('tarjeta Service fee = Service Fee de la moneda seleccionada', top.includes(`${fa(feeCur ? feeCur.fee_amount : 0, cur || 'MXN')} Service fee ${fc(fee.with_fee)} de ${fc(fee.versions)} cotización(es)`), top.match(/.{30}Service fee.{60}/)?.[0]);
 
     check('lectura ejecutiva: servicios activos (abiertos) reales', top.includes(`servicio(s) activo(s)`) && top.includes(`${fc(sv.open)} servicio(s) activo(s)`));
-    const prog = (() => { const tot = sv.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv.stages.reduce((a, n, i) => a + n * [10, 22, 36, 50, 64, 76, 90, 100][i], 0) / tot) : null; })();
+    const prog = (() => { const tot = sv.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv.stages.reduce((a, n, i) => a + n * (i * 100) / 7, 0) / tot) : null; })();
     check('avance del ciclo: Service-to-Cash y Service fee aplicado', top.includes(`Service-to-Cash ${prog === null ? '—' : prog + '%'}`) && top.includes(`Service fee aplicado ${fee.versions ? Math.round(fee.with_fee * 100 / fee.versions) + '%' : '—'}`));
     // ---- Procure-to-Pay y Service-to-Cash (22 dic 2026): reemplazan «Gestión de Cotizaciones» y «Ahorro y Desempeño» ----
     check('ya no están «Gestión de Cotizaciones» ni «Ahorro y Desempeño»', !top.includes('Gestión de Cotizaciones') && !top.includes('Ahorro y Desempeño'));
     const p2p = o.p2p; const sv2 = o.services;
     const kp = async id => T(`dash-${id}-kpi`).evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()]));
-    const s2cPct = (() => { const tot = sv2.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv2.stages.reduce((a, n, i) => a + n * [10, 22, 36, 50, 64, 76, 90, 100][i], 0) / tot) : null; })();
+    const s2cPct = (() => { const tot = sv2.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv2.stages.reduce((a, n, i) => a + n * (i * 100) / 7, 0) / tot) : null; })();
     check('Procure-to-Pay: encabezado «Compra / renta · N etapas» y procesos', flat(await T('dash-p2p-subtitle').innerText()) === `Compra / renta · ${p2p.stage_count} etapas` && flat(await T('dash-p2p-badge').innerText()) === `${fc(p2p.total)} proceso(s)`);
     check('Procure-to-Pay: Abiertos, Vencidos, Decisión cliente y Cerrados de la base', JSON.stringify(await kp('p2p')) === JSON.stringify([['open', `${fc(p2p.open)} Abiertos`], ['overdue', `${fc(p2p.overdue)} Vencidos`], ['pending_client', `${fc(p2p.pending_client)} Decisión cliente`], ['closed', `${fc(p2p.closed)} Cerrados`]]), JSON.stringify(await kp('p2p')));
     check('Procure-to-Pay: avance ponderado', flat(await T('dash-p2p-progress').innerText()) === (p2p.progress === null ? '—' : `${p2p.progress}%`));
     check('Service-to-Cash: encabezado «Servicios Operativos · 8 etapas» y servicios', flat(await T('dash-s2c-subtitle').innerText()) === `Servicios Operativos · ${sv2.stage_names.length} etapas` && flat(await T('dash-s2c-badge').innerText()) === `${fc(sv2.total)} servicio(s)`);
     check('Service-to-Cash: Activos, Autorización pendiente, Vencidos y Facturados de la base', JSON.stringify(await kp('s2c')) === JSON.stringify([['open', `${fc(sv2.open)} Activos`], ['pending_auth', `${fc(sv2.pending_auth)} Autorización pendiente`], ['overdue', `${fc(sv2.overdue)} Vencidos`], ['invoiced', `${fc(sv2.invoiced)} Facturados`]]), JSON.stringify(await kp('s2c')));
-    check('Service-to-Cash: avance ponderado = escala de 8 etapas', flat(await T('dash-s2c-progress').innerText()) === (s2cPct === null ? '—' : `${s2cPct}%`));
+    check('Service-to-Cash: avance ponderado = etapa / 7 (regla del original)', flat(await T('dash-s2c-progress').innerText()) === (s2cPct === null ? '—' : `${s2cPct}%`));
     // ---- «Distribución Procure-to-Pay · 15 etapas» y «Estado Procure-to-Pay» (22 dic 2026) ----
     const dist = flat(await T('dash-p2p-distribution').innerText()).replace(/\u00AD/g, '');
     check('Distribución: título «15 etapas» y procesos P2P', dist.startsWith(`Distribución Procure-to-Pay · ${p2p.stage_count} etapas`) && flat(await T('dash-p2p-distribution-badge').innerText()) === `${fc(p2p.total)} procesos P2P`, dist.slice(0, 120));
@@ -141,12 +141,30 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
       const rkExp = sup.slice(0, 5).map((s, i) => `${i + 1} ${s.name.toLocaleUpperCase('es-MX')} ${fc(s.rfqs)} RFQ · ${fc(s.quotes)} oferta(s) · ${fc(s.awards)} adjudicación(es) ${fc(s.score)}`);
       check('Proveedores con mayor actividad: top 5 en orden con puntaje, RFQ, ofertas y adjudicaciones', JSON.stringify(rk) === JSON.stringify(rkExp), JSON.stringify(rk).slice(0, 400));
     } else check('proveedores con mayor actividad: estado vacío', body.includes('Sin RFQ, ofertas ni adjudicaciones.'));
-    const ds = flat(await T('dash-services').innerText());
-    check('panel Servicios Operativos: servicios, abiertos, ejecutados y facturados', ds.startsWith(`${fc(sv.total)} Servicios ${fc(sv.open)} Abiertos ${fc(sv.executed)} Ejecutados ${fc(sv.invoiced)} Facturados`), ds);
-    const s2c = flat(await T('dash-s2c').innerText());
-    check('Service-to-Cash: 8 etapas en orden con sus conteos', sv.stage_names.every((n, i) => s2c.includes(`${i + 1}. ${n} ${fc(sv.stages[i])}`)), s2c);
-    check('«Servicios autorizados» = servicios con autorización válida', (await card('Servicios autorizados')).startsWith(fc(sv.authorized)));
-    check('Cotización + Service Fee: con Service Fee y aprobadas por cliente', (await card('Con Service Fee')).startsWith(fc(fee.with_fee)) && (await card('Aprobadas por cliente')).startsWith(fc(fee.approved)));
+    // ---- «Analítica ampliada» (22 dic 2026): seis tarjetas del original con cifras reales ----
+    const ax = Object.fromEntries(await T('dash-ax-stat').evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()])));
+    const ist = o.invoice_status; const svs = o.services;
+    const expAx = { services: `${fc(svs.total)} Servicios`, active: `${fc(svs.open)} Activos`, quotes: `${fc(fee.versions)} Cotizaciones`, approved: `${fc(fee.approved)} Aprobadas`,
+      with_fee: `${fc(fee.with_fee)} Con Service Fee`, pending_client: `${fc(fee.pending_client)} Pendiente cliente`, services_authorized: `${fc(svs.authorized)} Servicios autorizados`,
+      pending_auth: `${fc(svs.pending_auth)} Autorización pendiente`, in_review: `${fc(fee.in_review)} Cotizaciones en revisión`, po: `${fc(o.funnel.purchase_orders)} OC registradas`,
+      invoices: `${fc(ist.documents)} Facturas`, paid: `${fc(ist.paid)} Pagadas`, pending: `${fc(ist.pending)} Pendientes`, services_invoiced: `${fc(svs.invoiced)} Servicios facturados` };
+    check('Analítica ampliada: conteos de Servicios, Cotización + Service Fee, Autorizaciones y Facturación de la base', Object.entries(expAx).every(([k, v]) => ax[k] === v), JSON.stringify(Object.entries(expAx).filter(([k, v]) => ax[k] !== v).map(([k, v]) => [k, ax[k], v])));
+    const main = [...svs.money].sort((a, b) => b.services - a.services || (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : 0))[0];
+    const mPct = main && main.price > 0 ? Math.round(((main.price - main.cost) / main.price) * 1000) / 10 : 0;
+    check('Servicios Operativos: ingresos y margen bruto en la moneda principal', !svs.total || (ax.revenue === `${fa(main.price, main.currency_code || 'MXN')} Ingresos` && ax.margin === `${mPct}% Margen bruto`), `${ax.revenue} · ${ax.margin}`);
+    const types = await T('dash-service-type').evaluateAll(els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+    check('Servicios Operativos: barras por tipo de servicio (top 5)', JSON.stringify(types) === JSON.stringify(svs.by_type.slice(0, 5).map(x => `${x.name || 'Sin tipo'} ${fc(x.services)}`)), JSON.stringify(types));
+    const boxes = await T('dash-s2c-box').evaluateAll(els => els.map(e => [e.dataset.value, e.innerText.replace(/\s+/g, ' ').trim(), e.getAttribute('title')]));
+    const shortS2c = ['Solicitud', 'Autorización', 'Programación', 'OC proveedor', 'Ejecución', 'Evidencia', 'Validación', 'Factura'];
+    check('Service-to-Cash · 8 etapas: cuadros con conteo, rótulo corto y nombre completo', boxes.length === 8 && boxes.every(([v, txt, title], i) => v === String(svs.stages[i]) && txt === `${fc(svs.stages[i])} ${i + 1}. ${shortS2c[i]}` && title === `${i + 1}. ${svs.stage_names[i]}`), JSON.stringify(boxes));
+    check('Service-to-Cash · 8 etapas: avance ponderado = tarjeta Service-to-Cash', flat(await T('dash-s2c-weighted').innerText()) === `Avance ponderado ${s2cPct === null ? '—' : s2cPct + '%'}`);
+    const qCur = cur; const qFee = fee.by_currency.find(x => x.currency_code === qCur && x.with_fee > 0);
+    check('Cotización + Service Fee: Service Fee acumulado y valor cotizado de la moneda elegida', !qCur || (ax.fee_amount === `${fa(qFee ? qFee.fee_amount : 0, qCur)} Service Fee acumulado` && ax.quoted === `${fa(o.financial.customer_quotes.find(x => x.currency_code === qCur).amount, qCur)} Valor cotizado total`), `${ax.fee_amount} · ${ax.quoted}`);
+    const risks = await T('dash-risk').evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()]));
+    const expRisk = [['p2p_overdue', o.p2p.overdue, `Atención: ${fc(o.p2p.overdue)} requisición(es) vencida(s) en Procure-to-Pay.`], ['services_overdue', svs.overdue, `Atención: ${fc(svs.overdue)} servicio(s) con fecha requerida vencida.`],
+      ['pending_client', fee.pending_client, `Atención: ${fc(fee.pending_client)} cotización(es) pendientes de decisión del cliente.`]].filter(r => r[1] > 0).map(r => [r[0], r[2]]);
+    check('Riesgos transversales: vencidas P2P, servicios vencidos y cotizaciones pendientes del cliente (solo si hay)', JSON.stringify(risks.filter(r => ['p2p_overdue', 'services_overdue', 'pending_client'].includes(r[0]))) === JSON.stringify(expRisk), JSON.stringify(risks));
+    check('Analítica ampliada: emojis de cada tarjeta', ['🚛', '🧭', '💼', '✅', '🧾', '🚨'].every(e => body.includes(e)));
 
     // ---- Recompra, enmiendas, rutas y políticas ----
     const rp = o.repeat;

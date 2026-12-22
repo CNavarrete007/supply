@@ -102,9 +102,11 @@ test('indicadores ampliados: facturas y Service Fee por moneda, servicios, Servi
 });
 
 test('avance Service-to-Cash con la escala de 8 etapas de Procure-to-Pay', () => {
-  assert.deepEqual(S2C_PROGRESS, [10, 22, 36, 50, 64, 76, 90, 100]);
-  assert.equal(s2cProgress({ stages: [1, 0, 0, 0, 0, 1, 0, 1] }), 62, '(10 + 76 + 100) / 3');
-  assert.equal(s2cProgress({ stages: [0, 0, 0, 1, 2, 0, 0, 0] }), 59, '(50 + 64 + 64) / 3');
+  // Regla del original (22 dic 2026): etapa / 7; 2 servicios en Autorización y 1 en Factura = 43 % (imagen del original).
+  assert.deepEqual(S2C_PROGRESS.map(x => Math.round(x * 100) / 100), [0, 14.29, 28.57, 42.86, 57.14, 71.43, 85.71, 100]);
+  assert.equal(s2cProgress({ stages: [0, 2, 0, 0, 0, 0, 0, 1] }), 43, '(2 × 14.29 + 100) / 3');
+  assert.equal(s2cProgress({ stages: [1, 0, 0, 0, 0, 1, 0, 1] }), 57, '(0 + 71.43 + 100) / 3');
+  assert.equal(s2cProgress({ stages: [0, 0, 0, 0, 0, 0, 0, 4] }), 100);
   assert.equal(s2cProgress({ stages: [0, 0, 0, 0, 0, 0, 0, 0] }), null);
   assert.equal(s2cProgress(null), null);
 });
@@ -167,4 +169,20 @@ test('embudo comercial, servicios en el valor económico y ranking top 5 (22 dic
   assert.equal(r.length, 5);
   assert.deepEqual(r.map(x => [x.rank, x.score]), [[1, 38], [2, 34], [3, 1], [4, 1], [5, 1]]);
   assert.deepEqual(supplierRanking(null), []);
+});
+
+test('Analítica ampliada: cuadros Service-to-Cash y servicios por tipo (22 dic 2026)', async () => {
+  const { s2cBoxes, serviceTypes } = await import('../../src/views/dashboard/model.mjs');
+  const sv = { stage_names: ['Requisición / solicitud del servicio', 'Autorización comercial del cliente'], stages: [0, '2', 0, 0, 0, 0, 0, 1],
+    types: 7, by_type: [{ name: 'Transporte', services: 3 }, { name: null, services: '2' }, { name: 'A', services: 1 }, { name: 'B', services: 1 }, { name: 'C', services: 1 }, { name: 'D', services: 1 }] };
+  const b = s2cBoxes(sv);
+  assert.equal(b.length, 8);
+  assert.deepEqual(b.map(x => x.n), [0, 2, 0, 0, 0, 0, 0, 1]);
+  assert.deepEqual([b[0].short, b[1].name, b[7].short, b[7].name], ['Solicitud', 'Autorización comercial del cliente', 'Factura', 'Factura']);
+  assert.deepEqual(s2cBoxes(null), []);
+  const ty = serviceTypes(sv);
+  assert.deepEqual(ty.rows.map(x => [x.label, x.n]), [['Transporte', 3], ['Sin tipo', 2], ['A', 1], ['B', 1], ['C', 1]]);
+  assert.equal(ty.max, 3);
+  assert.equal(ty.more, 2);
+  assert.deepEqual(serviceTypes(null), { rows: [], max: 0, more: 0 });
 });

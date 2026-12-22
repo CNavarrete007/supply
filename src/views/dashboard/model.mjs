@@ -239,8 +239,10 @@ export function supplierRanking(list = [], limit = 5) {
   return (list || []).slice(0, limit).map((x, i) => ({ ...x, rank: i + 1, score: x.score ?? supplierScore(x) }));
 }
 
-/** Avance Service-to-Cash: misma escala de avance de 8 etapas que Procure-to-Pay (P2P_PROGRESS). null sin servicios en etapa. */
-export const S2C_PROGRESS = [10, 22, 36, 50, 64, 76, 90, 100];
+/** Avance ponderado Service-to-Cash (regla del sistema original, 22 dic 2026): cada servicio vale su etapa / 7
+ *  (1. Solicitud = 0 %, 8. Factura = 100 %) y se promedia; con 2 servicios en «Autorización» y 1 en «Factura» da 43 %, como las
+ *  tarjetas «Service-to-Cash» y «Service-to-Cash · 8 etapas» del original. null sin servicios en etapa (cancelados fuera). */
+export const S2C_PROGRESS = [0, 1, 2, 3, 4, 5, 6, 7].map(i => (i * 100) / 7);
 export function s2cProgress(sv) {
   const counts = (sv?.stages || []).map(n => Number(n) || 0);
   const total = counts.reduce((a, b) => a + b, 0);
@@ -271,4 +273,21 @@ export function sourcingMap(src, en = false) {
     withoutSupplier: count(src.lots_without_supplier),
     complete: ['controlled_items', 'active_lots', 'rfq_lines', 'direct_items', 'lots_without_supplier'].every(k => src[k] !== undefined && src[k] !== null),
   };
+}
+
+// «Analítica ampliada» (22 dic 2026, imagen del original): cuadros de «Service-to-Cash · 8 etapas» y servicios por tipo.
+/** Rótulo corto y color de cada etapa Service-to-Cash (nombre completo en services.stage_names). */
+export const S2C_BOXES = [
+  ['Solicitud', 'Request', 'text-blue-600'], ['Autorización', 'Authorization', 'text-purple-600'], ['Programación', 'Scheduling', 'text-cyan-700'],
+  ['OC proveedor', 'Supplier PO', 'text-orange-500'], ['Ejecución', 'Execution', 'text-teal-500'], ['Evidencia', 'Evidence', 'text-green-600'],
+  ['Validación', 'Validation', 'text-violet-600'], ['Factura', 'Invoice', 'text-rose-600'],
+];
+export function s2cBoxes(sv, en = false) {
+  if (!sv) return [];
+  return S2C_BOXES.map(([es, eng, color], i) => ({ index: i, short: en ? eng : es, name: sv.stage_names?.[i] || (en ? eng : es), n: Number(sv.stages?.[i]) || 0, color }));
+}
+/** Servicios por tipo (services.by_type, ya ordenado por el servidor): top `limit`; `more` = tipos que no se muestran. */
+export function serviceTypes(sv, limit = 5, en = false) {
+  const list = (sv?.by_type || []).slice(0, limit).map(x => ({ name: x.name, label: x.name || (en ? 'No type' : 'Sin tipo'), n: Number(x.services) || 0 }));
+  return { rows: list, max: Math.max(0, ...list.map(x => x.n)), more: Math.max(0, (Number(sv?.types) || 0) - list.length) };
 }

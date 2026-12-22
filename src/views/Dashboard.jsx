@@ -7,7 +7,7 @@ import { regKpis } from './recovery/model.mjs';
 import {
   P2P_STAGES, p2pFlowBars, p2pStatus, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
   nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, changeSummary, historyBased,
-  servicesSummary, s2cStages, s2cProgress, sourcingMap, funnelRows, supplierRanking,
+  servicesSummary, s2cProgress, sourcingMap, funnelRows, supplierRanking, s2cBoxes, serviceTypes,
 } from './dashboard/model.mjs';
 import { PRICE_MODES, SOURCING_MODES } from './recovery/historyModel.mjs';
 import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './clients/form.mjs';
@@ -46,8 +46,8 @@ function Panel({ accent, title, subtitle, icon, iconBg = 'bg-purple-50 text-purp
     <div className="flex-1">{children}</div>
   </div>;
 }
-function MiniStat({ value, label, tone = 'text-slate-900', size = 'text-xl' }) {
-  return <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-100 min-w-0">
+function MiniStat({ value, label, tone = 'text-slate-900', size = 'text-xl', hint, ...rest }) {
+  return <div {...rest} title={hint} className="bg-slate-50/80 p-3 rounded-2xl border border-slate-100 min-w-0">
     <p className={`${size} font-black ${tone} truncate`} title={String(value)}>{value}</p>
     <p className="text-[10px] font-bold text-slate-400 mt-1">{label}</p>
   </div>;
@@ -148,7 +148,8 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const hist = useMemo(() => historyBased(rows, 8), [rows]);
   const money = useMemo(() => moneyByCurrency(data?.financial, { invoices: data?.invoices, service_fee: data?.service_fee?.by_currency, services: data?.services?.value }), [data]);
   const svc = useMemo(() => servicesSummary(data?.services), [data]);
-  const s2c = useMemo(() => s2cStages(data?.services), [data]);
+  const s2cBox = useMemo(() => s2cBoxes(data?.services, isEn), [data, isEn]); // «Service-to-Cash · 8 etapas» (22 dic 2026)
+  const svcTypes = useMemo(() => serviceTypes(data?.services, 5, isEn), [data, isEn]); // servicios por tipo (22 dic 2026)
   const fee = data?.service_fee || null;
   const src = data?.sourcing || null;
   const p2p = data?.p2p || null; // tarjeta Procure-to-Pay (22 dic 2026)
@@ -168,6 +169,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const sup = data?.supplier_activity?.suppliers || [];
   const ranking = supplierRanking(sup, 5); // «Proveedores con mayor actividad», top 5 (22 dic 2026)
   const n0 = x => (x === null || x === undefined ? DASH : formatCount(x));
+  const amountSize = v => (String(v).length > 12 ? 'text-sm' : String(v).length > 9 ? 'text-base' : 'text-lg'); // importes largos sin cortarse (22 dic 2026)
   const label3 = (list, code, none) => { if (!code) return none; const k = policyCode(code, list) || code; const f = list.find(p => p[0] === k); return f ? (isEn ? (f[2] || f[1]) : f[1]) : code; };
   const modeItems = (rows, list) => (rows || []).map(x => ({ label: x.code ? (list.find(p => p[0] === x.code)?.[1] || x.code) : t('Sin tratamiento definido', 'No treatment defined'), n: x.n }));
   const policyItems = (rows, list, kind) => (rows || []).map(x => ({ label: `${kind} · ${label3(list, x.code, t('Sin política definida', 'No policy defined'))}`, n: x.n }));
@@ -412,62 +414,88 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </Panel>
       </div>
 
-      {/* 7. SECCIÓN: ANALÍTICA AMPLIADA */}
+      {/* 7. SECCIÓN: ANALÍTICA AMPLIADA (22 dic 2026, pedido del usuario con la imagen del original: seis tarjetas 🚛 🧭 💼 ✅ 🧾 🚨
+          con cifras reales de analytics/overview → services, service_fee, financial, invoice_status y p2p). */}
       <div className="space-y-4 pt-4">
-        <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-black text-slate-900">{t('Analítica ampliada', 'Augmented analytics')}</h2><p className="text-xs text-slate-500 font-medium">{t('Compras, servicios, cotizaciones, Service Fee, autorizaciones, margen y cierre comercial.', 'Purchases, services, price quotes, service fee, authorizations, margin, and commercial closing.')}</p></div>
+        <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-black text-slate-900">{t('Analítica ampliada', 'Augmented analytics')}</h2><p className="text-xs text-slate-500 font-medium">{t('Compras, servicios, cotizaciones, Service Fee, autorizaciones, margen y cierre comercial.', 'Purchasing, services, quotes, service fee, authorizations, margin and commercial closing.')}</p></div>
           {/* Aviso técnico oculto (21 dic 2026, pedido del usuario: sin detalles técnicos en la interfaz). */}
           {/* <span className="px-3 py-1 bg-indigo-50 text-indigo-700 font-extrabold text-[11px] rounded-full border border-indigo-100 shrink-0">MariaDB</span> */}</div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <Panel accent="from-purple-500 via-pink-500 to-rose-500" title={t('Servicios Operativos', 'Operational Services')} subtitle={t('Portafolio Service-to-Cash', 'Service-to-Cash Portfolio')} icon="🚛">
-            {svc ? <div data-testid="dash-services" className="grid grid-cols-2 gap-3">
-              <MiniStat value={formatCount(svc.total)} label={t('Servicios', 'Services')} />
-              <MiniStat value={formatCount(svc.open)} label={t('Abiertos', 'Open')} />
-              <MiniStat value={formatCount(svc.executed)} label={t('Ejecutados', 'Executed')} />
-              <MiniStat value={formatCount(svc.invoiced)} label={t('Facturados', 'Invoiced')} />
-              <MiniStat value={svc.total ? formatAmount(svc.price, svc.currency || 'MXN', activeLang) : DASH} label={t('Venta acumulada', 'Accrued sales')} tone="text-purple-600" size="text-lg" />
-              <MiniStat value={svc.total ? `${formatAmount(svc.margin, svc.currency || 'MXN', activeLang)} · ${svc.marginPct}%` : DASH} label={t('Margen', 'Margin')} tone={svc.margin < 0 ? 'text-rose-600' : 'text-emerald-600'} size="text-lg" />
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+          <Panel accent="from-purple-500 via-pink-500 to-rose-500" title={t('Servicios Operativos', 'Operational Services')} subtitle={t('Portafolio Service-to-Cash', 'Service-to-Cash Portfolio')} icon="🚛" iconBg="bg-purple-50 text-purple-600" bigIcon>
+            {svc ? <>
+              <div data-testid="dash-services" className="grid grid-cols-2 gap-3">
+                <MiniStat data-testid="dash-ax-stat" data-key="services" data-value={svc.total} value={formatCount(svc.total)} label={t('Servicios', 'Services')} size="text-lg" />
+                <MiniStat data-testid="dash-ax-stat" data-key="active" data-value={svc.open} value={formatCount(svc.open)} label={t('Activos', 'Active')} size="text-lg" hint={t('Servicios abiertos: sin completar, facturar ni cancelar.', 'Open services: not completed, invoiced or cancelled.')} />
+                <MiniStat data-testid="dash-ax-stat" data-key="revenue" data-value={svc.price} value={svc.total ? formatAmount(svc.price, svc.currency || 'MXN', activeLang) : DASH} label={t('Ingresos', 'Revenue')} size={amountSize(svc.total ? formatAmount(svc.price, svc.currency || 'MXN', activeLang) : DASH)} hint={t('Precio de los servicios en la moneda principal (la de más servicios), como el Panel ejecutivo de Servicios Operativos.', 'Service price in the main currency (the one with the most services), as in the Operational Services executive panel.')} />
+                <MiniStat data-testid="dash-ax-stat" data-key="margin" data-value={svc.marginPct} value={svc.total ? `${svc.marginPct}%` : DASH} label={t('Margen bruto', 'Gross margin')} tone={svc.margin < 0 ? 'text-rose-600' : 'text-slate-900'} size="text-lg" hint={t('(Ingresos − costo) / ingresos, en la moneda principal.', '(Revenue − cost) / revenue, in the main currency.')} />
+              </div>
+              {svcTypes.rows.length > 0 && <div data-testid="dash-service-types" className="space-y-2.5 mt-4">{svcTypes.rows.map(x => <div key={x.label} data-testid="dash-service-type" data-value={x.n} className="grid grid-cols-[minmax(0,42%)_1fr_2rem] items-center gap-3">
+                  <span className="text-[11px] font-semibold text-slate-700 truncate" title={x.label}>{x.label}</span>
+                  <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-purple-600 to-pink-500 transition-all duration-500" style={{ width: `${svcTypes.max ? Math.max(2, (x.n * 100) / svcTypes.max) : 0}%` }} /></div>
+                  <span className="text-xs font-black text-slate-800 text-right tabular-nums">{formatCount(x.n)}</span>
+                </div>)}
+                {svcTypes.more > 0 && <p className="text-[10px] text-slate-400">{t(`y ${formatCount(svcTypes.more)} tipo(s) más.`, `and ${formatCount(svcTypes.more)} more type(s).`)}</p>}</div>}
+              {svc.otherCurrencies?.length > 0 && <p className="text-[10px] text-slate-400 mt-2">{t(`Importes en ${svc.currency || 'moneda principal'}; también hay servicios en ${svc.otherCurrencies.join(', ')} (no se suman).`, `Amounts in ${svc.currency || 'main currency'}; there are also services in ${svc.otherCurrencies.join(', ')} (not added).`)}</p>}
+            </> : <Pending tall text={t('Sin datos de servicios.', 'No service data.')} />}
+          </Panel>
+          <Panel accent="from-blue-500 via-indigo-500 to-purple-600" title={t('Service-to-Cash · 8 etapas', 'Service-to-Cash · 8 stages')} subtitle={t('Distribución operativa actual', 'Current operational distribution')} icon="🧭" iconBg="bg-sky-50 text-sky-600" bigIcon>
+            {s2cBox.length ? <div className="@container">
+              <div data-testid="dash-s2c" className="grid grid-cols-2 @[17rem]:grid-cols-4 @md:grid-cols-8 gap-1.5 @md:gap-1">
+                {s2cBox.map(b => <div key={b.index} data-testid="dash-s2c-box" data-index={b.index} data-value={b.n} title={`${b.index + 1}. ${b.name}`} className="bg-white border border-slate-200 rounded-xl px-1 @md:px-0 py-2.5 text-center min-w-0 shadow-sm">
+                  <p className={`text-base font-black tabular-nums ${b.color}`}>{formatCount(b.n)}</p>
+                  <p data-testid="dash-s2c-box-label" className="text-[9px] @[17rem]:text-[8px] @md:text-[7px] leading-tight font-semibold text-slate-500 mt-1">{b.index + 1}. {b.short}</p>
+                </div>)}
+              </div>
+              <div className="mt-5" data-testid="dash-s2c-weighted" data-value={s2cProgress(data?.services) ?? ''}>
+                <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-800"><span>{t('Avance ponderado', 'Weighted progress')}</span><span>{s2cProgress(data?.services) === null ? DASH : `${s2cProgress(data?.services)}%`}</span></div>
+                <div className="h-2.5 bg-slate-100 rounded-full mt-1.5 overflow-hidden" title={t('Promedio de la etapa de cada servicio: 1. Solicitud = 0 % y 8. Factura = 100 %.', 'Average stage of each service: 1. Request = 0% and 8. Invoice = 100%.')}><div className="h-full rounded-full bg-gradient-to-r from-cyan-600 via-blue-500 to-purple-600 transition-all duration-500" style={{ width: `${s2cProgress(data?.services) || 0}%` }} /></div>
+              </div>
+              {svc?.cancelled > 0 && <p className="text-[10px] text-slate-400 mt-2">{t(`${formatCount(svc.cancelled)} servicio(s) cancelado(s) fuera de las etapas.`, `${formatCount(svc.cancelled)} cancelled service(s) outside the stages.`)}</p>}
             </div> : <Pending tall text={t('Sin datos de servicios.', 'No service data.')} />}
-            {svc?.otherCurrencies?.length > 0 && <p className="text-[10px] text-slate-400 mt-2">{t(`Importes en ${svc.currency || 'moneda principal'}; también hay servicios en ${svc.otherCurrencies.join(', ')} (no se suman).`, `Amounts in ${svc.currency || 'main currency'}; there are also services in ${svc.otherCurrencies.join(', ')} (not added up).`)}</p>}
           </Panel>
-          <Panel accent="from-blue-500 via-indigo-500 to-purple-600" title={t('Service-to-Cash · 8 etapas', 'Service-to-Cash · 8 stages')} subtitle={t('Distribución operativa actual', 'Current operational distribution')} icon="🧭" iconBg="bg-amber-50 text-amber-600">
-            {s2c.length ? <div data-testid="dash-s2c" className="space-y-2.5">{s2c.map((x, i) => <HBar key={x.name} label={`${i + 1}. ${x.name}`} count={x.n} max={Math.max(1, ...s2c.map(y => y.n))} color="bg-gradient-to-r from-indigo-500 to-purple-600" wide />)}</div> : <Pending tall text={t('Sin datos de servicios.', 'No service data.')} />}
-            <p className="text-[10px] text-slate-400 mt-2">{t(`Etapa actual = primer criterio del Flujo del Proceso que el servicio aún no cumple${svc?.cancelled ? `; ${formatCount(svc.cancelled)} cancelado(s) fuera de etapas` : ''}.`, `Current stage = first Process Flow criterion not yet met${svc?.cancelled ? `; ${formatCount(svc.cancelled)} cancelled excluded` : ''}.`)}</p>
+          <Panel accent="from-purple-500 to-pink-500" title={t('Cotización + Service Fee', 'Quote + Service Fee')} subtitle={t('Seguimiento comercial al cliente', 'Commercial follow-up with the client')} icon="💼" iconBg="bg-pink-50 text-pink-600" bigIcon>
+            <div data-testid="dash-quote-fee" className="grid grid-cols-2 gap-3">
+              <MiniStat data-testid="dash-ax-stat" data-key="quotes" data-value={fee?.versions ?? ''} value={n0(fee?.versions)} label={t('Cotizaciones', 'Quotes')} size="text-lg" hint={t('Cotizaciones al cliente (su versión más reciente).', 'Client quotes (latest version).')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="approved" data-value={fee?.approved ?? ''} value={n0(fee?.approved)} label={t('Aprobadas', 'Approved')} size="text-lg" hint={t('Aprobadas por el cliente.', 'Approved by the client.')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="with_fee" data-value={fee?.with_fee ?? ''} value={n0(fee?.with_fee)} label={t('Con Service Fee', 'With Service Fee')} size="text-lg" />
+              <MiniStat data-testid="dash-ax-stat" data-key="pending_client" data-value={fee?.pending_client ?? ''} value={n0(fee?.pending_client)} label={t('Pendiente cliente', 'Pending client')} size="text-lg" hint={t('Enviadas al cliente sin decisión (incluye vencidas sin decisión).', 'Sent to the client without a decision (includes expired ones).')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="fee_amount" data-value={m.fee?.amount ?? 0} value={fee && cur ? formatAmount(m.fee?.amount || 0, cur, activeLang) : DASH} label={t('Service Fee acumulado', 'Accrued service fee')} tone="text-purple-600" size={amountSize(fee && cur ? formatAmount(m.fee?.amount || 0, cur, activeLang) : DASH)} />
+              <MiniStat data-testid="dash-ax-stat" data-key="quoted" data-value={m.quotes?.amount ?? 0} value={m.quotes ? formatAmount(m.quotes.amount, cur, activeLang) : DASH} label={t('Valor cotizado total', 'Total quoted value')} tone="text-purple-600" size={amountSize(m.quotes ? formatAmount(m.quotes.amount, cur, activeLang) : DASH)} />
+            </div>
+            {money.currencies.length > 1 && <p className="text-[10px] text-slate-400 mt-2">{t(`Importes en ${cur}; cambia la moneda en «Valor económico integral».`, `Amounts in ${cur}; change the currency in «Integrated economic value».`)}</p>}
           </Panel>
-          <Panel accent="from-purple-500 to-pink-500" title={t('Cotización + Service Fee', 'Quote + Service Fee')} subtitle={t('Seguimiento comercial al cliente', 'Commercial follow-up with the client')} icon="💼" iconBg="bg-pink-50 text-pink-600">
-            <div className="grid grid-cols-2 gap-3">
-              <MiniStat value={formatCount(cq)} label={t('Versiones de cotización', 'Quote versions')} />
-              <MiniStat value={formatCount(summary.with_customer_quote)} label={t('Requisiciones cotizadas', 'Quoted requisitions')} />
-              <MiniStat value={n0(fee?.with_fee)} label={t('Con Service Fee', 'With Service Fee')} tone={fee ? 'text-slate-900' : 'text-slate-300'} />
-              <MiniStat value={n0(fee?.approved)} label={t('Aprobadas por cliente', 'Client approved')} tone={fee ? 'text-slate-900' : 'text-slate-300'} />
-              <MiniStat value={fee ? formatAmount(m.fee?.amount || 0, cur || 'MXN', activeLang) : DASH} label={t('Service Fee acumulado', 'Accrued service fee')} tone={fee ? 'text-pink-600' : 'text-slate-300'} size="text-lg" />
-              <MiniStat value={m.quotes ? formatAmount(m.quotes.amount, cur, activeLang) : DASH} label={t('Valor cotizado total', 'Total quoted value')} tone="text-purple-600" size="text-lg" />
+          <Panel accent="from-emerald-500 to-teal-600" title={t('Autorizaciones y controles', 'Authorizations and controls')} subtitle={t('Compuertas comerciales y documentales', 'Commercial and documentary gateways')} icon="✅" iconBg="bg-emerald-50 text-emerald-600" bigIcon>
+            <div data-testid="dash-controls" className="grid grid-cols-2 gap-3">
+              <MiniStat data-testid="dash-ax-stat" data-key="services_authorized" data-value={svc?.authorized ?? ''} value={svc ? formatCount(svc.authorized) : DASH} label={t('Servicios autorizados', 'Authorized services')} size="text-lg" hint={t('Servicios no cancelados con autorización comercial válida o de emergencia.', 'Non-cancelled services with a valid or emergency commercial authorization.')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="pending_auth" data-value={data?.services?.pending_auth ?? ''} value={n0(data?.services?.pending_auth)} label={t('Autorización pendiente', 'Pending authorization')} size="text-lg" hint={t('Servicios no cancelados sin autorización válida.', 'Non-cancelled services without a valid authorization.')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="in_review" data-value={fee?.in_review ?? ''} value={n0(fee?.in_review)} label={t('Cotizaciones en revisión', 'Quotes in review')} size="text-lg" hint={t('Cotizaciones al cliente en borrador o en revisión interna, aún sin autorizar.', 'Client quotes in draft or internal review, not yet authorized.')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="po" data-value={poDocs} value={formatCount(poDocs)} label={t('OC registradas', 'Registered PO')} size="text-lg" hint={t('Órdenes de compra ligadas a requisiciones (su versión más reciente).', 'Purchase orders linked to requisitions (latest version).')} />
             </div>
           </Panel>
-          <Panel accent="from-emerald-500 to-teal-600" title={t('Autorizaciones y controles', 'Authorizations and controls')} subtitle={t('Compuertas comerciales y documentales', 'Commercial and documentary gateways')} icon="✅" iconBg="bg-emerald-50 text-emerald-600">
-            <div className="grid grid-cols-2 gap-3">
-              <MiniStat value={formatCount(poDocs)} label={t('OC registradas', 'Registered PO')} />
-              <MiniStat value={chs?.toReview === null || chs?.toReview === undefined ? DASH : `${formatCount(chs.toReview)}${chs.toReviewTruncated ? '+' : ''}`} label={t('Cambios por revisar (tú)', 'Changes to review (you)')} />
-              <MiniStat value={formatCount(stages.counts[3] || 0)} label={t('En comparativo/autorización', 'In comparison/approval')} />
-              <MiniStat value={svc ? formatCount(svc.authorized) : DASH} label={t('Servicios autorizados', 'Authorized services')} tone={svc ? 'text-slate-900' : 'text-slate-300'} />
-            </div>
-            <div className="mt-2"><SourceState state={chg} t={t} /></div>
-          </Panel>
-          <Panel accent="from-amber-500 via-rose-500 to-red-600" title={t('Facturación y cierre', 'Invoicing and closing')} subtitle={t('Cierre comercial de ambas rutas', 'Commercial closure of both routes')} icon="🧾" iconBg="bg-amber-50 text-amber-600">
-            <div className="grid grid-cols-2 gap-3">
-              <MiniStat value={formatCount(summary.with_invoice)} label={t('Con factura', 'With invoice')} />
-              <MiniStat value={formatCount(summary.with_delivery)} label={t('Con entrega', 'With delivery')} />
-              <MiniStat value={formatCount(Math.max(0, (Number(summary.with_delivery) || 0) - (Number(summary.with_invoice) || 0)))} label={t('Entregadas sin factura (aprox.)', 'Delivered w/o invoice (approx.)')} />
-              <MiniStat value={DASH} label={t('Pagadas · sin registro de pagos', 'Paid · no payment records')} tone="text-slate-300" />
+          <Panel accent="from-amber-500 via-rose-500 to-red-600" title={t('Facturación y cierre', 'Invoicing and closing')} subtitle={t('Cierre comercial de ambas rutas', 'Commercial closure of both routes')} icon="🧾" iconBg="bg-orange-50 text-orange-600" bigIcon>
+            <div data-testid="dash-closing" className="grid grid-cols-2 gap-3">
+              <MiniStat data-testid="dash-ax-stat" data-key="invoices" data-value={data?.invoice_status?.documents ?? ''} value={n0(data?.invoice_status?.documents)} label={t('Facturas', 'Invoices')} size="text-lg" hint={t('Facturas registradas, sin canceladas ni eliminadas.', 'Recorded invoices, excluding cancelled or deleted ones.')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="paid" data-value={data?.invoice_status?.paid ?? ''} value={n0(data?.invoice_status?.paid)} label={t('Pagadas', 'Paid')} size="text-lg" hint={t('Facturas con estatus «Pagada».', 'Invoices with the «Paid» status.')} />
+              <MiniStat data-testid="dash-ax-stat" data-key="pending" data-value={data?.invoice_status?.pending ?? ''} value={n0(data?.invoice_status?.pending)} label={t('Pendientes', 'Pending')} size="text-lg" hint={data?.invoice_status ? t(`Facturas sin pagar; ${formatCount(data.invoice_status.overdue)} vencida(s).`, `Unpaid invoices; ${formatCount(data.invoice_status.overdue)} overdue.`) : undefined} />
+              <MiniStat data-testid="dash-ax-stat" data-key="services_invoiced" data-value={svc?.invoiced ?? ''} value={svc ? formatCount(svc.invoiced) : DASH} label={t('Servicios facturados', 'Invoiced services')} size="text-lg" hint={t('Servicios Operativos con factura registrada.', 'Operational services with a recorded invoice.')} />
             </div>
           </Panel>
-          <Panel accent="from-amber-500 to-red-600" title={t('Riesgos transversales', 'Cross-cutting risks')} subtitle={t('Prioridades de compra y servicios', 'Purchasing priorities and services')} icon="🚨" iconBg="bg-rose-50 text-rose-600">
-            <SourceState state={ops} t={t} />
-            {opsReady && <div className="space-y-3">
-              {status.overdue > 0 && <div className="p-3 bg-rose-50/70 border-l-4 border-l-rose-500 rounded-r-2xl border border-slate-100 text-[11px] font-semibold text-slate-700"><strong className="text-rose-700 font-extrabold">{t('Atención: ', 'Attention: ')}</strong>{t(`${formatCount(status.overdue)} requisición(es) con fecha requerida vencida sin entrega aceptada.`, `${formatCount(status.overdue)} requisition(s) past their required date without accepted delivery.`)}</div>}
-              {prov.overdue > 0 && <div className="p-3 bg-amber-50/70 border-l-4 border-l-amber-500 rounded-r-2xl border border-slate-100 text-[11px] font-semibold text-slate-700"><strong className="text-amber-700 font-extrabold">{t('Atención: ', 'Attention: ')}</strong>{t(`${formatCount(prov.overdue)} solicitud(es) provisional(es) con regularización vencida.`, `${formatCount(prov.overdue)} provisional request(s) with overdue regularization.`)}</div>}
-              {prio.urgent > 0 && <div className="p-3 bg-rose-50/70 border-l-4 border-l-rose-500 rounded-r-2xl border border-slate-100 text-[11px] font-semibold text-slate-700"><strong className="text-rose-700 font-extrabold">{t('Prioridad: ', 'Priority: ')}</strong>{t(`${formatCount(prio.urgent)} requisición(es) crítica(s).`, `${formatCount(prio.urgent)} critical requisition(s).`)}</div>}
-              {!status.overdue && !prov.overdue && !prio.urgent && <div className="p-3 bg-emerald-50/60 border border-emerald-100/80 rounded-xl text-[11px] font-medium text-emerald-800">{t('Sin riesgos detectados con las reglas actuales.', 'No risks detected with current rules.')}</div>}
-            </div>}
+          <Panel accent="from-rose-500 via-orange-500 to-amber-500" title={t('Riesgos transversales', 'Cross-cutting risks')} subtitle={t('Prioridades de compra y servicios', 'Purchasing priorities and services')} icon="🚨" iconBg="bg-rose-50 text-rose-600" bigIcon>
+            {(() => {
+              const risks = [
+                ['p2p_overdue', p2p?.overdue, 'rose', t(`${formatCount(p2p?.overdue)} requisición(es) vencida(s) en Procure-to-Pay.`, `${formatCount(p2p?.overdue)} overdue requisition(s) in Procure-to-Pay.`)],
+                ['services_overdue', data?.services?.overdue, 'rose', t(`${formatCount(data?.services?.overdue)} servicio(s) con fecha requerida vencida.`, `${formatCount(data?.services?.overdue)} service(s) past their required date.`)],
+                ['pending_client', fee?.pending_client, 'purple', t(`${formatCount(fee?.pending_client)} cotización(es) pendientes de decisión del cliente.`, `${formatCount(fee?.pending_client)} quote(s) awaiting the client's decision.`)],
+                ['provisional', opsReady ? prov.overdue : 0, 'amber', t(`${formatCount(prov.overdue)} solicitud(es) provisional(es) con regularización vencida.`, `${formatCount(prov.overdue)} provisional request(s) with overdue regularization.`)],
+                ['critical', opsReady ? prio.urgent : 0, 'rose', t(`${formatCount(prio.urgent)} requisición(es) crítica(s).`, `${formatCount(prio.urgent)} critical requisition(s).`), t('Prioridad: ', 'Priority: ')],
+              ].filter(r => Number(r[1]) > 0);
+              const tone = { rose: 'bg-rose-50/70 border-l-rose-500', purple: 'bg-purple-50/70 border-l-purple-500', amber: 'bg-amber-50/70 border-l-amber-500' };
+              return <div data-testid="dash-risks" className="space-y-3">
+                {risks.map(([key, n, c, text, lead]) => <div key={key} data-testid="dash-risk" data-key={key} data-value={n} className={`p-3 ${tone[c]} border-l-4 rounded-r-2xl border border-slate-100 text-[11px] font-medium text-slate-700`}><strong className="text-slate-900 font-extrabold">{lead || t('Atención: ', 'Attention: ')}</strong>{text}</div>)}
+                {!risks.length && data && <div className="p-3 bg-emerald-50/60 border border-emerald-100/80 rounded-xl text-[11px] font-medium text-emerald-800">{t('Sin riesgos detectados con las reglas actuales.', 'No risks detected with current rules.')}</div>}
+                <SourceState state={ops} t={t} />
+              </div>;
+            })()}
           </Panel>
         </div>
       </div>
