@@ -146,7 +146,7 @@ export function averageProgress(rows = []) {
 /** analytics.financial (+ facturas y Service Fee de los indicadores ampliados) → por moneda { budgets, quotes, po, invoices, fee }. */
 export function moneyByCurrency(financial = {}, extra = {}) {
   const out = {};
-  const blank = () => ({ budgets: null, quotes: null, po: null, invoices: null, fee: null });
+  const blank = () => ({ budgets: null, quotes: null, po: null, invoices: null, fee: null, services: null });
   for (const [key, field] of [['requisition_budgets', 'budgets'], ['customer_quotes', 'quotes'], ['purchase_orders', 'po']]) {
     for (const x of financial?.[key] || []) {
       const c = x.currency_code || '—';
@@ -164,6 +164,12 @@ export function moneyByCurrency(financial = {}, extra = {}) {
     const c = x.currency_code || '—';
     out[c] = out[c] || blank();
     out[c].fee = { amount: Number(x.fee_amount) || 0, documents: Number(x.with_fee) || 0 };
+  }
+  // Servicios Operativos no cancelados con moneda comercial (analytics → services.value; 22 dic 2026).
+  for (const x of extra?.services || []) {
+    const c = x.currency_code || '—';
+    out[c] = out[c] || blank();
+    out[c].services = { amount: Number(x.amount) || 0, documents: Number(x.documents) || 0 };
   }
   const currencies = Object.keys(out).sort((a, b) => (a === 'MXN' ? -1 : b === 'MXN' ? 1 : a.localeCompare(b)));
   return { currencies, byCurrency: out };
@@ -205,7 +211,33 @@ export function servicesSummary(sv) {
 export const s2cStages = sv => (sv?.stage_names || []).map((name, i) => ({ name, n: Number(sv.stages?.[i]) || 0 }));
 
 /** Proveedores con mayor actividad: máximo para escalar barras (RFQ + ofertas + adjudicadas). */
-export const supplierScore = x => (Number(x.rfqs) || 0) + (Number(x.quotes) || 0) + (Number(x.awards) || 0);
+/** Puntaje de actividad del proveedor (ranking «Proveedores con mayor actividad», 22 dic 2026, igual que el original):
+ *  RFQ + 2 × ofertas + 3 × adjudicaciones. El servidor ya ordena por este puntaje (supplier_activity.suppliers[].score). */
+export const supplierScore = x => (Number(x.rfqs) || 0) + 2 * (Number(x.quotes) || 0) + 3 * (Number(x.awards) || 0);
+
+/** «Embudo comercial» (22 dic 2026): documentos generados durante el abastecimiento (analytics → funnel). */
+export const FUNNEL_ROWS = [
+  ['rfqs', 'RFQ emitidas', 'Issued RFQs', 'Solicitudes de cotización a proveedores (sin borradores).', 'Quotation requests to suppliers (drafts excluded).'],
+  ['supplier_quotes', 'Ofertas recibidas', 'Offers received', 'Ofertas registradas de los proveedores.', 'Recorded supplier offers.'],
+  ['customer_quotes', 'Cotizaciones al cliente', 'Client quotes', 'Cotizaciones al cliente (su versión más reciente).', 'Client quotes (latest version).'],
+  ['approved', 'Aprobadas', 'Approved', 'Cotizaciones al cliente aprobadas por el cliente.', 'Client quotes approved by the client.'],
+  ['service_fee', 'Service Fee aplicable', 'Applicable Service Fee', 'Cotizaciones al cliente con Service Fee.', 'Client quotes with a Service Fee.'],
+  ['purchase_orders', 'OC proveedor', 'Supplier PO', 'Órdenes de compra a proveedores (su versión más reciente).', 'Supplier purchase orders (latest version).'],
+  ['services_invoiced', 'Servicios facturados', 'Invoiced services', 'Servicios Operativos con factura registrada.', 'Operational services with a recorded invoice.'],
+  ['invoices', 'Facturas', 'Invoices', 'Facturas registradas, sin canceladas ni eliminadas.', 'Recorded invoices, excluding cancelled or deleted ones.'],
+];
+export function funnelRows(funnel, en = false) {
+  const rows = FUNNEL_ROWS.map(([key, es, eng, hes, hen]) => {
+    const raw = funnel?.[key];
+    return { key, label: en ? eng : es, help: en ? hen : hes, n: raw === null || raw === undefined ? null : Number(raw) || 0 };
+  });
+  return { rows, max: Math.max(0, ...rows.map(r => r.n || 0)) };
+}
+
+/** Ranking «Proveedores con mayor actividad»: top 5 por puntaje (el orden lo da el servidor). */
+export function supplierRanking(list = [], limit = 5) {
+  return (list || []).slice(0, limit).map((x, i) => ({ ...x, rank: i + 1, score: x.score ?? supplierScore(x) }));
+}
 
 /** Avance Service-to-Cash: misma escala de avance de 8 etapas que Procure-to-Pay (P2P_PROGRESS). null sin servicios en etapa. */
 export const S2C_PROGRESS = [10, 22, 36, 50, 64, 76, 90, 100];

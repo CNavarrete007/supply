@@ -149,6 +149,21 @@ final class AnalyticsReadRepository
             . ' GROUP BY r.currency_code ORDER BY r.currency_code', $binds);
         $budgets = array_map([self::class,'intFields'], $budgets);
         $p2p = (new ProcessFlowReadRepository($this->db))->p2pSummary($org, $filter);
+        $services = $this->services($org, $filter, $p2p['today']);
+        $serviceFee = $this->serviceFee($org, $where, $binds);
+        $invoices = $this->moneyByCurrency($org, $where, $binds, 'invoices');
+        $docs = static fn (array $list): int => array_sum(array_map(static fn ($x) => (int) $x['documents'], $list));
+        // «Embudo comercial» (22 dic 2026): documentos generados durante el abastecimiento (no requisiciones), mismos filtros.
+        $funnel = [
+            'rfqs' => $this->countDocs('rfqs', $where, $binds, "LOWER(COALESCE(x.status_code,'')) NOT IN ('borrador','draft')"),
+            'supplier_quotes' => $this->countDocs('supplier_quotes', $where, $binds),
+            'customer_quotes' => $serviceFee['versions'],
+            'approved' => $serviceFee['approved'],
+            'service_fee' => $serviceFee['with_fee'],
+            'purchase_orders' => $docs($po),
+            'services_invoiced' => $services['invoiced'],
+            'invoices' => $docs($invoices),
+        ];
         return [
             'source' => 'mariadb',
             'filters' => $filter,
@@ -157,17 +172,18 @@ final class AnalyticsReadRepository
             'top_clients' => $topClients,
             'financial' => ['requisition_budgets' => $budgets, 'purchase_orders' => $po, 'customer_quotes' => $quotes],
             // Indicadores ampliados (23 nov 2026, solo SELECT): mismos filtros de periodo y cliente.
-            'services' => $this->services($org, $filter, $p2p['today']),
+            'services' => $services,
             // Tarjeta «Procure-to-Pay» del Dashboard (22 dic 2026): reglas de la pestaña Procure-to-Pay del Flujo del Proceso.
             'p2p' => $p2p,
-            'service_fee' => $this->serviceFee($org, $where, $binds),
+            'service_fee' => $serviceFee,
+            'funnel' => $funnel,
             'supplier_activity' => $this->supplierActivity($org, $where, $binds),
             'repeat' => $this->repeatPricing($where, $binds) + ['client_policies' => $this->clientPolicies($org, $filter)],
             'buyers' => $this->buyers($where, $binds),
             'po_roles' => $this->poRoles($org, $where, $binds),
             'po_amendments' => $this->poAmendments($org, $where, $binds),
             'sourcing' => $this->sourcing($where, $binds),
-            'invoices' => $this->moneyByCurrency($org, $where, $binds, 'invoices'),
+            'invoices' => $invoices,
             'catalogs' => [
                 'clients' => (int) ($this->one('SELECT COUNT(*) AS total FROM clients c JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id WHERE c.organization_id=? AND ce.archived_at IS NULL', [$org])['total'] ?? 0),
                 'suppliers' => (int) ($this->one('SELECT COUNT(*) AS total FROM suppliers s JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id WHERE s.organization_id=? AND se.archived_at IS NULL', [$org])['total'] ?? 0), // sin proveedores eliminados (17 dic 2026)
@@ -180,7 +196,8 @@ final class AnalyticsReadRepository
                 'trend' => 'Hasta 24 meses con fechas registradas; no se rellenan periodos sin registros.',
                 'services' => 'Servicios Operativos (service_orders) por fecha de solicitud del servicio y cliente; etapa Service-to-Cash = primer criterio del Flujo del Proceso que el servicio aún no cumple; cancelados fuera de las etapas.',
                 'service_fee' => 'Última versión de cada cotización al cliente de las requisiciones del filtro; Service Fee = service_fee_total_amount con service_fee_enabled; aprobada = estado "Aprobada", decisión del cliente aprobada o decisión registrada.',
-                'supplier_activity' => 'Por proveedor: RFQ recibidas, ofertas registradas y partidas adjudicadas vigentes de las requisiciones del filtro; evaluados = proveedores del catálogo con calificación.',
+                'supplier_activity' => 'Por proveedor: RFQ emitidas (sin borradores), ofertas registradas y partidas adjudicadas vigentes de las requisiciones del filtro; puntaje = RFQ + 2 × ofertas + 3 × adjudicaciones (orden del ranking; empate: adjudicaciones, ofertas, RFQ, nombre); evaluados = proveedores del catálogo con calificación.',
+                'funnel' => 'Embudo comercial: documentos (no requisiciones) de las requisiciones del filtro. RFQ emitidas = RFQ sin borradores; ofertas recibidas = ofertas de proveedores; cotizaciones al cliente, aprobadas y Service Fee aplicable = última versión de cada cotización al cliente (igual que service_fee); OC proveedor = última versión de cada OC; servicios facturados = Servicios Operativos con factura; facturas = facturas no canceladas ni eliminadas.',
                 'repeat' => 'Partidas de requisiciones desde historial: precio fijo (fixed), por recotizar con proveedor (requote) y precio comercial por definir (requote/validate).',
                 'po_amendments' => 'Versiones posteriores de OC (version_number > 1) y solicitudes de modificación por estatus; las escrituras siguen bloqueadas.',
                 'buyers' => 'Comprador de la validación interna más reciente de cada requisición (usuario o nombre importado); "con OC" = la requisición tiene orden de compra.',
@@ -188,6 +205,16 @@ final class AnalyticsReadRepository
                 'sourcing' => 'Abastecimiento por lotes (mismas reglas que Gestión del Contratista): por lotificar = última validación permite cotizar, sin plan ni OC; lotificadas = con lotes en su último plan; rutas paralelas = 2 o más lotes; proveedores asignados = proveedores distintos seleccionados en los lotes del último plan; RFQ pendientes = sin oferta registrada ni cancelación. Mapa del abastecimiento: partidas controladas = partidas vigentes del último plan (en un lote o guardadas como «Precio histórico auto»); por RFQ = en un lote; ruta directa = «Precio histórico auto»; lotes activos = lotes del último plan; lotes sin proveedor = con partidas por RFQ y sin proveedor seleccionado.',
             ],
         ];
+    }
+
+    /** Documentos de una tabla ligada a la requisición (cada uno pertenece a una sola requisición: no se multiplican). */
+    private function countDocs(string $table, string $where, array $binds, string $extra = ''): int
+    {
+        if (!in_array($table, ['rfqs', 'supplier_quotes'], true)) {
+            throw new RuntimeException('UNKNOWN_DOCUMENT_SOURCE');
+        }
+        return (int) ($this->one('SELECT COUNT(*) AS n' . self::baseFrom() . " JOIN {$table} x ON x.requisition_id=r.id AND x.organization_id=r.organization_id WHERE "
+            . $where . ($extra !== '' ? ' AND ' . $extra : ''), $binds)['n'] ?? 0);
     }
 
     private function moneyByCurrency(int $org, string $where, array $binds, string $kind): array
@@ -256,7 +283,10 @@ final class AnalyticsReadRepository
     {
         // pending_auth y overdue (22 dic 2026, tarjeta «Service-to-Cash» del Dashboard): sin cancelar y sin autorización válida
         // (igual que el Flujo del Proceso); abiertos con fecha requerida anterior a hoy (zona de la organización).
-        $out = ['total' => 0, 'open' => 0, 'executed' => 0, 'invoiced' => 0, 'cancelled' => 0, 'authorized' => 0, 'pending_auth' => 0, 'overdue' => 0, 'with_evidence' => 0, 'stages' => array_fill(0, 8, 0), 'money' => []];
+        // value / value_without_currency (22 dic 2026, «Valor económico integral»): precio de los servicios no cancelados por moneda
+        // comercial; los que no tienen moneda registrada se cuentan aparte (no se suman a ninguna moneda).
+        $out = ['total' => 0, 'open' => 0, 'executed' => 0, 'invoiced' => 0, 'cancelled' => 0, 'authorized' => 0, 'pending_auth' => 0, 'overdue' => 0, 'with_evidence' => 0, 'stages' => array_fill(0, 8, 0), 'money' => [], 'value' => [], 'value_without_currency' => 0];
+        $value = [];
         $today ??= (new \DateTimeImmutable('today'))->format('Y-m-d');
         $money = [];
         foreach ($this->serviceRows($org, $filter) as $r) {
@@ -273,11 +303,20 @@ final class AnalyticsReadRepository
             $money[$cur]['cost'] += (float) $r['cost_amount'];
             if ($s['open'] && $r['required_date'] !== null && $r['required_date'] !== '' && substr((string) $r['required_date'], 0, 10) < $today) { $out['overdue']++; }
             if ($s['cancelled']) { $out['cancelled']++; continue; }
+            if ($cur === '') {
+                $out['value_without_currency']++;
+            } else {
+                $value[$cur] ??= ['currency_code' => $cur, 'documents' => 0, 'amount' => 0.0];
+                $value[$cur]['documents']++;
+                $value[$cur]['amount'] += (float) $r['price_amount'];
+            }
             if ($s['authorized']) { $out['authorized']++; } else { $out['pending_auth']++; }
             $out['stages'][$s['stage']]++;
         }
         ksort($money);
         $out['money'] = array_values(array_map(static fn ($m) => $m + ['margin' => round($m['price'] - $m['cost'], 6)], $money));
+        ksort($value);
+        $out['value'] = array_values(array_map(static fn ($v) => ['amount' => round($v['amount'], 6)] + $v, $value));
         $out['stage_names'] = self::S2C_STAGES;
         return $out;
     }
@@ -363,13 +402,13 @@ final class AnalyticsReadRepository
         return $total + ['by_currency' => $rows];
     }
 
-    /** Proveedores con mayor actividad: RFQ, ofertas y partidas adjudicadas vigentes (top 8). */
+    /** Proveedores con mayor actividad: RFQ emitidas, ofertas y partidas adjudicadas vigentes; top 8 por puntaje de actividad. */
     private function supplierActivity(int $org, string $where, array $binds): array
     {
         $from = self::baseFrom();
         $acc = [];
         $sources = [
-            'rfqs' => ' JOIN rfqs x ON x.requisition_id=r.id AND x.organization_id=r.organization_id',
+            'rfqs' => " JOIN rfqs x ON x.requisition_id=r.id AND x.organization_id=r.organization_id AND LOWER(COALESCE(x.status_code,'')) NOT IN ('borrador','draft')",
             'quotes' => ' JOIN supplier_quotes x ON x.requisition_id=r.id AND x.organization_id=r.organization_id',
             'awards' => " JOIN awards x ON x.requisition_id=r.id AND x.organization_id=r.organization_id AND x.status_code='active' AND x.superseded_at IS NULL",
         ];
@@ -384,14 +423,22 @@ final class AnalyticsReadRepository
         if ($acc === []) {
             return ['suppliers' => [], 'active_suppliers' => 0, 'evaluated' => $evaluated];
         }
-        uasort($acc, static fn ($a, $b) => [$b['awards'], $b['quotes'], $b['rfqs']] <=> [$a['awards'], $a['quotes'], $a['rfqs']]);
-        $top = array_slice($acc, 0, 8, true);
-        $ids = array_keys($top);
+        // Ranking (22 dic 2026, «Proveedores con mayor actividad», top 5 en el Dashboard): puntaje = RFQ + 2 × ofertas + 3 × adjudicaciones.
+        unset($acc[0]); // sin proveedor (RFQ u oferta sin proveedor ligado): no entra al ranking
+        foreach ($acc as &$c) { $c['score'] = $c['rfqs'] + 2 * $c['quotes'] + 3 * $c['awards']; }
+        unset($c);
+        if ($acc === []) {
+            return ['suppliers' => [], 'active_suppliers' => 0, 'evaluated' => $evaluated];
+        }
+        $ids = array_keys($acc);
         $names = [];
         foreach ($this->rows('SELECT s.id,se.public_id,s.legal_name FROM suppliers s JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id'
             . ' WHERE s.organization_id=? AND s.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', [$org, ...$ids]) as $r) {
             $names[(int) $r['id']] = [$r['public_id'], $r['legal_name']];
         }
+        uksort($acc, static fn ($x, $y) => [$acc[$y]['score'], $acc[$y]['awards'], $acc[$y]['quotes'], $acc[$y]['rfqs']] <=> [$acc[$x]['score'], $acc[$x]['awards'], $acc[$x]['quotes'], $acc[$x]['rfqs']]
+            ?: strcmp(mb_strtolower($names[$x][1] ?? ''), mb_strtolower($names[$y][1] ?? '')));
+        $top = array_slice($acc, 0, 8, true);
         $out = [];
         foreach ($top as $id => $c) {
             $out[] = ['id' => $names[$id][0] ?? null, 'name' => $names[$id][1] ?? '—'] + $c;

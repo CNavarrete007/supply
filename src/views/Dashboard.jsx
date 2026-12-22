@@ -7,7 +7,7 @@ import { regKpis } from './recovery/model.mjs';
 import {
   P2P_STAGES, p2pFlowBars, p2pStatus, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
   nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, changeSummary, historyBased,
-  servicesSummary, s2cStages, supplierScore, s2cProgress, sourcingMap,
+  servicesSummary, s2cStages, s2cProgress, sourcingMap, funnelRows, supplierRanking,
 } from './dashboard/model.mjs';
 import { PRICE_MODES, SOURCING_MODES } from './recovery/historyModel.mjs';
 import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './clients/form.mjs';
@@ -36,12 +36,12 @@ const formatUtc = (value, en) => {
 };
 
 /* ---------- Piezas visuales del diseño ---------- */
-function Panel({ accent, title, subtitle, icon, iconBg = 'bg-purple-50 text-purple-600', className = '', children, right }) {
+function Panel({ accent, title, subtitle, icon, iconBg = 'bg-purple-50 text-purple-600', className = '', children, right, bigIcon = false }) {
   return <div className={`bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden flex flex-col ${className}`}>
     <div className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r ${accent}`} />
     <div className="flex items-center justify-between gap-3 mb-4">
       <div className="min-w-0"><h3 className="text-base font-black text-slate-900">{title}</h3>{subtitle && <p className="text-[11px] text-slate-400 font-medium">{subtitle}</p>}</div>
-      {right || (icon && <div className={`w-8 h-8 rounded-xl ${iconBg} flex items-center justify-center font-bold text-xs shrink-0`}>{icon}</div>)}
+      {right || (icon && <div className={`${bigIcon ? 'w-10 h-10 text-lg shadow-sm' : 'w-8 h-8 text-xs'} rounded-xl ${iconBg} flex items-center justify-center font-bold shrink-0`} aria-hidden={bigIcon || undefined}>{icon}</div>)}
     </div>
     <div className="flex-1">{children}</div>
   </div>;
@@ -146,7 +146,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const avg = useMemo(() => averageProgress(rows), [rows]);
   const prov = useMemo(() => regKpis(rows, day), [rows, day]);
   const hist = useMemo(() => historyBased(rows, 8), [rows]);
-  const money = useMemo(() => moneyByCurrency(data?.financial, { invoices: data?.invoices, service_fee: data?.service_fee?.by_currency }), [data]);
+  const money = useMemo(() => moneyByCurrency(data?.financial, { invoices: data?.invoices, service_fee: data?.service_fee?.by_currency, services: data?.services?.value }), [data]);
   const svc = useMemo(() => servicesSummary(data?.services), [data]);
   const s2c = useMemo(() => s2cStages(data?.services), [data]);
   const fee = data?.service_fee || null;
@@ -162,9 +162,11 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
     unmapped: ['text-slate-300', 'bg-slate-300', t('Sin etapa', 'No stage'), t('Desde historial o con cambio controlado: etapa pendiente de equivalencia.', 'History-based or controlled change: stage equivalence pending.')],
   };
   const map = sourcingMap(src, isEn); // «Mapa del abastecimiento» con cifras reales (22 dic 2026)
+  const funnel = funnelRows(data?.funnel, isEn); // «Embudo comercial» (22 dic 2026)
   const rep = data?.repeat || null;
   const poa = data?.po_amendments || null;
   const sup = data?.supplier_activity?.suppliers || [];
+  const ranking = supplierRanking(sup, 5); // «Proveedores con mayor actividad», top 5 (22 dic 2026)
   const n0 = x => (x === null || x === undefined ? DASH : formatCount(x));
   const label3 = (list, code, none) => { if (!code) return none; const k = policyCode(code, list) || code; const f = list.find(p => p[0] === k); return f ? (isEn ? (f[2] || f[1]) : f[1]) : code; };
   const modeItems = (rows, list) => (rows || []).map(x => ({ label: x.code ? (list.find(p => p[0] === x.code)?.[1] || x.code) : t('Sin tratamiento definido', 'No treatment defined'), n: x.n }));
@@ -364,33 +366,49 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </div>
       </div>
 
-      {/* 6. EMBUDO, VALOR Y PROVEEDORES */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Panel accent="from-purple-500 to-blue-600" title={t('Embudo comercial', 'Sales funnel')} subtitle={t('Requisiciones con cada documento generado en el abastecimiento', 'Requisitions with each document generated during procurement')} icon="📈">
-          <div className="space-y-3 pt-2"><HBar label={t('Requisiciones', 'Requisitions')} count={total} max={total} />{coverage.map(([k, label]) => <HBar key={k} label={label} count={Number(summary[k]) || 0} max={total} />)}</div>
+      {/* 6. EMBUDO, VALOR Y PROVEEDORES (22 dic 2026, imagen del original): documentos del abastecimiento (analytics → funnel),
+          importes por moneda con el selector MXN/USD (cotizaciones, Service Fee, OC, servicios y facturación) y ranking top 5 de
+          proveedores por puntaje de actividad (RFQ + 2 × ofertas + 3 × adjudicaciones). Tres columnas desde 1696 px (los importes
+          completos caben); de 1280 a 1695 px Embudo y Valor lado a lado y Proveedores a lo ancho; en pantallas menores, una columna. */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 min-[106rem]:grid-cols-3 gap-6">
+        <Panel accent="from-blue-600 via-purple-600 to-pink-500" title={t('Embudo comercial', 'Sales funnel')} subtitle={t('Documentos generados durante el abastecimiento.', 'Documents generated during procurement.')} icon="📈" bigIcon>
+          {funnel.rows.some(r => r.n !== null) ? <div data-testid="dash-funnel" className="space-y-3.5 pt-3">
+            {funnel.rows.map(r => <div key={r.key} data-testid="dash-funnel-row" data-key={r.key} data-value={r.n ?? ''} title={r.help} className="grid grid-cols-[minmax(0,42%)_1fr_2.5rem] items-center gap-3">
+              <span className="text-[11px] font-semibold text-slate-600 truncate">{r.label}</span>
+              <div className="bg-slate-100 h-2.5 rounded-full overflow-hidden"><div className="bg-gradient-to-r from-purple-600 to-blue-500 h-full rounded-full transition-all duration-500" style={{ width: `${funnel.max && r.n ? Math.max(2, r.n * 100 / funnel.max) : 0}%` }} /></div>
+              <span className="text-xs font-black text-slate-800 text-right tabular-nums">{r.n === null ? DASH : formatCount(r.n)}</span></div>)}
+          </div> : <Pending tall text={t('Sin documentos registrados.', 'No recorded documents.')} />}
         </Panel>
-        <Panel accent="from-blue-600 via-pink-500 to-purple-600" title={t('Valor económico integral', 'Comprehensive economic value')} subtitle={t('Presupuesto, cotización y OC por moneda (importes guardados)', 'Budget, quote and PO per currency (stored amounts)')} icon="💰" iconBg="bg-amber-50 text-amber-600"
-          right={money.currencies.length > 1 ? <select aria-label={t('Moneda', 'Currency')} value={cur} onChange={e => setCurrency(e.target.value)} className="border border-slate-200 rounded-lg text-xs p-1">{money.currencies.map(c => <option key={c}>{c}</option>)}</select> : null}>
+        <Panel accent="from-blue-600 via-purple-600 to-pink-500" title={t('Valor económico integral', 'Comprehensive economic value')} subtitle={t('Cotización, Service Fee, OC, servicios y facturación.', 'Quote, Service Fee, PO, services and invoicing.')}
+          right={<div className="flex items-center gap-2 shrink-0">
+            {money.currencies.length > 1 ? <select data-testid="dash-value-currency" aria-label={t('Moneda', 'Currency')} value={cur} onChange={e => setCurrency(e.target.value)} className="border border-slate-200 rounded-lg text-xs font-bold text-slate-700 px-2 py-1.5 bg-white">{money.currencies.map(c => <option key={c}>{c}</option>)}</select>
+              : cur ? <span data-testid="dash-value-currency" className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-600">{cur}</span> : null}
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-lg shadow-sm" aria-hidden="true">💰</div></div>}>
           {cur ? (() => {
-            const bars = [[t('Presupuesto', 'Budget'), m.budgets, 'from-teal-500 to-emerald-600'], [t('Cotizaciones', 'Quotes'), m.quotes, 'from-blue-600 to-indigo-600'], [t('OC', 'PO'), m.po, 'from-amber-500 to-orange-600'], [t('Service Fee', 'Service Fee'), m.fee, 'from-purple-500 to-pink-600'], [t('Facturación', 'Invoicing'), m.invoices, 'from-emerald-500 to-teal-600']];
-            const max = Math.max(1, ...bars.map(b => b[1]?.amount || 0));
-            return <div className="pt-6 pb-2 flex items-end justify-around gap-1.5 h-56">
-              {bars.map(([label, x, color]) => <div key={label} className="flex flex-col items-center flex-1 min-w-0"><span className="text-[10px] font-black text-slate-800 mb-1 truncate max-w-full" title={x ? formatAmount(x.amount, cur, activeLang) : DASH}>{x ? formatAmount(x.amount, cur, activeLang) : DASH}</span>
-                <div className="w-full bg-slate-50 rounded-2xl h-36 flex items-end justify-center p-1"><div className={`w-full bg-gradient-to-t ${color} rounded-xl transition-all duration-500`} style={{ height: `${x?.amount ? Math.max(4, x.amount * 100 / max) : 0}%` }} /></div>
-                <span className="text-[9px] font-bold text-slate-600 mt-2 text-center w-full truncate" title={label}>{label}</span></div>)}
+            const bars = [['quotes', t('Cotizaciones', 'Quotes'), m.quotes, 'from-blue-500 to-slate-800', t('Última versión de cada cotización al cliente.', 'Latest version of each client quote.')],
+              ['fee', t('Service Fee', 'Service Fee'), m.fee, 'from-purple-500 to-slate-800', t('Service Fee de la última versión de cada cotización al cliente.', 'Service Fee of the latest version of each client quote.')],
+              ['po', t('OC', 'PO'), m.po, 'from-orange-500 to-slate-800', t('Última versión de cada orden de compra a proveedor.', 'Latest version of each supplier purchase order.')],
+              ['services', t('Servicios', 'Services'), m.services, 'from-teal-500 to-slate-800', t('Precio de los Servicios Operativos no cancelados.', 'Price of non-cancelled operational services.')],
+              ['invoices', t('Facturación', 'Invoicing'), m.invoices, 'from-rose-500 to-slate-800', t('Facturas no canceladas ni eliminadas.', 'Invoices not cancelled or deleted.')]];
+            const max = Math.max(0, ...bars.map(b => b[2]?.amount || 0));
+            return <div data-testid="dash-value" className="pt-6 pb-1 flex items-end justify-around gap-2">
+              {bars.map(([key, label, x, color, help]) => { const amount = x?.amount || 0; return <div key={key} data-testid="dash-value-bar" data-key={key} data-value={amount} title={`${label}: ${help}${x ? ` ${t(`${formatCount(x.documents)} documento(s).`, `${formatCount(x.documents)} document(s).`)}` : ''}`} className="flex flex-col items-center flex-1 min-w-0">
+                <span className={`${formatAmount(amount, cur, activeLang).length > 12 ? 'text-[10px]' : 'text-[11px]'} font-black text-slate-900 mb-1.5 truncate max-w-full tabular-nums`}>{formatAmount(amount, cur, activeLang)}</span>
+                <div className="w-full h-36 flex items-end justify-center px-0.5"><div className={`w-full bg-gradient-to-b ${color} rounded-xl shadow-sm transition-all duration-500`} style={{ height: `${max && amount ? Math.max(4, amount * 100 / max) : 3}%` }} /></div>
+                <span className="text-[11px] font-bold text-slate-700 mt-2.5 text-center w-full truncate">{label}</span></div>; })}
             </div>;
           })() : <Pending tall text={t('Sin importes registrados.', 'No recorded amounts.')} />}
-          <p className="text-[10px] text-amber-700 mt-2">{t('Valores históricos sin conciliación financiera completa; no son ahorros, pagos ni ingresos. Service Fee: última versión de cada cotización al cliente. Facturación: facturas no canceladas de las requisiciones.', 'Historical amounts not fully reconciled; not savings, payments or revenue. Service Fee: latest version of each client quote. Invoicing: non-cancelled invoices of the requisitions.')}</p>
+          {data.services?.value_without_currency > 0 && <p data-testid="dash-value-nocurrency" className="text-[10px] text-slate-400 mt-2">{t(`${formatCount(data.services.value_without_currency)} servicio(s) sin moneda registrada no se suman en Servicios.`, `${formatCount(data.services.value_without_currency)} service(s) without a recorded currency are not added to Services.`)}</p>}
         </Panel>
-        <Panel accent="from-blue-500 to-indigo-600" title={t('Proveedores con mayor actividad', 'Most active suppliers')} subtitle={t('Participación por RFQ, ofertas y adjudicaciones', 'Participation via RFQ, bids, and awards')} icon="🏆" iconBg="bg-amber-50 text-amber-600">
-          {sup.length ? <div data-testid="dash-suppliers" className="space-y-2.5">
-            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 text-[9px] font-black uppercase tracking-wide text-slate-400 px-1"><span>{t('Proveedor', 'Supplier')}</span><span>RFQ</span><span>{t('Ofertas', 'Offers')}</span><span>{t('Adjud.', 'Awards')}</span></div>
-            {sup.map(x => { const max = Math.max(1, ...sup.map(supplierScore)); return <div key={x.id || x.name} className="space-y-1">
-              <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 items-center text-[11px] px-1"><span className="font-bold text-slate-700 truncate" title={x.name}>{x.name}</span><span className="tabular-nums w-7 text-right">{formatCount(x.rfqs)}</span><span className="tabular-nums w-9 text-right">{formatCount(x.quotes)}</span><span className="tabular-nums w-9 text-right font-black text-slate-900">{formatCount(x.awards)}</span></div>
-              <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full" style={{ width: `${supplierScore(x) * 100 / max}%` }} /></div>
-            </div>; })}
+        <Panel className="xl:col-span-2 min-[106rem]:col-span-1" accent="from-blue-600 via-purple-600 to-pink-500" title={t('Proveedores con mayor actividad', 'Most active suppliers')} subtitle={t('Participación por RFQ, ofertas y adjudicaciones.', 'Participation via RFQs, offers and awards.')} icon="🏆" iconBg="bg-amber-50 text-amber-600" bigIcon>
+          {ranking.length ? <div data-testid="dash-suppliers" className="space-y-2.5">
+            {ranking.map(x => <div key={x.id || x.name} data-testid="dash-supplier-row" data-rank={x.rank} data-score={x.score} className="flex items-center gap-3 p-3 rounded-2xl border border-slate-100 bg-gradient-to-r from-white to-slate-50/70 hover:shadow-sm transition-shadow">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-black flex items-center justify-center shadow-sm shrink-0">{x.rank}</div>
+              <div className="min-w-0 flex-1"><p className="text-[12px] font-black text-slate-900 uppercase truncate" title={x.name}>{x.name}</p>
+                <p className="text-[10px] font-medium text-slate-500 truncate">{t(`${formatCount(x.rfqs)} RFQ · ${formatCount(x.quotes)} oferta(s) · ${formatCount(x.awards)} adjudicación(es)`, `${formatCount(x.rfqs)} RFQ · ${formatCount(x.quotes)} offer(s) · ${formatCount(x.awards)} award(s)`)}</p></div>
+              <span className="text-lg font-black text-blue-600 tabular-nums shrink-0" title={t('Puntaje de actividad: RFQ + 2 × ofertas + 3 × adjudicaciones.', 'Activity score: RFQs + 2 × offers + 3 × awards.')}>{formatCount(x.score)}</span>
+            </div>)}
           </div> : <Pending tall text={t('Sin RFQ, ofertas ni adjudicaciones.', 'No RFQs, offers or awards.')} />}
-          <p className="text-[10px] text-slate-400 mt-2">{t(`${formatCount(data.supplier_activity?.active_suppliers)} proveedor(es) con actividad · ${formatCount(data.catalogs?.suppliers)} registrados en el catálogo.`, `${formatCount(data.supplier_activity?.active_suppliers)} active supplier(s) · ${formatCount(data.catalogs?.suppliers)} registered in the catalog.`)}</p>
         </Panel>
       </div>
 

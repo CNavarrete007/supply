@@ -69,10 +69,13 @@ try:
     # ---- Proveedores y RFQ ↔ /quotes/rfqs ----
     rfqs = pages('/api/v1/quotes/rfqs?')
     per = {}
-    for x in rfqs: per[x['supplier_id']] = per.get(x['supplier_id'], 0) + 1
+    # 22 dic 2026: RFQ emitidas (sin borradores) y orden por puntaje RFQ + 2 × ofertas + 3 × adjudicaciones (ranking del Dashboard).
+    for x in rfqs:
+        if fold(x.get('status')) not in ('borrador', 'draft'): per[x['supplier_id']] = per.get(x['supplier_id'], 0) + 1
     top = o['supplier_activity']['suppliers']
-    check('proveedores: RFQ por proveedor = RFQ registradas (/quotes/rfqs)', all(s['rfqs'] == per.get(s['id'], 0) for s in top), json.dumps(top)[:300])
-    check('proveedores: orden por adjudicadas, ofertas y RFQ; máximo 8', len(top) <= 8 and all((a['awards'], a['quotes'], a['rfqs']) >= (b['awards'], b['quotes'], b['rfqs']) for a, b in zip(top, top[1:])))
+    check('proveedores: RFQ por proveedor = RFQ emitidas (/quotes/rfqs sin borradores)', all(s['rfqs'] == per.get(s['id'], 0) for s in top), json.dumps(top)[:300])
+    check('proveedores: orden por puntaje (RFQ + 2 × ofertas + 3 × adjudicaciones); máximo 8', len(top) <= 8 and all(s['score'] == s['rfqs'] + 2 * s['quotes'] + 3 * s['awards'] for s in top)
+          and all((a['score'], a['awards'], a['quotes'], a['rfqs']) >= (b['score'], b['awards'], b['quotes'], b['rfqs']) for a, b in zip(top, top[1:])))
     sups = pages('/api/v1/catalogs/suppliers?')
     check('proveedores evaluados = proveedores del catálogo con calificación', o['supplier_activity']['evaluated'] == sum(1 for x in sups if x.get('rating') not in (None, '') and float(x['rating']) > 0), str(o['supplier_activity']['evaluated']))
     canc = lambda x: fold(x.get('legacy_status') or x.get('status')).startswith('cancel')

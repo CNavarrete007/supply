@@ -114,9 +114,32 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
 
     // ---- Proveedores, servicios, Service-to-Cash, Service Fee ----
     const sup = o.supplier_activity.suppliers;
+    // ---- Embudo comercial, Valor económico integral y ranking de proveedores (22 dic 2026) ----
+    const fnRows = await T('dash-funnel-row').evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()]));
+    const fnExp = [['rfqs', 'RFQ emitidas'], ['supplier_quotes', 'Ofertas recibidas'], ['customer_quotes', 'Cotizaciones al cliente'], ['approved', 'Aprobadas'], ['service_fee', 'Service Fee aplicable'],
+      ['purchase_orders', 'OC proveedor'], ['services_invoiced', 'Servicios facturados'], ['invoices', 'Facturas']].map(([k, l]) => [k, `${l} ${fc(o.funnel[k])}`]);
+    check('Embudo comercial: 8 documentos con los conteos de la base', JSON.stringify(fnRows) === JSON.stringify(fnExp), JSON.stringify(fnRows));
+    const fnMax = Math.max(...Object.values(o.funnel));
+    const fnW = await T('dash-funnel-row').evaluateAll(els => els.map(e => e.querySelector('[style]')?.style.width || ''));
+    check('Embudo comercial: el mayor llena la barra', !fnMax || fnW[Object.values(o.funnel).indexOf(fnMax)] === '100%', JSON.stringify(fnW));
+    const curSel = page.locator('select[data-testid=dash-value-currency]');
+    const curNow = (await curSel.count()) ? await curSel.inputValue() : (await T('dash-value-currency').count() ? flat(await T('dash-value-currency').innerText()) : '');
+    const amt = (rows, c, f = 'amount') => Number((rows || []).find(x => x.currency_code === c)?.[f] || 0);
+    const expV = { quotes: amt(o.financial.customer_quotes, curNow), fee: (o.service_fee.by_currency.find(x => x.currency_code === curNow && x.with_fee > 0)?.fee_amount) || 0, po: amt(o.financial.purchase_orders, curNow), services: amt(o.services.value, curNow), invoices: amt(o.invoices, curNow) };
+    const vb = await T('dash-value-bar').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value), e.innerText.replace(/\s+/g, ' ').trim()]));
+    check('Valor económico: Cotizaciones, Service Fee, OC, Servicios y Facturación de la moneda elegida', vb.map(x => x[0]).join() === 'quotes,fee,po,services,invoices' && vb.every(([k, v]) => Math.abs(v - expV[k]) < 0.005), `${curNow} ${JSON.stringify(vb)} · ${JSON.stringify(expV)}`);
+    if (await curSel.count()) {
+      const other = (await curSel.locator('option').allInnerTexts()).find(c => c !== curNow);
+      await curSel.selectOption(other); await page.waitForTimeout(300);
+      const vb2 = await T('dash-value-bar').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value)]));
+      check(`Valor económico: el selector de moneda cambia los importes (${other})`, Math.abs(vb2[0][1] - amt(o.financial.customer_quotes, other)) < 0.005 && Math.abs(vb2[2][1] - amt(o.financial.purchase_orders, other)) < 0.005, JSON.stringify(vb2));
+      await curSel.selectOption(curNow); await page.waitForTimeout(200);
+    } else check('Valor económico: una sola moneda (sin selector)', (o.financial.customer_quotes || []).length <= 1);
+    check('Valor económico: aviso de servicios sin moneda solo si los hay', o.services.value_without_currency > 0 ? flat(await T('dash-value-nocurrency').innerText()).startsWith(`${fc(o.services.value_without_currency)} servicio(s) sin moneda`) : await T('dash-value-nocurrency').count() === 0);
     if (sup.length) {
-      const st = flat(await T('dash-suppliers').innerText());
-      check('proveedores con mayor actividad: nombre, RFQ, ofertas y adjudicadas', sup.every(s => st.includes(`${s.name} ${fc(s.rfqs)} ${fc(s.quotes)} ${fc(s.awards)}`)), st.slice(0, 300));
+      const rk = await T('dash-supplier-row').evaluateAll(els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+      const rkExp = sup.slice(0, 5).map((s, i) => `${i + 1} ${s.name.toLocaleUpperCase('es-MX')} ${fc(s.rfqs)} RFQ · ${fc(s.quotes)} oferta(s) · ${fc(s.awards)} adjudicación(es) ${fc(s.score)}`);
+      check('Proveedores con mayor actividad: top 5 en orden con puntaje, RFQ, ofertas y adjudicaciones', JSON.stringify(rk) === JSON.stringify(rkExp), JSON.stringify(rk).slice(0, 400));
     } else check('proveedores con mayor actividad: estado vacío', body.includes('Sin RFQ, ofertas ni adjudicaciones.'));
     const ds = flat(await T('dash-services').innerText());
     check('panel Servicios Operativos: servicios, abiertos, ejecutados y facturados', ds.startsWith(`${fc(sv.total)} Servicios ${fc(sv.open)} Abiertos ${fc(sv.executed)} Ejecutados ${fc(sv.invoiced)} Facturados`), ds);

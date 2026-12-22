@@ -70,7 +70,7 @@ test('money per currency, documents, active catalogs, changes', () => {
     customer_quotes: [{ currency_code: 'MXN', amount: '80', documents: 3 }], purchase_orders: [] };
   const mm = moneyByCurrency(fin);
   assert.deepEqual(mm.currencies, ['MXN', 'USD']);
-  assert.deepEqual(mm.byCurrency.MXN, { budgets: { amount: 100, documents: 1 }, quotes: { amount: 80, documents: 3 }, po: null, invoices: null, fee: null });
+  assert.deepEqual(mm.byCurrency.MXN, { budgets: { amount: 100, documents: 1 }, quotes: { amount: 80, documents: 3 }, po: null, invoices: null, fee: null, services: null });
   assert.equal(documentsOf(fin, 'customer_quotes'), 3);
   assert.equal(activeCount({ statuses: [{ code: 'active', count: 8 }, { code: 'inactive', count: 3 }] }), 8);
   assert.equal(activeCount(null), null);
@@ -98,7 +98,7 @@ test('indicadores ampliados: facturas y Service Fee por moneda, servicios, Servi
   assert.equal(servicesSummary({ total: 0, money: [] }).currency, '');
   assert.deepEqual(s2cStages({ stage_names: ['Requisición', 'Autorización'], stages: [2, '1'] }), [{ name: 'Requisición', n: 2 }, { name: 'Autorización', n: 1 }]);
   assert.deepEqual(s2cStages(null), []);
-  assert.equal(supplierScore({ rfqs: 3, quotes: '2', awards: 1 }), 6);
+  assert.equal(supplierScore({ rfqs: 3, quotes: '2', awards: 1 }), 10); // RFQ + 2 × ofertas + 3 × adjudicaciones (22 dic 2026)
 });
 
 test('avance Service-to-Cash con la escala de 8 etapas de Procure-to-Pay', () => {
@@ -146,4 +146,25 @@ test('distribución Procure-to-Pay de 15 etapas y estado (22 dic 2026)', async (
   assert.equal(Math.round(st.parts.reduce((a, x) => a + x.p, 0)), 100);
   assert.equal(st.parts[2].off, 75);                 // 45 % + 30 % antes de factura/cierre
   assert.deepEqual(p2pStatus(null).parts.map(x => x.p), [0, 0, 0, 0]);
+});
+
+test('embudo comercial, servicios en el valor económico y ranking top 5 (22 dic 2026)', async () => {
+  const { FUNNEL_ROWS, funnelRows, supplierRanking, moneyByCurrency: mbc } = await import('../../src/views/dashboard/model.mjs');
+  assert.deepEqual(FUNNEL_ROWS.map(r => r[1]), ['RFQ emitidas', 'Ofertas recibidas', 'Cotizaciones al cliente', 'Aprobadas', 'Service Fee aplicable', 'OC proveedor', 'Servicios facturados', 'Facturas']);
+  const f = funnelRows({ rfqs: 56, supplier_quotes: '38', customer_quotes: 35, approved: 13, service_fee: 0, purchase_orders: 13, services_invoiced: 1, invoices: 1 });
+  assert.equal(f.max, 56);
+  assert.deepEqual(f.rows.map(r => r.n), [56, 38, 35, 13, 0, 13, 1, 1]);
+  assert.equal(funnelRows(null).max, 0);
+  assert.ok(funnelRows(null).rows.every(r => r.n === null));
+  assert.equal(funnelRows({}, true).rows[5].label, 'Supplier PO');
+  const mm = mbc({ customer_quotes: [{ currency_code: 'MXN', amount: '100', documents: 2 }] }, { services: [{ currency_code: 'MXN', amount: 12430, documents: 3 }, { currency_code: 'USD', amount: '50', documents: 1 }] });
+  assert.deepEqual(mm.currencies, ['MXN', 'USD']);
+  assert.deepEqual(mm.byCurrency.MXN.services, { amount: 12430, documents: 3 });
+  assert.equal(mm.byCurrency.USD.quotes, null);
+  const list = [{ name: 'A', rfqs: 6, quotes: 7, awards: 6, score: 38 }, { name: 'B', rfqs: 12, quotes: 5, awards: 4 }, { name: 'C', rfqs: 1, quotes: 0, awards: 0 },
+    { name: 'D', rfqs: 1, quotes: 0, awards: 0 }, { name: 'E', rfqs: 1, quotes: 0, awards: 0 }, { name: 'F', rfqs: 1, quotes: 0, awards: 0 }];
+  const r = supplierRanking(list);
+  assert.equal(r.length, 5);
+  assert.deepEqual(r.map(x => [x.rank, x.score]), [[1, 38], [2, 34], [3, 1], [4, 1], [5, 1]]);
+  assert.deepEqual(supplierRanking(null), []);
 });
