@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Inicio y Dashboard · tarjetas «Procure-to-Pay» y «Service-to-Cash» (22 dic 2026). SOLO LECTURA; apto para la base real.
+"""Inicio y Dashboard · tarjetas «Procure-to-Pay» y «Service-to-Cash», «Distribución Procure-to-Pay · 15 etapas» y «Estado
+Procure-to-Pay» (22 dic 2026). SOLO LECTURA; apto para la base real.
 GET /api/v1/analytics/overview → p2p (abiertos, vencidos, decisión del cliente, cerrados, avance ponderado) y services
 (activos, autorización pendiente, vencidos, facturados) contra OTRAS lecturas:
 - p2p ↔ Flujo del Proceso (GET /analytics/process-flow → p2p: total, abiertos, cerrados, pendientes del cliente, sin etapa);
@@ -49,6 +50,12 @@ try:
           [p['total'], p['open'], p['closed'], p['pending_client'], p['unmapped'], p['stage_count']] == [fp['total'], fp['open'], fp['closed'], fp['pending_client'], fp['unmapped'], len(fp['stage_names'])],
           f"dashboard {[p[k] for k in ['total', 'open', 'closed', 'pending_client', 'unmapped', 'stage_count']]} · flujo {[fp['total'], fp['open'], fp['closed'], fp['pending_client'], fp['unmapped'], len(fp['stage_names'])]}")
     check('p2p: cerrados = etapa «Factura y cierre» del flujo; decisión del cliente = etapa «Envío al cliente»', p['closed'] == fp['stages'][14] and p['pending_client'] == fp['stages'][9])
+    # ---- «Distribución Procure-to-Pay · 15 etapas» y «Estado Procure-to-Pay» (22 dic 2026) ----
+    check('distribución: 15 etapas con los mismos nombres y conteos que el Flujo del Proceso', len(p['stages']) == 15 and p['stages'] == fp['stages'] and p['stage_names'] == fp['stage_names'],
+          f"{p['stages']} · {fp['stages']}")
+    check('distribución: suma de las 15 etapas = total − sin etapa', sum(p['stages']) == p['total'] - p['unmapped'])
+    check('estado: en tiempo + vencidos + factura/cierre + sin etapa = total', p['on_time'] + p['overdue'] + p['closed'] + p['unmapped'] == p['total'])
+    check('estado: vencidos ≤ procesos en las etapas 1 a 13 (antes de la entrega)', p['overdue'] <= sum(p['stages'][:13]))
 
     rows = get('/api/v1/recovery/matrix')['items']
     if SQLQ:
@@ -83,12 +90,13 @@ try:
 
     # ---- Filtros ----
     far = get('/api/v1/analytics/overview?from=2099-01-01&to=2099-12-31')
-    check('periodo sin registros: ambas tarjetas en cero y sin avance', all(far['p2p'][k] == 0 for k in ['total', 'open', 'overdue', 'pending_client', 'closed']) and far['p2p']['progress'] is None
+    check('periodo sin registros: ambas tarjetas en cero y sin avance', all(far['p2p'][k] == 0 for k in ['total', 'open', 'overdue', 'on_time', 'pending_client', 'closed']) and far['p2p']['progress'] is None and sum(far['p2p']['stages']) == 0
           and all(far['services'][k] == 0 for k in ['total', 'open', 'overdue', 'pending_auth', 'invoiced']))
     tops = o.get('top_clients') or []
     if tops:
         one = get('/api/v1/analytics/overview?client=' + urllib.parse.quote(tops[0]['id']))
-        check('filtro de cliente: p2p y servicios ≤ el total', all(one['p2p'][k] <= p[k] for k in ['total', 'open', 'overdue', 'closed']) and one['services']['total'] <= sv['total'])
+        check('filtro de cliente: p2p y servicios ≤ el total', all(one['p2p'][k] <= p[k] for k in ['total', 'open', 'overdue', 'on_time', 'closed']) and one['services']['total'] <= sv['total']
+              and all(a <= b for a, b in zip(one['p2p']['stages'], p['stages'])))
     check('sin ids internos en los bloques', not re.search(r'"(id|db_id|requisition_id)"', json.dumps([p, {k: v for k, v in sv.items() if k != 'money'}])))
 finally:
     logout(adm)

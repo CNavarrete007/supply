@@ -5,7 +5,7 @@ import { listCatalog } from '../catalogApi';
 import { request as recoveryRequest } from './recovery/api';
 import { regKpis } from './recovery/model.mjs';
 import {
-  P2P_STAGES, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
+  P2P_STAGES, p2pFlowBars, p2pStatus, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
   nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, changeSummary, historyBased,
   servicesSummary, s2cStages, supplierScore, s2cProgress, sourcingMap,
 } from './dashboard/model.mjs';
@@ -153,6 +153,14 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const src = data?.sourcing || null;
   const p2p = data?.p2p || null; // tarjeta Procure-to-Pay (22 dic 2026)
   const s2cSrc = data?.services || null; // tarjeta Service-to-Cash (22 dic 2026)
+  const p2pBars = p2pFlowBars(p2p, isEn); // «Distribución Procure-to-Pay · 15 etapas» (22 dic 2026)
+  const p2pState = p2pStatus(p2p); // «Estado Procure-to-Pay» (22 dic 2026)
+  const P2P_STATUS_STYLE = {
+    on_time: ['text-blue-600', 'bg-blue-600', t('Abiertos en tiempo', 'Open on time'), t('Sin factura y con fecha requerida vigente o sin fecha.', 'Without an invoice and with a current or empty required date.')],
+    overdue: ['text-rose-600', 'bg-rose-600', t('Vencidos', 'Overdue'), t('Fecha requerida anterior a hoy y sin entrega al cliente.', 'Required date before today and not delivered to the client.')],
+    closed: ['text-emerald-500', 'bg-emerald-500', t('Factura/cierre', 'Invoice/closing'), t('Con factura registrada.', 'With a recorded invoice.')],
+    unmapped: ['text-slate-300', 'bg-slate-300', t('Sin etapa', 'No stage'), t('Desde historial o con cambio controlado: etapa pendiente de equivalencia.', 'History-based or controlled change: stage equivalence pending.')],
+  };
   const map = sourcingMap(src, isEn); // «Mapa del abastecimiento» con cifras reales (22 dic 2026)
   const rep = data?.repeat || null;
   const poa = data?.po_amendments || null;
@@ -166,14 +174,10 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const cur = money.currencies.includes(currency) ? currency : money.currencies[0] || '';
   const m = money.byCurrency[cur] || {};
   const maxMonth = Math.max(1, ...(data?.monthly || []).map(row => Number(row.requisitions) || 0));
-  const maxStage = Math.max(1, ...stages.counts);
   const topStage = stages.counts.reduce((best, n, i) => (n > best.n ? { n, i } : best), { n: 0, i: -1 });
   const stageName = i => (i >= 0 ? (isEn ? P2P_STAGES[i][1] : P2P_STAGES[i][0]) : DASH);
   const opsReady = !ops.loading && !ops.error;
   const v = (value, ready = opsReady) => (ready ? formatCount(value) : DASH);
-  const known = status.onTime + status.overdue + status.closed;
-  const donut = [[status.onTime, 'text-blue-600'], [status.overdue, 'text-rose-500'], [status.closed, 'text-emerald-500']]
-    .reduce((acc, [n, cls]) => { const p = known ? n * 100 / known : 0; acc.items.push({ p, off: acc.off, cls }); acc.off += p; return acc; }, { off: 0, items: [] }).items;
   const coverage = [
     ['with_rfq', t('Con RFQ', 'With RFQ')], ['with_supplier_quote', t('Con oferta de proveedor', 'With supplier offer')],
     ['with_customer_quote', t('Con cotización al cliente', 'With client quote')], ['with_purchase_order', t('Con orden de compra', 'With purchase order')],
@@ -320,44 +324,42 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </div>)}
       </div>
 
-      {/* 5. SECCIÓN DE GRÁFICAS PROCURE-TO-PAY */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden flex flex-col justify-between">
+      {/* 5. SECCIÓN DE GRÁFICAS PROCURE-TO-PAY (22 dic 2026, imagen del original): 15 etapas del Flujo del Proceso y estado
+          abiertos/vencidos/cerrados, con los conteos del servidor (analytics → p2p; mismo alcance que la tarjeta Procure-to-Pay).
+          Lado a lado desde 1400 px; en pantallas menores «Estado» va debajo para que las 15 barras quepan sin desplazamiento. */}
+      <div className="grid grid-cols-1 min-[87.5rem]:grid-cols-12 gap-6">
+        <div data-testid="dash-p2p-distribution" className="min-[87.5rem]:col-span-8 bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden flex flex-col justify-between">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-purple-600 to-rose-500" />
-          <div className="flex items-center justify-between mb-2 gap-3"><div><h3 className="text-base font-black text-slate-900">{t(`Distribución Procure-to-Pay · ${P2P_STAGES.length} etapas`, `Procure-to-Pay Distribution · ${P2P_STAGES.length} stages`)}</h3>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">{t('Etapa actual de cada requisición, según la regla de 8 etapas del proceso original.', 'Current stage of each requisition, based on the original process 8-stage rule.')}</p></div>
-            <span className="px-3 py-1 bg-blue-50 text-blue-700 font-extrabold text-[11px] rounded-full border border-blue-100 shrink-0">{v(stages.total)} {t('procesos P2P', 'P2P processes')}</span></div>
-          <SourceState state={ops} t={t} />
-          {opsReady && <>
-            <div className="pt-8 pb-4 flex items-end justify-between gap-1 sm:gap-2 overflow-x-auto min-h-[220px]">
-              {P2P_STAGES.map(([es, en, color], i) => <div key={es} className="flex flex-col items-center group flex-1 min-w-[48px]">
-                <span className="text-xs font-black text-slate-900 mb-2">{formatCount(stages.counts[i])}</span>
-                <div className="w-full bg-slate-100 rounded-2xl h-36 flex items-end p-1"><div className={`w-full ${color} rounded-xl transition-all duration-500 group-hover:brightness-110`} style={{ height: `${stages.counts[i] ? Math.max(stages.counts[i] * 100 / maxStage, 8) : 0}%` }} /></div>
-                <div className="mt-3 flex flex-col items-center gap-1 h-12"><div className={`w-5 h-5 rounded-full ${color} text-white text-[10px] font-extrabold flex items-center justify-center shadow-xs`}>{i + 1}</div><span className="text-[10px] font-bold text-slate-700 text-center leading-tight max-w-[78px] line-clamp-2">{isEn ? en : es}</span></div>
-              </div>)}
-            </div>
-            {stages.unknown > 0 && <p className="text-[10px] text-slate-400">{t(`${formatCount(stages.unknown)} requisición(es) desde historial o con cambio controlado: etapa pendiente de equivalencia.`, `${formatCount(stages.unknown)} history-based or controlled-change requisition(s): stage equivalence pending.`)}</p>}
-          </>}
+          <div className="flex items-center justify-between mb-2 gap-3"><div><h3 className="text-base font-black text-slate-900">{t(`Distribución Procure-to-Pay · ${p2p?.stage_count ?? 15} etapas`, `Procure-to-Pay Distribution · ${p2p?.stage_count ?? 15} stages`)}</h3>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">{t('Incluye estrategia y lotificación por partida antes de las RFQ a proveedores.', 'Includes strategy and lot planning by line item before supplier RFQs.')}</p></div>
+            <span data-testid="dash-p2p-distribution-badge" className="px-3 py-1 bg-blue-50 text-blue-700 font-extrabold text-[11px] rounded-full border border-blue-100 shrink-0">{n0(p2p?.total)} {t('procesos P2P', 'P2P processes')}</span></div>
+          <div className="pt-6 pb-2 flex items-end justify-between gap-1 sm:gap-1.5 overflow-x-auto">
+            {p2pBars.map(b => <div key={b.i} data-testid="dash-p2p-stage" data-index={b.i} data-value={b.known ? b.n : ''} title={`${b.i + 1}. ${b.name}: ${b.known ? formatCount(b.n) : DASH}`} className="flex flex-col items-center group flex-1 basis-0 min-w-[30px]">
+              <span className="text-xs font-black text-slate-900 mb-1.5 tabular-nums">{b.known ? formatCount(b.n) : DASH}</span>
+              <div className="w-full h-40 flex items-end px-0.5"><div className={`w-full bg-gradient-to-b ${b.color} rounded-lg shadow-sm transition-all duration-500 group-hover:brightness-110`} style={{ height: `${b.height}%` }} /></div>
+              <div className="mt-2.5 flex flex-col items-center gap-1 min-h-[44px] w-full"><div className={`w-6 h-6 rounded-full bg-gradient-to-b ${b.color} text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm ring-2 ring-white`}>{b.i + 1}</div><span className="text-[9px] xl:text-[9.5px] font-bold text-slate-700 text-center leading-tight hyphens-manual break-normal w-full">{b.label}</span></div>
+            </div>)}
+          </div>
+          {p2p?.unmapped > 0 && <p data-testid="dash-p2p-unmapped" className="text-[10px] text-slate-400">{t(`${formatCount(p2p.unmapped)} requisición(es) desde historial o con cambio controlado: etapa pendiente de equivalencia.`, `${formatCount(p2p.unmapped)} history-based or controlled-change requisition(s): stage equivalence pending.`)}</p>}
         </div>
-        <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden flex flex-col justify-between">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-rose-500" />
+        <div data-testid="dash-p2p-status" className="min-[87.5rem]:col-span-4 bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden flex flex-col justify-between">
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-purple-600 to-rose-500" />
           <div className="space-y-6">
-            <div className="flex items-center justify-between"><div><h3 className="text-base font-black text-slate-900">{t('Estado Procure-to-Pay', 'Procure-to-Pay Status')}</h3><p className="text-xs text-slate-500 font-medium mt-0.5">{t('Abiertos, vencidos y cerrados.', 'Open, overdue and closed.')}</p></div>
-              <div className="w-8 h-8 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center"><Target className="w-4 h-4" /></div></div>
-            <SourceState state={ops} t={t} />
-            {opsReady && <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center justify-between gap-6 py-2">
-              <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
+            <div className="flex items-start justify-between gap-3"><div><h3 className="text-base font-black text-slate-900">{t('Estado Procure-to-Pay', 'Procure-to-Pay Status')}</h3>
+              <p data-testid="dash-p2p-status-subtitle" className="text-xs text-slate-500 font-medium mt-0.5" title={t(`Abiertos en tiempo y vencidos: requisiciones en las ${p2pState.openStages} etapas anteriores a «Factura y cierre». Factura/cierre: con factura registrada.`, `Open on time and overdue: requisitions in the ${p2pState.openStages} stages before «Invoice and closing». Invoice/closing: with a recorded invoice.`)}>{t(`Abiertos, vencidos y cerrados en las ${p2pState.openStages} etapas.`, `Open, overdue and closed across the ${p2pState.openStages} stages.`)}</p></div>
+              <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center shrink-0"><Target className="w-5 h-5" /></div></div>
+            <div className="flex flex-col sm:flex-row min-[87.5rem]:flex-col 2xl:flex-row items-center justify-center 2xl:justify-between gap-6 min-[87.5rem]:gap-4 2xl:gap-6 py-2">
+              <div className="relative w-32 h-32 2xl:w-36 2xl:h-36 flex items-center justify-center shrink-0">
                 <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
                   <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="4.5" className="text-slate-100" stroke="currentColor" />
-                  {donut.map((s, i) => s.p > 0 && <circle key={i} cx="18" cy="18" r="15.9155" fill="none" strokeWidth="4.5" className={s.cls} stroke="currentColor" strokeDasharray={`${s.p} ${100 - s.p}`} strokeDashoffset={-s.off} />)}
+                  {p2pState.parts.map(s => s.p > 0 && <circle key={s.key} cx="18" cy="18" r="15.9155" fill="none" strokeWidth="4.5" className={P2P_STATUS_STYLE[s.key][0]} stroke="currentColor" strokeDasharray={`${s.p} ${100 - s.p}`} strokeDashoffset={-s.off} />)}
                 </svg>
-                <div className="absolute flex flex-col items-center justify-center text-center"><span className="text-2xl font-black text-slate-900 leading-none">{formatCount(known)}</span><span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-tight mt-0.5">PROCURE-TO-PAY</span></div>
+                <div className="absolute flex flex-col items-center justify-center text-center"><span data-testid="dash-p2p-status-total" className="text-2xl font-black text-slate-900 leading-none">{n0(p2p?.total)}</span><span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-tight mt-0.5">PROCURE-TO-PAY</span></div>
               </div>
-              <div className="w-full space-y-2">
-                {[[t('Abiertos en tiempo', 'Open on time'), status.onTime, 'bg-blue-600'], [t('Vencidos', 'Overdue'), status.overdue, 'bg-rose-500'], [t('Factura/cierre', 'Invoice/closing'), status.closed, 'bg-emerald-500']].map(([label, n, dot]) =>
-                  <div key={label} className="flex items-center justify-between p-2.5 bg-slate-50/80 rounded-xl border border-slate-100"><div className="flex items-center gap-2"><span className={`w-2.5 h-2.5 rounded-full ${dot} inline-block`} /><span className="text-xs font-bold text-slate-700">{label}</span></div><span className="text-xs font-black text-slate-900">{formatCount(n)}</span></div>)}
+              <div className="w-full sm:max-w-sm 2xl:max-w-none space-y-2">
+                {p2pState.parts.filter(s => s.key !== 'unmapped' || s.n > 0).map(s => <div key={s.key} data-testid="dash-p2p-status-row" data-key={s.key} data-value={p2p ? s.n : ''} title={P2P_STATUS_STYLE[s.key][3]} className="flex items-center justify-between gap-2 p-2.5 bg-slate-50/80 rounded-xl border border-slate-100"><div className="flex items-center gap-2"><span className={`w-2.5 h-2.5 rounded-full ${P2P_STATUS_STYLE[s.key][1]} inline-block`} /><span className="text-[11px] 2xl:text-xs font-bold text-slate-700 whitespace-nowrap">{P2P_STATUS_STYLE[s.key][2]}</span></div><span className="text-xs font-black text-slate-900 tabular-nums">{n0(p2p ? s.n : null)}</span></div>)}
               </div>
-            </div>}
+            </div>
           </div>
         </div>
       </div>

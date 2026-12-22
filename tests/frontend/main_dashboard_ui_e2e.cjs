@@ -43,7 +43,7 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     await T('dash-services').waitFor({ timeout: 20000 });
     const body = flat(await page.locator('main').innerText());
     check('sin detalles técnicos (pastillas «MariaDB» y «R3 · MariaDB», Apps Script, «en el servidor») · 21 dic 2026', !/MariaDB|Apps Script|R3 ·|en el servidor/.test(body)
-      && body.includes('según la regla de 8 etapas del proceso original'), (body.match(/.{40}(MariaDB|Apps Script|R3 ·|en el servidor).{40}/) || [''])[0]);
+      && body.includes('Incluye estrategia y lotificación por partida antes de las RFQ a proveedores.'), (body.match(/.{40}(MariaDB|Apps Script|R3 ·|en el servidor).{40}/) || [''])[0]);
     check('ya no hay tarjetas con «Pendiente de integración» (salvo pagos)', !/Pendiente de integraci[oó]n/.test(body.replace(/estatus de pago de cada factura está pendiente de integración/i, '')) && body.includes('Pagadas · sin registro de pagos'), (body.match(/.{60}Pendiente de integraci.{40}/) || [''])[0]);
 
     // ---- Tarjetas superiores ----
@@ -69,6 +69,17 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     check('Service-to-Cash: encabezado «Servicios Operativos · 8 etapas» y servicios', flat(await T('dash-s2c-subtitle').innerText()) === `Servicios Operativos · ${sv2.stage_names.length} etapas` && flat(await T('dash-s2c-badge').innerText()) === `${fc(sv2.total)} servicio(s)`);
     check('Service-to-Cash: Activos, Autorización pendiente, Vencidos y Facturados de la base', JSON.stringify(await kp('s2c')) === JSON.stringify([['open', `${fc(sv2.open)} Activos`], ['pending_auth', `${fc(sv2.pending_auth)} Autorización pendiente`], ['overdue', `${fc(sv2.overdue)} Vencidos`], ['invoiced', `${fc(sv2.invoiced)} Facturados`]]), JSON.stringify(await kp('s2c')));
     check('Service-to-Cash: avance ponderado = escala de 8 etapas', flat(await T('dash-s2c-progress').innerText()) === (s2cPct === null ? '—' : `${s2cPct}%`));
+    // ---- «Distribución Procure-to-Pay · 15 etapas» y «Estado Procure-to-Pay» (22 dic 2026) ----
+    const dist = flat(await T('dash-p2p-distribution').innerText()).replace(/\u00AD/g, '');
+    check('Distribución: título «15 etapas» y procesos P2P', dist.startsWith(`Distribución Procure-to-Pay · ${p2p.stage_count} etapas`) && flat(await T('dash-p2p-distribution-badge').innerText()) === `${fc(p2p.total)} procesos P2P`, dist.slice(0, 120));
+    const p2pBars = await T('dash-p2p-stage').evaluateAll(els => els.map(e => [Number(e.dataset.index), e.dataset.value, e.getAttribute('title')]));
+    check('Distribución: 15 barras con los conteos de la base y el nombre completo de cada etapa', p2pBars.length === 15 && p2pBars.every(([i, val, title]) => val === String(p2p.stages[i]) && title.startsWith(`${i + 1}. ${p2p.stage_names[i]}: `)), JSON.stringify(p2pBars.map(b => b[1])));
+    check('Distribución: etiquetas en orden (Solicitud → Factura, con Estrategia en 3)', ['Solicitud', 'Validación', 'Estrategia', 'RFQ', 'Ofertas', 'Comparativo', 'Cotización', 'Revisión', 'Autorización', 'Envío', 'Decisión', 'OC', 'Recepción', 'Entrega', 'Factura'].every((l, i) => dist.includes(`${i + 1} ${l}`)), dist);
+    check('Distribución: aviso de requisiciones sin etapa solo si las hay', p2p.unmapped > 0 ? flat(await T('dash-p2p-unmapped').innerText()).startsWith(`${fc(p2p.unmapped)} requisición(es)`) : await T('dash-p2p-unmapped').count() === 0);
+    check('Estado: «Abiertos, vencidos y cerrados en las 14 etapas.» y total al centro', flat(await T('dash-p2p-status-subtitle').innerText()) === `Abiertos, vencidos y cerrados en las ${p2p.stage_count - 1} etapas.` && flat(await T('dash-p2p-status-total').innerText()) === fc(p2p.total));
+    const srows = await T('dash-p2p-status-row').evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()]));
+    const expRows = [['on_time', `Abiertos en tiempo ${fc(p2p.on_time)}`], ['overdue', `Vencidos ${fc(p2p.overdue)}`], ['closed', `Factura/cierre ${fc(p2p.closed)}`]].concat(p2p.unmapped > 0 ? [['unmapped', `Sin etapa ${fc(p2p.unmapped)}`]] : []);
+    check('Estado: Abiertos en tiempo, Vencidos, Factura/cierre (y Sin etapa) de la base', JSON.stringify(srows) === JSON.stringify(expRows), JSON.stringify(srows));
     check('Avance del ciclo · Procure-to-Pay = avance de la tarjeta', p2p.progress === null || top.includes(`Procure-to-Pay ${p2p.progress}%`));
     check('la nota de referencia del mapa se reemplazó por las cifras reales (22 dic 2026)', !top.includes('Mapa de referencia del proceso'));
     // ---- Abastecimiento por lotes ----

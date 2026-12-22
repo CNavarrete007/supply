@@ -12,6 +12,49 @@ export const P2P_STAGES = [
   ['Entrega y aceptación', 'Delivery & acceptance', 'bg-emerald-600'],
   ['Factura', 'Invoice', 'bg-rose-600'],
 ];
+/** «Distribución Procure-to-Pay · 15 etapas» (22 dic 2026, imagen del original): etiqueta corta y color de cada una de las 15
+ *  etapas del Flujo del Proceso (los nombres completos y los conteos llegan del servidor en analytics → p2p). Las etiquetas
+ *  llevan guion suave (\u00AD): en pantallas angostas se parten en dos renglones en vez de encimarse. */
+export const P2P_FLOW_BARS = [
+  ['Soli\u00ADcitud', 'Request', 'from-blue-500 to-blue-700'],
+  ['Valida\u00ADción', 'Valida\u00ADtion', 'from-cyan-600 to-cyan-800'],
+  ['Estra\u00ADtegia', 'Stra\u00ADtegy', 'from-indigo-500 to-indigo-700'],
+  ['RFQ', 'RFQ', 'from-violet-500 to-purple-700'],
+  ['Ofer\u00ADtas', 'Offers', 'from-blue-500 to-indigo-700'],
+  ['Compa\u00ADrativo', 'Compa\u00ADrison', 'from-pink-500 to-rose-700'],
+  ['Cotiza\u00ADción', 'Quote', 'from-fuchsia-500 to-purple-700'],
+  ['Revi\u00ADsión', 'Review', 'from-violet-500 to-violet-700'],
+  ['Autori\u00ADzación', 'Appro\u00ADval', 'from-purple-600 to-violet-800'],
+  ['Envío', 'Sending', 'from-emerald-600 to-emerald-800'],
+  ['Deci\u00ADsión', 'Deci\u00ADsion', 'from-emerald-500 to-emerald-700'],
+  ['OC', 'PO', 'from-orange-500 to-orange-700'],
+  ['Recep\u00ADción', 'Receipt', 'from-teal-500 to-teal-700'],
+  ['Entre\u00ADga', 'Deli\u00ADvery', 'from-slate-600 to-slate-800'],
+  ['Factu\u00ADra', 'Invoice', 'from-rose-600 to-rose-800'],
+];
+
+/** Barras de la distribución P2P: altura con escala de raíz cuadrada (como el original, para que las etapas pequeñas se lean
+ *  junto a una muy grande; el número exacto va sobre cada barra); mínimo 10 % si hay procesos y 3 % si la etapa está en cero. */
+export function p2pFlowBars(p2p, en = false) {
+  const counts = Array.isArray(p2p?.stages) ? p2p.stages.map(n => Number(n) || 0) : [];
+  const max = Math.max(0, ...counts);
+  return P2P_FLOW_BARS.map(([es, eng, color], i) => {
+    const n = counts[i] ?? null;
+    return { i, label: en ? eng : es, name: p2p?.stage_names?.[i] || es.replace(/\u00AD/g, ''), color, n, known: n !== null,
+      height: n ? Math.max(10, Math.round(Math.sqrt(n / max) * 100)) : 3 };
+  });
+}
+
+/** «Estado Procure-to-Pay»: segmentos de la dona (en tiempo, vencidos, factura/cierre y, si hay, sin etapa) sobre el total. */
+export function p2pStatus(p2p) {
+  const total = Number(p2p?.total) || 0;
+  const parts = [['on_time', p2p?.on_time], ['overdue', p2p?.overdue], ['closed', p2p?.closed], ['unmapped', p2p?.unmapped]]
+    .map(([key, n]) => ({ key, n: Number(n) || 0 }));
+  let off = 0;
+  for (const x of parts) { x.p = total ? x.n * 100 / total : 0; x.off = off; off += x.p; }
+  return { total, parts, openStages: Math.max(0, (Number(p2p?.stage_count) || 15) - 1) };
+}
+
 export const DELIVERED_STAGE = 6; // 'Entrega y aceptación'
 export const INVOICE_STAGE = 7;   // 'Factura'
 

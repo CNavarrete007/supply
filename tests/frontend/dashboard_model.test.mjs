@@ -124,3 +124,26 @@ test('mapa del abastecimiento: 6 barras, ancho relativo al mayor y resumen (22 d
   assert.equal(zero.max, 0); assert.ok(zero.bars.every(b => b.pct === 0));
   assert.deepEqual(sourcingMap({ controlled_items: -3, active_lots: '4', items_with_rfq: 'x' }).bars.slice(0, 3).map(b => b.n), [0, 4, 0], 'valores inválidos o negativos cuentan como 0');
 });
+
+test('distribución Procure-to-Pay de 15 etapas y estado (22 dic 2026)', async () => {
+  const { P2P_FLOW_BARS, p2pFlowBars, p2pStatus } = await import('../../src/views/dashboard/model.mjs');
+  assert.equal(P2P_FLOW_BARS.length, 15);
+  const p2p = { total: 20, on_time: 9, overdue: 6, closed: 3, unmapped: 2, stage_count: 15,
+    stage_names: Array.from({ length: 15 }, (_, i) => `Etapa ${i + 1}`), stages: [9, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 4] };
+  const bars = p2pFlowBars(p2p);
+  assert.equal(bars.length, 15);
+  assert.deepEqual(bars.map(b => b.n), p2p.stages);
+  assert.equal(bars[0].height, 100);                 // la mayor llena la barra
+  assert.equal(bars[1].height, 3);                   // etapa en cero: barra mínima
+  assert.ok(bars[6].height >= 10 && bars[6].height < bars[2].height && bars[2].height < bars[14].height, JSON.stringify(bars.map(b => b.height)));
+  assert.equal(bars[2].label.replace(/\u00AD/g, ''), 'Estrategia');  // la etapa 3 es «Estrategia y lotificación por partida»
+  assert.equal(bars[14].name, 'Etapa 15');
+  assert.equal(p2pFlowBars(p2p, true)[11].label, 'PO');
+  assert.ok(p2pFlowBars(null).every(b => b.n === null && !b.known));
+  const st = p2pStatus(p2p);
+  assert.equal(st.total, 20); assert.equal(st.openStages, 14);
+  assert.deepEqual(st.parts.map(x => [x.key, x.n]), [['on_time', 9], ['overdue', 6], ['closed', 3], ['unmapped', 2]]);
+  assert.equal(Math.round(st.parts.reduce((a, x) => a + x.p, 0)), 100);
+  assert.equal(st.parts[2].off, 75);                 // 45 % + 30 % antes de factura/cierre
+  assert.deepEqual(p2pStatus(null).parts.map(x => x.p), [0, 0, 0, 0]);
+});

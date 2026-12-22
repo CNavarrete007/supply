@@ -122,6 +122,31 @@ final class ProcessFlowReadRepository
         return $quoteStage;
     }
 
+    /** Etapa de 15 (índice 0 a 14) a partir del grupo de la política de 8 y los documentos de la requisición. */
+    private static function fineStage(int $g, int $id, int $lots, array $maps, array $quoteStage): int
+    {
+        return match ($g) {
+            0 => 0,
+            1 => $lots > 0 ? 2 : 1,
+            2 => !empty($maps['supplier_quotes'][$id]) ? 4 : 3,
+            3 => $quoteStage[$id]['stage'] ?? 5,
+            default => $g + 7,
+        };
+    }
+
+    /** Lotes del último plan de abastecimiento de cada requisición (id interno → número de lotes). */
+    private function latestPlanLots(int $org): array
+    {
+        $out = [];
+        foreach ($this->rows('SELECT sp.requisition_id,COUNT(sl.id) AS lots FROM sourcing_plans sp
+            JOIN sourcing_lots sl ON sl.organization_id=sp.organization_id AND sl.sourcing_plan_id=sp.id
+            WHERE sp.organization_id=? AND NOT EXISTS (SELECT 1 FROM sourcing_plans np WHERE np.organization_id=sp.organization_id AND np.requisition_id=sp.requisition_id AND np.version_number>sp.version_number)
+            GROUP BY sp.requisition_id', [$org]) as $x) {
+            $out[(int) $x['requisition_id']] = (int) $x['lots'];
+        }
+        return $out;
+    }
+
     /** «Hoy» en la zona horaria de la organización (Configuración; America/Mexico_City si no hay una válida). */
     public function businessToday(int $org): string
     {
@@ -142,13 +167,18 @@ final class ProcessFlowReadRepository
      * que «Pendientes cliente» del Flujo del Proceso); vencidos = con etapa antes de «Entrega consolidada al cliente» y fecha
      * requerida anterior a hoy (zona de la organización; misma regla de vencido del Dashboard); avance ponderado = promedio del
      * avance de la política de 8 etapas (RequisitionRecoveryRepository::PROGRESS) de los que tienen etapa. Solo SELECT.
+     * Gráficas «Distribución Procure-to-Pay · 15 etapas» y «Estado Procure-to-Pay» (22 dic 2026): stages = conteo por cada una de
+     * las 15 etapas (misma regla que la pestaña Procure-to-Pay del Flujo del Proceso); on_time = con etapa, sin factura y sin vencer
+     * (on_time + overdue + closed + unmapped = total).
      */
     public function p2pSummary(int $org, array $filter = []): array
     {
         $maps = $this->associations($org);
         $quoteStage = $this->quoteStages($org);
         $today = $this->businessToday($org);
-        $out = ['total' => 0, 'open' => 0, 'overdue' => 0, 'pending_client' => 0, 'closed' => 0, 'unmapped' => 0, 'progress' => null, 'stage_count' => count(self::P2P_STAGES), 'today' => $today];
+        $lots = $this->latestPlanLots($org);
+        $out = ['total' => 0, 'open' => 0, 'overdue' => 0, 'on_time' => 0, 'pending_client' => 0, 'closed' => 0, 'unmapped' => 0, 'progress' => null,
+            'stage_count' => count(self::P2P_STAGES), 'stage_names' => self::P2P_STAGES, 'stages' => array_fill(0, count(self::P2P_STAGES), 0), 'today' => $today];
         $sum = 0;
         $known = 0;
         foreach ($this->requisitionRows($org, $filter) as $r) {
@@ -163,6 +193,8 @@ final class ProcessFlowReadRepository
             }
             $known++;
             $sum += RequisitionRecoveryRepository::PROGRESS[$g];
+            $id = (int) $r['db_id'];
+            $out['stages'][self::fineStage($g, $id, $lots[$id] ?? 0, $maps, $quoteStage)]++;
             if ($g === 7) {
                 $out['closed']++;
             }
@@ -172,6 +204,8 @@ final class ProcessFlowReadRepository
             $need = $r['need_date'] === null ? '' : substr((string) $r['need_date'], 0, 10);
             if ($g < 6 && $need !== '' && $need < $today) {
                 $out['overdue']++;
+            } elseif ($g !== 7) {
+                $out['on_time']++;
             }
         }
         $out['open'] = $out['total'] - $out['closed'];
@@ -224,13 +258,7 @@ final class ProcessFlowReadRepository
             $p2p['groups'][$g]++;
             $x = $extra[$id] ?? [];
             $min = (int) ($x['plan_min'] ?? 0) ?: ((int) ($x['review_min'] ?? 0) ?: $defaultMin);
-            $s = match ($g) {
-                0 => 0,
-                1 => (int) ($x['lots'] ?? 0) > 0 ? 2 : 1,
-                2 => !empty($maps['supplier_quotes'][$id]) ? 4 : 3,
-                3 => $quoteStage[$id]['stage'] ?? 5,
-                default => $g + 7,
-            };
+            $s = self::fineStage($g, $id, (int) ($x['lots'] ?? 0), $maps, $quoteStage);
             $p2p['stages'][$s]++;
             $reason = null;
             if ($s === 1 || $s === 2) {
