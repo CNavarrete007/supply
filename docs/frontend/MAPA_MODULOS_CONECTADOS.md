@@ -111,9 +111,10 @@ Diseño, colores, estructura y orden de las 14 secciones del archivo de referenc
     - 🚨 **Riesgos transversales**: avisos solo cuando hay casos: requisiciones vencidas en Procure-to-Pay (`p2p.overdue`, la cifra «Vencidos» de la tarjeta Procure-to-Pay), servicios con fecha requerida vencida (`services.overdue`), cotizaciones pendientes de decisión del cliente (`service_fee.pending_client`) y, como antes, solicitudes provisionales con regularización vencida y requisiciones críticas; sin casos, «Sin riesgos detectados con las reglas actuales».
     Pruebas: `tests/dashboard_extended_cards_http_check.py` (contra Servicios Operativos, Cotizaciones, Factura y Flujo del Proceso) y `main_dashboard_ui_e2e.cjs`;
   - **Avance del ciclo** (Service-to-Cash con `s2cProgress`; Service fee aplicado);
+  - **Resumen operativo general · Facturas** (23 dic 2026, pedido del usuario «Mostrar pagadas»): el número grande sigue siendo requisiciones con factura (`summary.with_invoice`) y el texto de abajo ya no dice «Pago: pendiente de integración», sino «N factura(s) · M pagada(s)» con el bloque `invoice_status` (`documents`, `paid`), las mismas cifras de «Facturación y cierre»;
   - **Recompra**: precios respetados, partidas por recotizar, precio comercial pendiente, **rutas de precio**, **rutas de abastecimiento** y **políticas de clientes**; **Enmiendas de OC** (versiones posteriores y solicitudes de modificación, solo conteo);
   - **Dashboard de compradores** (comprador de la validación interna; comprador de la OC) y **Segregación de funciones** (comprador, preparó/revisó, autorizó; «Sin asignar» si la OC no tiene usuario).
-- **Siguen sin cifra**, porque no hay fuente o regla: estatus de pago / «Pagadas» (el esquema no registra pagos), ahorro potencial y costo promedio (falta la regla de comparación del original; desde el 22 dic 2026 ya no aparecen en el Dashboard).
+- **Siguen sin cifra**, porque no hay fuente o regla: registro de pagos y conciliación (las «Pagadas» se cuentan por el estatus «Pagada» de la factura), ahorro potencial y costo promedio (falta la regla de comparación del original; desde el 22 dic 2026 ya no aparecen en el Dashboard).
 - `Change Requests` muestra solo las solicitudes del usuario que consulta (alcance del endpoint) y la cola de revisión independiente.
 
 ## Clientes (rediseño 10 nov 2026)

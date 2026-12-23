@@ -59,6 +59,8 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     const prog = (() => { const tot = sv.stages.reduce((a, n) => a + n, 0); return tot ? Math.round(sv.stages.reduce((a, n, i) => a + n * (i * 100) / 7, 0) / tot) : null; })();
     check('avance del ciclo: Service-to-Cash y Service fee aplicado', top.includes(`Service-to-Cash ${prog === null ? '—' : prog + '%'}`) && top.includes(`Service fee aplicado ${fee.versions ? Math.round(fee.with_fee * 100 / fee.versions) + '%' : '—'}`));
     // ---- Procure-to-Pay y Service-to-Cash (22 dic 2026): reemplazan «Gestión de Cotizaciones» y «Ahorro y Desempeño» ----
+    const inv = o.invoice_status || {};
+    check('Resumen operativo · Facturas: facturas registradas y pagadas de la base (23 dic 2026)', top.includes(`Facturas 📋 ${fc(o.summary.with_invoice)} ${fc(inv.documents)} factura(s) · ${fc(inv.paid)} pagada(s)`) && !top.includes('Pago: pendiente de integración'), (top.match(/Facturas 📋.{0,60}/) || [''])[0]);
     check('ya no están «Gestión de Cotizaciones» ni «Ahorro y Desempeño»', !top.includes('Gestión de Cotizaciones') && !top.includes('Ahorro y Desempeño'));
     const p2p = o.p2p; const sv2 = o.services;
     const kp = async id => T(`dash-${id}-kpi`).evaluateAll(els => els.map(e => [e.dataset.key, e.innerText.replace(/\s+/g, ' ').trim()]));
