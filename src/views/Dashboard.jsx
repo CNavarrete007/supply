@@ -502,7 +502,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
 
       {/* 8. SECCIÓN: ALERTAS, MOVIMIENTOS Y CICLO */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-4">
-        <Panel accent="from-rose-500 to-pink-600" title={t('Alertas inteligentes', 'Smart alerts')} subtitle={t('Prioridades y desviaciones que requieren atención.', 'Priorities and deviations that require attention.')} icon="🚨" iconBg="bg-purple-50/60">
+        <Panel accent="from-rose-500 to-pink-600" title={t('Alertas inteligentes', 'Smart alerts')} subtitle={t('Prioridades y desviaciones que requieren atención.', 'Priorities and deviations that require attention.')} icon="🚨" iconBg="bg-rose-50 text-rose-600" bigIcon>
           <SourceState state={ops} t={t} />
           {opsReady && <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1">
             {alertList.items.map(a => <div key={a.id} className={`p-3 rounded-2xl border text-xs font-semibold leading-relaxed ${a.type === 'danger' ? 'bg-rose-50/50 border-rose-100/80 border-l-4 border-l-rose-500 text-slate-700' : 'bg-amber-50/50 border-amber-100/80 border-l-4 border-l-amber-500 text-slate-700'}`}>
@@ -513,7 +513,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
             {!alertList.total && <Pending text={t('Sin alertas con las reglas actuales.', 'No alerts with current rules.')} />}
           </div>}
         </Panel>
-        <Panel accent="from-blue-500 to-indigo-600" title={t('Últimos movimientos', 'Latest moves')} subtitle={t('Trazabilidad reciente del sistema.', 'Recent system traceability.')} icon="🕒" iconBg="bg-purple-50/60">
+        <Panel accent="from-blue-500 to-indigo-600" title={t('Últimos movimientos', 'Latest moves')} subtitle={t('Trazabilidad reciente del sistema.', 'Recent system traceability.')} icon="🕒" iconBg="bg-blue-50 text-blue-600" bigIcon>
           <SourceState state={ops} t={t} />
           {opsReady && (moves.length ? <div className="max-h-[350px] overflow-y-auto pr-1 py-1">
             {moves.map(item => <div key={item.id} className="grid grid-cols-[64px_1fr] gap-3">
@@ -524,7 +524,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
             </div>)}
           </div> : <Pending text={t('Sin movimientos.', 'No activity.')} />)}
         </Panel>
-        <Panel accent="from-indigo-600 via-purple-600 to-pink-500" title={t('Avance del ciclo', 'Cycle progress')} subtitle={t('Promedio de avance de las requisiciones.', 'Average progress of requisitions.')} icon="🚀" iconBg="bg-purple-50/60">
+        <Panel accent="from-indigo-600 via-purple-600 to-pink-500" title={t('Avance del ciclo', 'Cycle progress')} subtitle={t('Promedio de avance de las requisiciones.', 'Average progress of requisitions.')} icon="🚀" iconBg="bg-purple-50 text-purple-600" bigIcon>
           <SourceState state={ops} t={t} />
           {opsReady && <>
             <div className="mb-6"><span className="text-4xl font-black text-blue-600 tracking-tight">{avg === null ? DASH : `${avg}%`}</span>
