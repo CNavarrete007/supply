@@ -248,6 +248,20 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     await T('dash-buyer-kpi').first().waitFor({ timeout: 30000 }); await T('dash-services').waitFor({ timeout: 30000 });
     const kpis2 = await T('dash-buyer-kpi').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value)]));
     check('«↻ Actualizar» vuelve a consultar la base y muestra las mismas cifras', again13.status() === 200 && JSON.stringify(kpis2) === JSON.stringify(expK.map(([k, n]) => [k, n])), JSON.stringify(kpis2));
+    // ---- Compradores responsables de requisiciones: columnas y detalle por comprador (23 dic 2026, imagen del original) ----
+    const det = o.buyers.detail, nm = x => x.name || 'Sin comprador asignado';
+    const cols = await T('dash-buyer-col').evaluateAll(els => els.map(e => [e.dataset.name, Number(e.dataset.value), Number(e.dataset.active), e.innerText.replace(/\s+/g, ' ').trim()]));
+    check('Compradores responsables: una columna por comprador (y sin comprador) con requisiciones y activas de la base', JSON.stringify(cols) === JSON.stringify(det.map(x => [x.name, x.requisitions, x.active, `${fc(x.requisitions)} ${nm(x)} ${fc(x.active)} activa(s)`])), JSON.stringify(cols).slice(0, 500));
+    const fills = await T('dash-buyer-col-fill').evaluateAll(els => els.map(e => e.getBoundingClientRect().height / e.parentElement.getBoundingClientRect().height));
+    const dmax = Math.max(1, ...det.map(x => x.requisitions));
+    check('Compradores responsables: altura de cada columna proporcional a sus requisiciones', fills.length === det.length && fills.every((h, i) => Math.abs(h - Math.max(det[i].requisitions / dmax, 0.03)) < 0.02), JSON.stringify(fills));
+    const trs = await T('dash-buyer-row').evaluateAll(els => els.map(e => [...e.cells].map(c => c.innerText.trim())));
+    check('Detalle por comprador: comprador, requisiciones, activas, cerradas y RFQ de la base', JSON.stringify(trs) === JSON.stringify(det.map(x => [nm(x), fc(x.requisitions), fc(x.active), fc(x.closed), fc(x.rfqs)])), JSON.stringify(trs).slice(0, 500));
+    check('Detalle por comprador: activas + cerradas = requisiciones y suma = total', det.every(x => x.active + x.closed === x.requisitions) && det.reduce((n, x) => n + x.requisitions, 0) === bs.requisitions);
+    const dh = flat(await T('dash-buyer-detail').innerText());
+    check('Compradores responsables: título, subtítulos, encabezados e insignia de compradores', ['Compradores responsables de requisiciones', 'Asignación proveniente de Gestión del Contratista.', 'Requisiciones por comprador',
+      'Carga actual de requisiciones asignadas.', 'Detalle por comprador', 'Requisiciones, activas, cerradas y RFQ relacionadas.', 'COMPRADOR REQUISICIONES ACTIVAS CERRADAS RFQ'].every(x => dh.includes(x))
+      && flat(await T('dash-buyer-count').innerText()) === `${fc(bs.buyers)} comprador(es)` && bs.buyers === det.filter(x => x.name).length, dh.slice(0, 300));
     if (SHOTS) { await page.screenshot({ path: `${SHOTS}/main-dash-top.png` }); }
 
     // ---- Encabezado y filtros retirados (21 dic 2026, pedido del usuario) ----

@@ -186,7 +186,7 @@ final class AnalyticsReadRepository
             'funnel' => $funnel,
             'supplier_activity' => $this->supplierActivity($org, $where, $binds),
             'repeat' => $this->repeatPricing($where, $binds) + ['client_policies' => $this->clientPolicies($org, $filter)],
-            'buyers' => $this->buyers($where, $binds),
+            'buyers' => $this->buyers($where, $binds) + ['detail' => $this->buyerDetail($org, $filter, $where, $binds)],
             'po_roles' => $this->poRoles($org, $where, $binds),
             'po_amendments' => $this->poAmendments($org, $where, $binds),
             'sourcing' => $this->sourcing($where, $binds),
@@ -213,6 +213,7 @@ final class AnalyticsReadRepository
                 'funnel' => 'Embudo comercial: documentos (no requisiciones) de las requisiciones del filtro. RFQ emitidas = RFQ sin borradores; ofertas recibidas = ofertas de proveedores; cotizaciones al cliente, aprobadas y Service Fee aplicable = última versión de cada cotización al cliente (igual que service_fee); OC proveedor = última versión de cada OC; servicios facturados = Servicios Operativos con factura; facturas = facturas no canceladas ni eliminadas.',
                 'invoice_statuses' => 'Estatus de facturación: facturas de las requisiciones del filtro por estatus (registrada, pendiente de pago, pagada, otros y cancelada), sin las eliminadas.',
                 'internal_validations' => 'Conversión documental: validaciones internas registradas (Gestión del Contratista), sin eliminadas, de las requisiciones del filtro.',
+                'buyers_detail' => 'Compradores responsables de requisiciones: por comprador de la última validación interna (o sin comprador asignado), requisiciones del filtro, cerradas = etapa 8 «Factura» (regla de cerradas del Dashboard y del Flujo del Proceso), activas = requisiciones − cerradas y RFQ registradas de esas requisiciones.',
                 'buyers_summary' => 'Dashboard de compradores: compradores distintos y requisiciones con comprador en su última validación interna (Gestión del Contratista); sin comprador = requisiciones del filtro sin comprador asignado, validadas o no. OC activas = última versión de cada OC de las requisiciones del filtro, sin canceladas ni sustituidas; preparadas/revisadas y autorizadas con responsable = OC activas con la persona asignada en Preparó/Revisó y en Autorizó.',
                 'with_acceptance' => 'Seguimiento de cierres: requisiciones con una entrega aceptada por el cliente (formato de entrega aceptado o recepción importada con «Aceptado»).',
                 'invoice_status' => 'Facturación y cierre: facturas de las requisiciones del filtro sin canceladas ni eliminadas; pagada = estatus «Pagada» de la factura (SupplyFlow no registra pagos); pendientes = las demás; vencidas = pendientes con fecha de vencimiento anterior a hoy.',
@@ -593,6 +594,32 @@ final class AnalyticsReadRepository
         $assigned = (int) ($a['assigned'] ?? 0);
         return ['items' => array_map(static fn ($x) => ['name' => $x['name'], 'requisitions' => (int) $x['requisitions'], 'with_po' => (int) $x['with_po']], $rows), 'validated' => $validated,
             'summary' => ['buyers' => (int) ($a['buyers'] ?? 0), 'assigned' => $assigned, 'requisitions' => $total, 'unassigned' => max(0, $total - $assigned)]];
+    }
+
+    /**
+     * «Compradores responsables de requisiciones» (23 dic 2026, imagen del original): por comprador de la última validación
+     * interna ('' = sin comprador asignado) requisiciones, cerradas (etapa 8 «Factura», misma regla del Dashboard y del Flujo
+     * del Proceso), activas (= requisiciones − cerradas) y RFQ registradas de esas requisiciones. Todas las requisiciones del
+     * filtro, igual que buyers.summary. Solo SELECT.
+     */
+    private function buyerDetail(int $org, array $filter, string $where, array $binds): array
+    {
+        $latest = ContractorManagementReadRepository::LATEST_REVIEW;
+        $buyer = ContractorManagementReadRepository::buyer('rv');
+        $closed = (new ProcessFlowReadRepository($this->db))->closedRequisitionIds($org, $filter);
+        $out = [];
+        foreach ($this->rows("SELECT r.id AS db_id,COALESCE(NULLIF(TRIM({$buyer}),''),'') AS name,"
+            . ' (SELECT COUNT(*) FROM rfqs f WHERE f.organization_id=r.organization_id AND f.requisition_id=r.id) AS rfqs'
+            . self::baseFrom() . " LEFT JOIN requisition_reviews rv ON {$latest} WHERE {$where}", $binds) as $x) {
+            $k = (string) $x['name'];
+            $out[$k] ??= ['name' => $k, 'requisitions' => 0, 'active' => 0, 'closed' => 0, 'rfqs' => 0];
+            $out[$k]['requisitions']++;
+            $out[$k][isset($closed[(int) $x['db_id']]) ? 'closed' : 'active']++;
+            $out[$k]['rfqs'] += (int) $x['rfqs'];
+        }
+        $out = array_values($out);
+        usort($out, static fn ($a, $b) => [$b['requisitions'], $a['name']] <=> [$a['requisitions'], $b['name']]);
+        return $out;
     }
 
     /** Segregación de funciones de OC (última versión de cada OC del filtro): comprador, preparó/revisó y autorizó. */

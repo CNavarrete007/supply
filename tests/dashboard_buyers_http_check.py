@@ -3,6 +3,8 @@
 SOLO LECTURA; apto para la base real. GET /api/v1/analytics/overview → buyers.summary y po_roles.summary contra OTRAS lecturas:
 - compradores y requisiciones asignadas ↔ Gestión del Contratista (/contractor-management/strategy-setup, última validación);
 - sin comprador = total de requisiciones − asignadas;
+- detalle por comprador (requisiciones, activas, cerradas y RFQ) ↔ Gestión del Contratista, Matriz de requisiciones (etapa «Factura»)
+  y RFQ registradas (/quotes/rfqs);
 - OC activas, importe, compradores, Preparó/Revisó y Autorizó ↔ Órdenes de Compra (/purchase-orders, versión vigente, sin
   canceladas ni sustituidas, ligadas a requisición); periodo sin registros en cero, filtro por cliente y 401 sin sesión.
 Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo admin> SF_QA_PASSWORD=<clave> python3 tests/dashboard_buyers_http_check.py
@@ -52,6 +54,29 @@ try:
     check('total de requisiciones = resumen del Dashboard', rq['requisitions'] == o['summary']['total'], f"{rq['requisitions']} · {o['summary']['total']}")
     check('sin comprador = total − asignadas (incluye las que aún no se validan)', rq['unassigned'] == rq['requisitions'] - rq['assigned'] and rq['assigned'] <= o['buyers']['validated'])
 
+    # ---- Compradores responsables de requisiciones (detalle por comprador, 23 dic 2026) ----
+    det = o['buyers'].get('detail')
+    check('detalle: lista por comprador con requisiciones, activas, cerradas y RFQ (enteros ≥ 0) y documentada', isinstance(det, list) and 'buyers_detail' in o['definitions']
+          and all(isinstance(x.get(k), int) and x[k] >= 0 for x in det for k in ['requisitions', 'active', 'closed', 'rfqs']), json.dumps(det)[:300])
+    named_rows = [x for x in det if x['name']]; none = next((x for x in det if not x['name']), None)
+    check('detalle: suma de requisiciones = total; sin comprador = tarjeta «Requisiciones sin comprador»', sum(x['requisitions'] for x in det) == rq['requisitions']
+          and (none['requisitions'] if none else 0) == rq['unassigned'] and sum(x['requisitions'] for x in named_rows) == rq['assigned'])
+    check('detalle: compradores = tarjeta «Compradores requisiciones» (insignia)', len(named_rows) == rq['buyers'], f"{len(named_rows)} · {rq['buyers']}")
+    check('detalle: activas + cerradas = requisiciones en cada comprador', all(x['active'] + x['closed'] == x['requisitions'] for x in det))
+    check('detalle: ordenado de mayor a menor carga', [x['requisitions'] for x in det] == sorted((x['requisitions'] for x in det), reverse=True))
+    by_buyer = {}
+    for x in st:
+        n = (x.get('buyer') or '').strip()
+        if n: by_buyer.setdefault(n, []).append(x)
+    check('detalle: requisiciones y RFQ de cada comprador = Gestión del Contratista', all(x['requisitions'] == len(by_buyer.get(x['name'], [])) and x['rfqs'] == sum(int(y.get('rfq_count') or 0) for y in by_buyer.get(x['name'], [])) for x in named_rows),
+          json.dumps([[x['name'], x['requisitions'], x['rfqs'], len(by_buyer.get(x['name'], []))] for x in named_rows])[:300])
+    mtx = get('/api/v1/recovery/matrix')['items']; closed_ids = {r['id'] for r in mtx if r.get('stage_index') == 7}
+    exp_closed = {n: sum(1 for y in ys if y['id'] in closed_ids) for n, ys in by_buyer.items()}
+    check('detalle: cerradas de cada comprador = requisiciones en «Factura» de la Matriz de requisiciones', all(x['closed'] == exp_closed.get(x['name'], 0) for x in named_rows)
+          and sum(x['closed'] for x in det) == len(closed_ids), f"{[[x['name'], x['closed']] for x in det]} · {len(closed_ids)}")
+    rfq_total = get('/api/v1/quotes/rfqs?page=1&page_size=1')['total']
+    check('detalle: RFQ de todos los compradores = RFQ registradas (Cotizaciones)', sum(x['rfqs'] for x in det) == rfq_total, f"{sum(x['rfqs'] for x in det)} · {rfq_total}")
+
     # ---- Órdenes de Compra: OC vigentes del módulo (última versión, sin canceladas ni sustituidas, ligadas a requisición) ----
     pos = [x for x in pages('/api/v1/purchase-orders?scope=current') if x.get('requisitions') and x['state_key'] not in ('cancelled', 'superseded')]
     check('OC activas = OC vigentes del módulo Órdenes de Compra', po['active'] == len(pos), f"{po['active']} · {len(pos)}")
@@ -66,6 +91,7 @@ try:
 
     # ---- Periodo sin registros y filtro por cliente ----
     e = get('/api/v1/analytics/overview?from=2099-01-01&to=2099-12-31')
+    check('periodo sin registros: detalle vacío', e['buyers']['detail'] == [])
     check('periodo sin registros: seis tarjetas en cero', e['buyers']['summary'] == {'buyers': 0, 'assigned': 0, 'requisitions': 0, 'unassigned': 0}
           and all(e['po_roles']['summary'][k] == 0 for k in ['active', 'buyers', 'prepared', 'preparers', 'authorized', 'authorizers']) and e['po_roles']['summary']['amounts'] == [])
     top = (o.get('top_clients') or [None])[0]

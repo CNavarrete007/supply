@@ -24,6 +24,8 @@ import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './clients/form.mj
 const DASH = '—';
 // Alcance fijo del Dashboard: todos los clientes, sin fecha inicial ni final (mismos parámetros que antes sin filtrar).
 const ALL_SCOPE = Object.freeze({ from: '', to: '', client: 'all' });
+// Columnas de «Requisiciones por comprador» (23 dic 2026, colores de la imagen del original).
+const BUYER_COLORS = ['bg-gradient-to-b from-blue-500 to-violet-600', 'bg-teal-600', 'bg-orange-500', 'bg-violet-600', 'bg-cyan-600', 'bg-pink-500', 'bg-amber-600', 'bg-emerald-600', 'bg-indigo-500', 'bg-rose-500'];
 const formatCount = (value) => new Intl.NumberFormat('es-MX').format(Number(value) || 0);
 const formatAmount = (value, currency, language) => {
   const n = Number(value);
@@ -173,6 +175,9 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const s2cBox = useMemo(() => s2cBoxes(data?.services, isEn), [data, isEn]); // «Service-to-Cash · 8 etapas» (22 dic 2026)
   const svcTypes = useMemo(() => serviceTypes(data?.services, 5, isEn), [data, isEn]); // servicios por tipo (22 dic 2026)
   const fee = data?.service_fee || null;
+  // «Compradores responsables de requisiciones» (23 dic 2026): detalle por comprador del servidor (buyers.detail).
+  const buyerDetail = data?.buyers?.detail || [];
+  const buyerMax = Math.max(1, ...buyerDetail.map(x => Number(x.requisitions) || 0));
   // «Dashboard de compradores» (23 dic 2026): seis tarjetas de la base (buyers.summary y po_roles.summary del servidor).
   const buyerKpis = useMemo(() => {
     const rq = data?.buyers?.summary || {}, po = data?.po_roles?.summary || {};
@@ -731,6 +736,43 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
           {[[t('Compradores de requisiciones', 'Requisition buyers'), <RankList testid="dash-req-buyers" items={(data.buyers?.items || []).map(x => ({ label: x.name || t('Sin comprador asignado', 'No buyer assigned'), n: x.requisitions, sub: t(`${formatCount(x.with_po)} con OC`, `${formatCount(x.with_po)} with PO`) }))} empty={t('Sin requisiciones validadas.', 'No validated requisitions.')} />],
             [t('Compradores de OC', 'PO buyers'), <RankList testid="dash-po-buyers" items={personItems(data.po_roles?.buyer, 'orders')} empty={t('Sin OC.', 'No POs.')} color="bg-gradient-to-r from-purple-500 to-indigo-600" />]].map(([title, body]) =>
             <div key={title} className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-4"><h4 className="text-xs font-black text-slate-900 mb-3">{title}</h4>{body}</div>)}
+        </div>
+      </div>
+
+      {/* 13b. COMPRADORES RESPONSABLES DE REQUISICIONES (23 dic 2026, imagen del original): por comprador de la última
+          validación interna (Gestión del Contratista) o sin comprador asignado: requisiciones (columnas), activas, cerradas
+          (etapa «Factura», regla de cerradas del Dashboard) y RFQ relacionadas (analytics → buyers.detail). */}
+      <div className="pt-6 space-y-3" data-testid="dash-buyer-detail">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-lg" aria-hidden="true">📝</span><h3 className="text-lg font-black text-slate-900">{t('Compradores responsables de requisiciones', 'Buyers responsible for requisitions')}</h3></div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Asignación proveniente de Gestión del Contratista.', 'Assignment taken from Contractor Management.')}</p></div>
+          <span data-testid="dash-buyer-count" className="self-start sm:self-auto px-3 py-1 rounded-full bg-blue-50 text-blue-900 font-black text-[10px] border border-blue-100">{t(`${formatCount(data.buyers?.summary?.buyers)} comprador(es)`, `${formatCount(data.buyers?.summary?.buyers)} buyer(s)`)}</span>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-5 min-w-0">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div className="min-w-0"><h4 className="text-base font-black text-slate-900">{t('Requisiciones por comprador', 'Requisitions per buyer')}</h4><p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Carga actual de requisiciones asignadas.', 'Current load of assigned requisitions.')}</p></div>
+              <span className="w-10 h-10 shrink-0 rounded-xl bg-violet-50 flex items-center justify-center text-lg" aria-hidden="true">👤</span></div>
+            {buyerDetail.length ? <div className="overflow-x-auto pt-5"><div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${buyerDetail.length}, minmax(3.75rem, 1fr))` }}>
+              {buyerDetail.map((x, i) => <div key={x.name || '—'} data-testid="dash-buyer-col" data-name={x.name} data-value={x.requisitions} data-active={x.active} className="flex flex-col items-center min-w-0 text-center">
+                <span className="text-[11px] font-black text-slate-900 tabular-nums mb-1.5">{formatCount(x.requisitions)}</span>
+                <div className="relative w-full max-w-[2.75rem] h-44 rounded-2xl bg-slate-100 overflow-hidden">
+                  <div data-testid="dash-buyer-col-fill" className={`absolute bottom-0 inset-x-0 rounded-2xl ${BUYER_COLORS[i % BUYER_COLORS.length]}`} style={{ height: `${Math.max(x.requisitions * 100 / buyerMax, 3)}%` }} /></div>
+                <span className="mt-2 text-[9px] font-black text-slate-800 leading-tight break-words w-full">{x.name || t('Sin comprador asignado', 'No buyer assigned')}</span>
+                <span className="mt-1 text-[9px] text-slate-500 font-medium">{t(`${formatCount(x.active)} activa(s)`, `${formatCount(x.active)} active`)}</span></div>)}
+            </div></div> : <p className="text-xs text-slate-500 pt-5">{t('Sin requisiciones.', 'No requisitions.')}</p>}
+          </div>
+          <div className="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-5 min-w-0">
+            <div className="flex items-start justify-between gap-3 pb-4">
+              <div className="min-w-0"><h4 className="text-base font-black text-slate-900">{t('Detalle por comprador', 'Detail per buyer')}</h4><p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Requisiciones, activas, cerradas y RFQ relacionadas.', 'Requisitions, active, closed and related RFQs.')}</p></div>
+              <span className="w-10 h-10 shrink-0 rounded-xl bg-violet-50 flex items-center justify-center text-lg" aria-hidden="true">📋</span></div>
+            <div className="overflow-x-auto rounded-2xl border border-slate-200/70"><table className="w-full text-left text-xs min-w-[30rem]">
+              <thead className="bg-slate-50 text-slate-800"><tr>{[t('COMPRADOR', 'BUYER'), t('REQUISICIONES', 'REQUISITIONS'), t('ACTIVAS', 'ACTIVE'), t('CERRADAS', 'CLOSED'), 'RFQ'].map(h => <th key={h} className="px-3 py-3 text-[10px] font-black tracking-wide">{h}</th>)}</tr></thead>
+              <tbody>{buyerDetail.map(x => <tr key={x.name || '—'} data-testid="dash-buyer-row" data-name={x.name} className="border-t border-slate-100">
+                <td className="px-3 py-3 font-black text-slate-900">{x.name || t('Sin comprador asignado', 'No buyer assigned')}</td>
+                {[x.requisitions, x.active, x.closed, x.rfqs].map((n, j) => <td key={j} className="px-3 py-3 text-slate-700 tabular-nums">{formatCount(n)}</td>)}</tr>)}
+                {!buyerDetail.length && <tr><td colSpan={5} className="px-3 py-4 text-slate-500">{t('Sin requisiciones.', 'No requisitions.')}</td></tr>}</tbody></table></div>
+          </div>
         </div>
       </div>
 

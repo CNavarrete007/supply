@@ -148,6 +148,23 @@ final class ProcessFlowReadRepository
     }
 
     /** «Hoy» en la zona horaria de la organización (Configuración; America/Mexico_City si no hay una válida). */
+    /**
+     * Requisiciones cerradas (23 dic 2026, «Compradores responsables de requisiciones» del Dashboard): las que están en la etapa
+     * 8 «Factura» de la política de 8 etapas (misma regla de cerradas del Dashboard y del Flujo del Proceso), sin eliminadas y
+     * con el filtro de periodo y cliente. Devuelve [id interno => true]. Solo SELECT.
+     */
+    public function closedRequisitionIds(int $org, array $filter = []): array
+    {
+        $maps = $this->associations($org);
+        $out = [];
+        foreach ($this->requisitionRows($org, $filter) as $r) {
+            if (RequisitionRecoveryRepository::stage($r, $maps) === 7) {
+                $out[(int) $r['db_id']] = true;
+            }
+        }
+        return $out;
+    }
+
     public function businessToday(int $org): string
     {
         $tz = $this->rows('SELECT business_timezone FROM organizations WHERE id=?', [$org])[0]['business_timezone'] ?? null;
