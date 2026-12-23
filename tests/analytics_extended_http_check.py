@@ -88,12 +88,13 @@ try:
     linked = [x for x in allpo if x.get('requisitions')]
     check('enmiendas: versiones posteriores = OC con versión > 1 (/purchase-orders)', o['po_amendments']['amended_versions'] == sum(1 for x in linked if int(x['version_number']) > 1))
     nlatest = sum(int(x['documents']) for x in o['financial']['purchase_orders'])
-    check('funciones de OC: cada lista suma las OC vigentes del bloque financiero (top 6)', all(sum(r['orders'] for r in o['po_roles'][k]) <= nlatest for k in ('buyer', 'preparer', 'authorizer'))
+    check('funciones de OC: cada lista suma a lo más las OC vigentes del bloque financiero', all(sum(r['orders'] for r in o['po_roles'][k]) <= nlatest for k in ('buyer', 'preparer', 'authorizer'))
           and (nlatest == 0 or len(o['po_roles']['buyer']) >= 1))
     cur = pages('/api/v1/purchase-orders?scope=current')
     names = {}
     for x in cur:
-        if x.get('requisitions'): names[x.get('buyer_name') or ''] = names.get(x.get('buyer_name') or '', 0) + 1
+        # Funciones de la OC sobre las OC activas (23 dic 2026): sin canceladas ni sustituidas.
+        if x.get('requisitions') and x['state_key'] not in ('cancelled', 'superseded'): names[x.get('buyer_name') or ''] = names.get(x.get('buyer_name') or '', 0) + 1
     check('comprador de la OC = Órdenes de Compra (/purchase-orders)', all(names.get(r['name'], 0) == r['orders'] for r in o['po_roles']['buyer']), f"{o['po_roles']['buyer']} vs {names}")
 
     # ---- Compradores, recompra y políticas ----

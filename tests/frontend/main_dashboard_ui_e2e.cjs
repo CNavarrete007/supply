@@ -217,14 +217,30 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
       const bt = flat(await T('dash-req-buyers').innerText());
       check('compradores de requisiciones (validación interna): nombre, requisiciones y con OC', o.buyers.items.every(x => bt.includes(`${x.name || 'Sin comprador asignado'} ${fc(x.requisitions)} ${fc(x.with_po)} con OC`)), bt);
     } else check('compradores de requisiciones: estado vacío', body.includes('Sin requisiciones validadas.'));
-    for (const [k, id] of [['buyer', 'dash-po-buyer'], ['preparer', 'dash-po-preparer'], ['authorizer', 'dash-po-authorizer']]) {
-      const list = o.po_roles[k];
-      if (!list.length) { check(`funciones de OC · ${k}: estado vacío`, true); continue; }
-      const tx = flat(await T(id).innerText());
-      check(`funciones de OC · ${k}: personas y OC`, list.every(x => tx.includes(`${x.name || 'Sin asignar'} ${fc(x.orders)}`)), tx);
-    }
-    // ---- Dashboard de compradores: encabezado, dos fuentes y seis tarjetas como la imagen del original (23 dic 2026) ----
     const bs = o.buyers.summary, ps = o.po_roles.summary;
+    // ---- Segregación de funciones · Órdenes de Compra: columnas por función y Matriz ejecutiva (23 dic 2026, imagen del original) ----
+    const amtx = l => l.slice().sort((a, b) => (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : a.currency_code.localeCompare(b.currency_code))).map(x => fa(x.amount, x.currency_code)).join(' · ') || '—';
+    for (const k of ['buyer', 'preparer', 'authorizer']) {
+      const list = o.po_roles[k];
+      const cols = await page.locator(`[data-testid="dash-po-${k}"] [data-testid="dash-po-col"]`).evaluateAll(els => els.map(e => [e.dataset.name, Number(e.dataset.value), e.innerText.replace(/\s+/g, ' ').trim()]));
+      check(`funciones de OC · ${k}: una columna por persona con OC y monto de la base`, JSON.stringify(cols) === JSON.stringify(list.map(x => [x.name, x.orders, `${fc(x.orders)} ${x.name || 'Sin asignar'} ${amtx(x.amounts)}`])), JSON.stringify(cols).slice(0, 400));
+      const fl = await page.locator(`[data-testid="dash-po-${k}"] [data-testid="dash-po-col-fill"]`).evaluateAll(els => els.map(e => e.getBoundingClientRect().height / e.parentElement.getBoundingClientRect().height));
+      const mx = Math.max(1, ...list.map(x => x.orders));
+      check(`funciones de OC · ${k}: altura proporcional a sus OC`, fl.length === list.length && fl.every((h, i) => Math.abs(h - Math.max(list[i].orders / mx, 0.03)) < 0.02), JSON.stringify(fl));
+    }
+    const LBL = { buyer: 'Comprador', preparer: 'Preparó / Revisó', authorizer: 'Autorizó' };
+    const expM = ['buyer', 'preparer', 'authorizer'].flatMap(k => o.po_roles[k].filter(x => x.id).map(x => ({ ...x, label: LBL[k] })))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es') || b.orders - a.orders || a.name.localeCompare(b.name, 'es'));
+    const mrows = await T('dash-po-matrix-row').evaluateAll(els => els.map(e => [...e.cells].map(c => c.innerText.trim())));
+    check('Matriz ejecutiva: persona, función, OC, monto, pendientes de autorización y emitidas / autorizadas de la base', JSON.stringify(mrows) === JSON.stringify(expM.map(x => [x.name, x.label, fc(x.orders), amtx(x.amounts), fc(x.pending), fc(x.authorized)])), JSON.stringify(mrows).slice(0, 500));
+    const sh = flat(await T('dash-po-roles').innerText());
+    check('Segregación de funciones: título, subtítulos, insignia de OC activas y las tres funciones', ['Segregación de funciones · Órdenes de Compra', 'Las tres funciones se muestran por separado para evitar confundir requisiciones con responsabilidades de la OC.',
+      'Comprador de la OC', 'Órdenes y monto gestionado como comprador.', 'Preparó / Revisó', 'Persona responsable de preparar/revisar la OC.', 'Autorizó', 'Persona registrada como autorizador de la OC.',
+      'Matriz ejecutiva de responsabilidades de OC', 'Consolidado por persona y función, sin modificar las Órdenes de Compra originales.', 'PERSONA FUNCIÓN OC MONTO GESTIONADO PENDIENTES DE AUTORIZACIÓN EMITIDAS / AUTORIZADAS'].every(x => sh.includes(x))
+      && flat(await T('dash-po-count').innerText()) === `${fc(ps.active)} OC`, sh.slice(0, 300));
+    const emo = await T('dash-po-roles').evaluate(e => [...e.querySelectorAll('[aria-hidden="true"]')].map(x => x.textContent.trim()).filter(Boolean));
+    check('Segregación de funciones: emojis 🛒 ✍️ ✅ 🔐', ['🛒', '✍️', '✅', '🔐'].every(x => emo.includes(x)), JSON.stringify(emo));
+    // ---- Dashboard de compradores: encabezado, dos fuentes y seis tarjetas como la imagen del original (23 dic 2026) ----
     const poAmt = ps.amounts.filter(x => x.documents > 0).sort((a, b) => (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : a.currency_code.localeCompare(b.currency_code)))
       .map(x => fa(x.amount, x.currency_code)).join(' · ') || 'Sin importes';
     const expK = [['req_buyers', bs.buyers, 'Compradores requisiciones', `${fc(bs.assigned)} requisición(es) asignada(s)`], ['req_unassigned', bs.unassigned, 'Requisiciones sin comprador', 'Pendientes de asignación'],

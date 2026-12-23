@@ -6,7 +6,8 @@ SOLO LECTURA; apto para la base real. GET /api/v1/analytics/overview → buyers.
 - detalle por comprador (requisiciones, activas, cerradas y RFQ) ↔ Gestión del Contratista, Matriz de requisiciones (etapa «Factura»)
   y RFQ registradas (/quotes/rfqs);
 - OC activas, importe, compradores, Preparó/Revisó y Autorizó ↔ Órdenes de Compra (/purchase-orders, versión vigente, sin
-  canceladas ni sustituidas, ligadas a requisición); periodo sin registros en cero, filtro por cliente y 401 sin sesión.
+  canceladas ni sustituidas, ligadas a requisición); Segregación de funciones por persona (OC, monto, pendientes de autorización
+  y emitidas / autorizadas) ↔ Órdenes de Compra; periodo sin registros en cero, filtro por cliente y 401 sin sesión.
 Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo admin> SF_QA_PASSWORD=<clave> python3 tests/dashboard_buyers_http_check.py
 """
 import http.cookiejar, json, os, re, sys, urllib.error, urllib.request
@@ -88,6 +89,23 @@ try:
     check('preparadas / revisadas = OC con «Preparó / Revisó» y sus personas', po['prepared'] == sum(1 for x in pos if x.get('preparer_id')) and po['preparers'] == len({x['preparer_id'] for x in pos if x.get('preparer_id')}), f"{po['prepared']}/{po['preparers']}")
     check('autorizadas con responsable = OC con «Autorizó» y sus autorizadores', po['authorized'] == sum(1 for x in pos if x.get('authorizer_id')) and po['authorizers'] == len({x['authorizer_id'] for x in pos if x.get('authorizer_id')}), f"{po['authorized']}/{po['authorizers']}")
     check('tarjetas ≤ OC activas', max(po['with_buyer'], po['prepared'], po['authorized']) <= po['active'])
+
+    # ---- Segregación de funciones · Órdenes de Compra: por persona de cada función sobre las OC activas (23 dic 2026) ----
+    AUTH_STATES = ('issued', 'sent', 'accepted', 'partially_received', 'received')
+    authorized = lambda x: (x.get('approval_status') or '') in ('approved', 'authorized_legacy') or bool(x.get('authorized_at')) or x['state_key'] in AUTH_STATES
+    for k, fld in (('buyer', 'buyer_id'), ('preparer', 'preparer_id'), ('authorizer', 'authorizer_id')):
+        grp = {}
+        for x in pos:
+            g = grp.setdefault(x.get(fld) or None, {'orders': 0, 'pending': 0, 'amounts': {}})
+            g['orders'] += 1; g['pending'] += 0 if authorized(x) else 1
+            g['amounts'][x['currency']] = g['amounts'].get(x['currency'], Decimal(0)) + Decimal(str(x['total_amount'] or 0))
+        lst = o['po_roles'][k]
+        got = {x['id']: {'orders': x['orders'], 'pending': x['pending'], 'amounts': {a['currency_code']: Decimal(a['amount']) for a in x['amounts']}} for x in lst}
+        check(f'{k}: OC, monto por moneda y pendientes de autorización por persona = Órdenes de Compra (OC activas)', got == grp, f"{got} · {grp}"[:400])
+        check(f'{k}: emitidas / autorizadas = OC − pendientes, suma = OC activas y orden de mayor a menor', all(x['authorized'] == x['orders'] - x['pending'] for x in lst)
+              and sum(x['orders'] for x in lst) == po['active'] and [x['orders'] for x in lst] == sorted((x['orders'] for x in lst), reverse=True))
+    check('personas por función = tarjetas «Compradores de OC», «Preparadas / revisadas» y «Autorizadas con responsable»', len([x for x in o['po_roles']['buyer'] if x['id']]) == po['buyers']
+          and sum(x['orders'] for x in o['po_roles']['preparer'] if x['id']) == po['prepared'] and sum(x['orders'] for x in o['po_roles']['authorizer'] if x['id']) == po['authorized'])
 
     # ---- Periodo sin registros y filtro por cliente ----
     e = get('/api/v1/analytics/overview?from=2099-01-01&to=2099-12-31')

@@ -24,6 +24,15 @@ import { SALES_POLICIES, SOURCING_POLICIES, policyCode } from './clients/form.mj
 const DASH = '—';
 // Alcance fijo del Dashboard: todos los clientes, sin fecha inicial ni final (mismos parámetros que antes sin filtrar).
 const ALL_SCOPE = Object.freeze({ from: '', to: '', client: 'all' });
+// «Segregación de funciones · Órdenes de Compra» (23 dic 2026): tarjetas por función (clave, emoji, fondo del ícono, título,
+// subtítulo, etiqueta y color de la función en la Matriz ejecutiva) y colores de sus columnas.
+const PO_ROLE_CARDS = [
+  ['buyer', '🛒', 'bg-violet-50', ['Comprador de la OC', 'PO buyer'], ['Órdenes y monto gestionado como comprador.', 'Orders and amount managed as buyer.'], ['Comprador', 'Buyer'], 'bg-blue-50 text-blue-700'],
+  ['preparer', '✍️', 'bg-violet-50', ['Preparó / Revisó', 'Prepared / Reviewed'], ['Persona responsable de preparar/revisar la OC.', 'Person responsible for preparing/reviewing the PO.'], ['Preparó / Revisó', 'Prepared / Reviewed'], 'bg-orange-50 text-orange-700'],
+  ['authorizer', '✅', 'bg-emerald-50', ['Autorizó', 'Authorized'], ['Persona registrada como autorizador de la OC.', 'Person recorded as the PO authorizer.'], ['Autorizó', 'Authorized'], 'bg-emerald-50 text-emerald-700'],
+];
+const PO_COLORS = ['bg-gradient-to-b from-blue-500 to-violet-600', 'bg-gradient-to-b from-emerald-500 to-cyan-600', 'bg-gradient-to-b from-orange-500 to-rose-500',
+  'bg-gradient-to-b from-violet-500 to-fuchsia-500', 'bg-gradient-to-b from-teal-500 to-emerald-600', 'bg-gradient-to-b from-pink-500 to-rose-500', 'bg-gradient-to-b from-amber-500 to-orange-600'];
 // Columnas de «Requisiciones por comprador» (23 dic 2026, colores de la imagen del original).
 const BUYER_COLORS = ['bg-gradient-to-b from-blue-500 to-violet-600', 'bg-teal-600', 'bg-orange-500', 'bg-violet-600', 'bg-cyan-600', 'bg-pink-500', 'bg-amber-600', 'bg-emerald-600', 'bg-indigo-500', 'bg-rose-500'];
 const formatCount = (value) => new Intl.NumberFormat('es-MX').format(Number(value) || 0);
@@ -97,6 +106,23 @@ function HRows({ items, testid, center = false }) {
   </div>;
 }
 /** Lista ordenada con barras (compradores, funciones de OC, rutas y políticas). items: [{ label, n, sub? }]. */
+// Columnas verticales por persona (23 dic 2026, imágenes del original: «Requisiciones por comprador» y las tres funciones de la
+// OC): valor arriba, barra proporcional al mayor, nombre y un dato debajo. Con muchas personas la gráfica se desliza de lado.
+function PersonColumns({ items, testid, colors, empty }) {
+  const max = Math.max(1, ...items.map(x => Number(x.n) || 0));
+  return items.length ? <div className="overflow-x-auto pt-5 pb-1"><div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(4.25rem, 1fr))` }}>
+    {items.map((x, i) => <div key={x.key} data-testid={testid} {...x.attrs} className="flex flex-col items-center min-w-0 text-center">
+      <span className="text-[11px] font-black text-slate-900 tabular-nums mb-1.5">{formatCount(x.n)}</span>
+      <div className="relative w-full max-w-[2.75rem] h-44 rounded-2xl bg-slate-100 overflow-hidden">
+        <div data-testid={`${testid}-fill`} className={`absolute bottom-0 inset-x-0 rounded-2xl ${colors[i % colors.length]}`} style={{ height: `${Math.max((Number(x.n) || 0) * 100 / max, 3)}%` }} /></div>
+      <span className="mt-2 text-[9px] font-black text-slate-800 leading-tight break-words w-full">{x.name}</span>
+      <span className="mt-1 text-[9px] text-slate-500 font-medium">{x.sub}</span></div>)}
+  </div></div> : <p className="text-xs text-slate-500 pt-5">{empty}</p>;
+}
+// Montos por moneda («$1,234.00 · USD 50.00»), MXN primero.
+const amountsText = (amounts, language) => (amounts || []).slice()
+  .sort((a, b) => (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : String(a.currency_code).localeCompare(String(b.currency_code))))
+  .map(x => formatAmount(x.amount, x.currency_code, language)).join(' · ');
 function RankList({ items, empty, testid, color = 'bg-gradient-to-r from-blue-500 to-indigo-600' }) {
   const max = Math.max(1, ...items.map(x => x.n));
   return items.length ? <div data-testid={testid} className="space-y-2.5">{items.map(x => <div key={x.label}><HBar label={x.label} count={x.n} max={max} color={color} wide />{x.sub && <p className="text-[9px] text-slate-400 mt-0.5 pl-1">{x.sub}</p>}</div>)}</div>
@@ -177,13 +203,15 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const fee = data?.service_fee || null;
   // «Compradores responsables de requisiciones» (23 dic 2026): detalle por comprador del servidor (buyers.detail).
   const buyerDetail = data?.buyers?.detail || [];
-  const buyerMax = Math.max(1, ...buyerDetail.map(x => Number(x.requisitions) || 0));
+  // «Matriz ejecutiva de responsabilidades de OC» (23 dic 2026): una fila por persona asignada y función (sin «Sin asignar»),
+  // ordenada por función, OC (mayor a menor) y nombre.
+  const poMatrix = useMemo(() => PO_ROLE_CARDS.flatMap(([key, , , , , label, badge]) => (data?.po_roles?.[key] || []).filter(x => x.id)
+    .map(x => ({ ...x, role: key, label: t(...label), badge })))
+    .sort((a, b) => a.label.localeCompare(b.label, 'es') || b.orders - a.orders || a.name.localeCompare(b.name, 'es')), [data, isEn]);
   // «Dashboard de compradores» (23 dic 2026): seis tarjetas de la base (buyers.summary y po_roles.summary del servidor).
   const buyerKpis = useMemo(() => {
     const rq = data?.buyers?.summary || {}, po = data?.po_roles?.summary || {};
-    const amounts = (po.amounts || []).filter(x => Number(x.documents) > 0)
-      .sort((a, b) => (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : String(a.currency_code).localeCompare(String(b.currency_code))))
-      .map(x => formatAmount(x.amount, x.currency_code, activeLang)).join(' · ');
+    const amounts = amountsText((po.amounts || []).filter(x => Number(x.documents) > 0), activeLang);
     return [
       { key: 'req_buyers', n: rq.buyers, color: 'border-t-blue-600', label: t('Compradores requisiciones', 'Requisition buyers'), sub: t(`${formatCount(rq.assigned)} requisición(es) asignada(s)`, `${formatCount(rq.assigned)} requisition(s) assigned`), help: t('Personas distintas registradas como comprador en la validación interna de las requisiciones.', 'Different people recorded as buyer in the internal validation of requisitions.') },
       { key: 'req_unassigned', n: rq.unassigned, color: 'border-t-rose-500', label: t('Requisiciones sin comprador', 'Requisitions without a buyer'), sub: t('Pendientes de asignación', 'Pending assignment'), help: t('Requisiciones sin comprador asignado en su validación interna, incluidas las que aún no se validan.', 'Requisitions without a buyer in their internal validation, including those not yet validated.') },
@@ -753,14 +781,8 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
             <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
               <div className="min-w-0"><h4 className="text-base font-black text-slate-900">{t('Requisiciones por comprador', 'Requisitions per buyer')}</h4><p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Carga actual de requisiciones asignadas.', 'Current load of assigned requisitions.')}</p></div>
               <span className="w-10 h-10 shrink-0 rounded-xl bg-violet-50 flex items-center justify-center text-lg" aria-hidden="true">👤</span></div>
-            {buyerDetail.length ? <div className="overflow-x-auto pt-5"><div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${buyerDetail.length}, minmax(3.75rem, 1fr))` }}>
-              {buyerDetail.map((x, i) => <div key={x.name || '—'} data-testid="dash-buyer-col" data-name={x.name} data-value={x.requisitions} data-active={x.active} className="flex flex-col items-center min-w-0 text-center">
-                <span className="text-[11px] font-black text-slate-900 tabular-nums mb-1.5">{formatCount(x.requisitions)}</span>
-                <div className="relative w-full max-w-[2.75rem] h-44 rounded-2xl bg-slate-100 overflow-hidden">
-                  <div data-testid="dash-buyer-col-fill" className={`absolute bottom-0 inset-x-0 rounded-2xl ${BUYER_COLORS[i % BUYER_COLORS.length]}`} style={{ height: `${Math.max(x.requisitions * 100 / buyerMax, 3)}%` }} /></div>
-                <span className="mt-2 text-[9px] font-black text-slate-800 leading-tight break-words w-full">{x.name || t('Sin comprador asignado', 'No buyer assigned')}</span>
-                <span className="mt-1 text-[9px] text-slate-500 font-medium">{t(`${formatCount(x.active)} activa(s)`, `${formatCount(x.active)} active`)}</span></div>)}
-            </div></div> : <p className="text-xs text-slate-500 pt-5">{t('Sin requisiciones.', 'No requisitions.')}</p>}
+            <PersonColumns testid="dash-buyer-col" colors={BUYER_COLORS} empty={t('Sin requisiciones.', 'No requisitions.')}
+              items={buyerDetail.map(x => ({ key: x.name || '—', name: x.name || t('Sin comprador asignado', 'No buyer assigned'), n: x.requisitions, sub: t(`${formatCount(x.active)} activa(s)`, `${formatCount(x.active)} active`), attrs: { 'data-name': x.name, 'data-value': x.requisitions, 'data-active': x.active } }))} />
           </div>
           <div className="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-5 min-w-0">
             <div className="flex items-start justify-between gap-3 pb-4">
@@ -776,17 +798,42 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </div>
       </div>
 
-      {/* 14. SEGREGACIÓN DE FUNCIONES - ÓRDENES DE COMPRA */}
-      <div className="pt-6"><div className="bg-slate-50/60 rounded-3xl border border-slate-200/80 p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div>
-          <div className="flex items-center gap-2"><span className="text-xl">🛒</span><h3 className="text-lg font-black text-slate-900">{t('Segregación de funciones · Órdenes de compra', 'Segregation of duties · Purchase orders')}</h3></div>
-          <p className="text-[11px] text-slate-400 font-medium mt-0.5">{t('Las tres funciones se muestran por separado para evitar confundir requisiciones con responsabilidades de la OC.', 'The three functions are shown separately to avoid confusing requisitions with PO responsibilities.')}</p></div>
-          <span className="self-start sm:self-auto px-3.5 py-1 rounded-full bg-amber-100/80 text-amber-800 font-black text-xs border border-amber-200/60">{formatCount(poDocs)} OC</span></div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {[[t('Comprador de la OC', 'PO Buyer'), '🛒', 'bg-blue-50 text-blue-600', 'buyer'], [t('Preparó / Revisó', 'Prepared / Reviewed'), '✏️', 'bg-amber-50 text-amber-600', 'preparer'], [t('Autorizó', 'Authorized'), '✅', 'bg-emerald-50 text-emerald-600', 'authorizer']].map(([title, emoji, tone, key]) =>
-            <div key={title} className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6"><div className="flex items-center justify-between mb-4"><h4 className="text-sm font-black text-slate-900">{title}</h4><span className={`p-2 ${tone} rounded-xl text-xs`}>{emoji}</span></div><RankList testid={`dash-po-${key}`} items={personItems(data.po_roles?.[key], 'orders')} empty={t('Sin OC.', 'No POs.')} /></div>)}
+      {/* 14. SEGREGACIÓN DE FUNCIONES · ÓRDENES DE COMPRA (23 dic 2026, imagen del original; 🛒 ✍️ ✅ 🔐): por persona de cada
+          función sobre las OC activas (analytics → po_roles.buyer/preparer/authorizer): columnas con OC y monto, y la Matriz
+          ejecutiva por persona y función con pendientes de autorización y emitidas / autorizadas. Solo consulta. */}
+      <div className="pt-6 space-y-3" data-testid="dash-po-roles">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-lg" aria-hidden="true">🛒</span><h3 className="text-lg font-black text-slate-900">{t('Segregación de funciones · Órdenes de Compra', 'Segregation of duties · Purchase Orders')}</h3></div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Las tres funciones se muestran por separado para evitar confundir requisiciones con responsabilidades de la OC.', 'The three functions are shown separately to avoid confusing requisitions with PO responsibilities.')}</p></div>
+          <span data-testid="dash-po-count" className="self-start sm:self-auto px-3 py-1 rounded-full bg-amber-100/80 text-amber-800 font-black text-[10px] border border-amber-200/60">{formatCount(data.po_roles?.summary?.active)} OC</span>
         </div>
-      </div></div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {PO_ROLE_CARDS.map(([key, emoji, tone, title, sub]) =>
+            <div key={key} data-testid={`dash-po-${key}`} className="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-5 min-w-0">
+              <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+                <div className="min-w-0"><h4 className="text-base font-black text-slate-900">{t(...title)}</h4><p className="text-[11px] text-slate-500 font-medium mt-0.5">{t(...sub)}</p></div>
+                <span className={`w-10 h-10 shrink-0 rounded-xl ${tone} flex items-center justify-center text-lg`} aria-hidden="true">{emoji}</span></div>
+              <PersonColumns testid="dash-po-col" colors={PO_COLORS} empty={t('Sin OC activas.', 'No active POs.')}
+                items={(data.po_roles?.[key] || []).map(x => ({ key: x.id || '—', name: x.name || t('Sin asignar', 'Unassigned'), n: x.orders, sub: amountsText(x.amounts, activeLang) || DASH,
+                  attrs: { 'data-role': key, 'data-name': x.name, 'data-value': x.orders } }))} />
+            </div>)}
+        </div>
+        <div className="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-5 min-w-0">
+          <div className="flex items-start justify-between gap-3 pb-4">
+            <div className="min-w-0"><h4 className="text-base font-black text-slate-900">{t('Matriz ejecutiva de responsabilidades de OC', 'Executive matrix of PO responsibilities')}</h4><p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Consolidado por persona y función, sin modificar las Órdenes de Compra originales.', 'Consolidated by person and function, without changing the original Purchase Orders.')}</p></div>
+            <span className="w-10 h-10 shrink-0 rounded-xl bg-amber-50 flex items-center justify-center text-lg" aria-hidden="true">🔐</span></div>
+          <div className="overflow-auto max-h-[24rem] rounded-2xl border border-slate-200/70"><table className="w-full text-left text-xs min-w-[44rem]">
+            <thead className="bg-slate-50 text-slate-800 sticky top-0 z-10"><tr>{[t('PERSONA', 'PERSON'), t('FUNCIÓN', 'FUNCTION'), 'OC', t('MONTO GESTIONADO', 'MANAGED AMOUNT'), t('PENDIENTES DE AUTORIZACIÓN', 'PENDING AUTHORIZATION'), t('EMITIDAS / AUTORIZADAS', 'ISSUED / AUTHORIZED')].map(h => <th key={h} className="px-3 py-3 text-[10px] font-black tracking-wide bg-slate-50">{h}</th>)}</tr></thead>
+            <tbody>{poMatrix.map(x => <tr key={`${x.role}-${x.id}`} data-testid="dash-po-matrix-row" data-role={x.role} data-id={x.id} className="border-t border-slate-100">
+              <td className="px-3 py-3 font-black text-slate-900">{x.name}</td>
+              <td className="px-3 py-3"><span className={`inline-block px-2.5 py-0.5 rounded-full font-black text-[10px] ${x.badge}`}>{x.label}</span></td>
+              <td className="px-3 py-3 text-slate-700 tabular-nums">{formatCount(x.orders)}</td>
+              <td className="px-3 py-3 text-slate-700 tabular-nums">{amountsText(x.amounts, activeLang) || DASH}</td>
+              <td className="px-3 py-3 text-slate-700 tabular-nums">{formatCount(x.pending)}</td>
+              <td className="px-3 py-3 text-slate-700 tabular-nums">{formatCount(x.authorized)}</td></tr>)}
+              {!poMatrix.length && <tr><td colSpan={6} className="px-3 py-4 text-slate-500">{t('Sin personas asignadas en las OC activas.', 'No people assigned on active POs.')}</td></tr>}</tbody></table></div>
+        </div>
+      </div>
 
       {/* Últimas requisiciones (funcionalidad existente) */}
       <section className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm relative overflow-hidden">

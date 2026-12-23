@@ -213,6 +213,7 @@ final class AnalyticsReadRepository
                 'funnel' => 'Embudo comercial: documentos (no requisiciones) de las requisiciones del filtro. RFQ emitidas = RFQ sin borradores; ofertas recibidas = ofertas de proveedores; cotizaciones al cliente, aprobadas y Service Fee aplicable = última versión de cada cotización al cliente (igual que service_fee); OC proveedor = última versión de cada OC; servicios facturados = Servicios Operativos con factura; facturas = facturas no canceladas ni eliminadas.',
                 'invoice_statuses' => 'Estatus de facturación: facturas de las requisiciones del filtro por estatus (registrada, pendiente de pago, pagada, otros y cancelada), sin las eliminadas.',
                 'internal_validations' => 'Conversión documental: validaciones internas registradas (Gestión del Contratista), sin eliminadas, de las requisiciones del filtro.',
+                'po_roles' => 'Segregación de funciones de OC: por persona de cada función (Comprador, Preparó/Revisó, Autorizó; sin persona = sin asignar), sobre las OC activas (última versión, sin canceladas ni sustituidas): OC, monto por moneda, pendientes de autorización y emitidas / autorizadas (aprobada, autorizada en el sistema anterior, con fecha de autorización o ya emitida, enviada, aceptada o recibida).',
                 'buyers_detail' => 'Compradores responsables de requisiciones: por comprador de la última validación interna (o sin comprador asignado), requisiciones del filtro, cerradas = etapa 8 «Factura» (regla de cerradas del Dashboard y del Flujo del Proceso), activas = requisiciones − cerradas y RFQ registradas de esas requisiciones.',
                 'buyers_summary' => 'Dashboard de compradores: compradores distintos y requisiciones con comprador en su última validación interna (Gestión del Contratista); sin comprador = requisiciones del filtro sin comprador asignado, validadas o no. OC activas = última versión de cada OC de las requisiciones del filtro, sin canceladas ni sustituidas; preparadas/revisadas y autorizadas con responsable = OC activas con la persona asignada en Preparó/Revisó y en Autorizó.',
                 'with_acceptance' => 'Seguimiento de cierres: requisiciones con una entrega aceptada por el cliente (formato de entrega aceptado o recepción importada con «Aceptado»).',
@@ -631,17 +632,34 @@ final class AnalyticsReadRepository
             . ' JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id'
             . " JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'"
             . ' WHERE pr.purchase_order_id=po.id AND pr.organization_id=po.organization_id AND ' . $where . ')';
-        $out = [];
-        foreach (['buyer' => 'po.buyer_user_id', 'preparer' => 'po.preparer_user_id', 'authorizer' => 'po.authorizer_user_id'] as $key => $col) {
-            $name = "(SELECT p.display_name FROM users u JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id WHERE u.id={$col} AND u.organization_id=po.organization_id)";
-            $out[$key] = array_map(static fn ($x) => ['name' => (string) $x['name'], 'orders' => (int) $x['orders']], $this->rows(
-                "SELECT COALESCE({$name},'') AS name,COUNT(*) AS orders FROM purchase_orders po WHERE po.organization_id=?{$scope} GROUP BY 1 ORDER BY orders DESC,name LIMIT 6",
-                [$org, ...$binds]
-            ));
-        }
         // «Dashboard de compradores» (23 dic 2026): OC vigentes (última versión, sin canceladas ni sustituidas, misma
         // clasificación del módulo Órdenes de Compra), su importe por moneda y cuántas tienen comprador, preparó/revisó y autorizó.
         $active = $scope . ' AND ' . PurchaseOrderReadRepository::STATE . " NOT IN ('cancelled','superseded')";
+        // «Segregación de funciones · Órdenes de Compra» (23 dic 2026, imagen del original): por persona de cada función, sobre
+        // las OC activas (las mismas de po_roles.summary.active): OC, monto por moneda, pendientes de autorización y emitidas /
+        // autorizadas (regla de PurchaseOrderWriteRepository::poAuthorized: aprobada, autorizada en el sistema anterior, con
+        // fecha de autorización o ya emitida/enviada/aceptada/recibida). id/name vacíos = sin persona asignada.
+        $authorized = "(COALESCE(po.approval_status,'') IN ('approved','authorized_legacy') OR po.authorized_at IS NOT NULL OR "
+            . PurchaseOrderReadRepository::STATE . " IN ('issued','sent','accepted','partially_received','received'))";
+        $out = [];
+        foreach (['buyer' => 'po.buyer_user_id', 'preparer' => 'po.preparer_user_id', 'authorizer' => 'po.authorizer_user_id'] as $key => $col) {
+            $people = [];
+            foreach ($this->rows("SELECT COALESCE(u.public_id,'') AS id,COALESCE(p.display_name,'') AS name,po.currency_code,COUNT(*) AS orders,"
+                . "COALESCE(SUM(po.total_amount),0) AS amount,COALESCE(SUM(NOT {$authorized}),0) AS pending"
+                . " FROM purchase_orders po LEFT JOIN users u ON u.id={$col} AND u.organization_id=po.organization_id"
+                . ' LEFT JOIN people p ON p.id=u.person_id AND p.organization_id=u.organization_id'
+                . " WHERE po.organization_id=?{$active} GROUP BY u.public_id,p.display_name,po.currency_code ORDER BY po.currency_code", [$org, ...$binds]) as $x) {
+                $id = (string) $x['id'];
+                $people[$id] ??= ['id' => $id === '' ? null : $id, 'name' => $id === '' ? '' : (string) $x['name'], 'orders' => 0, 'amounts' => [], 'pending' => 0, 'authorized' => 0];
+                $people[$id]['orders'] += (int) $x['orders'];
+                $people[$id]['pending'] += (int) $x['pending'];
+                $people[$id]['authorized'] += (int) $x['orders'] - (int) $x['pending'];
+                $people[$id]['amounts'][] = ['currency_code' => (string) $x['currency_code'], 'amount' => (string) $x['amount']];
+            }
+            $people = array_values($people);
+            usort($people, static fn ($a, $b) => [$b['orders'], $a['id'] === null, $a['name']] <=> [$a['orders'], $b['id'] === null, $b['name']]);
+            $out[$key] = $people;
+        }
         $t = array_map('intval', $this->one('SELECT COUNT(*) AS active,COUNT(DISTINCT po.buyer_user_id) AS buyers,COALESCE(SUM(po.buyer_user_id IS NOT NULL),0) AS with_buyer,'
             . 'COALESCE(SUM(po.preparer_user_id IS NOT NULL),0) AS prepared,COUNT(DISTINCT po.preparer_user_id) AS preparers,'
             . 'COALESCE(SUM(po.authorizer_user_id IS NOT NULL),0) AS authorized,COUNT(DISTINCT po.authorizer_user_id) AS authorizers'
