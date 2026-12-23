@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { P2P_STAGES, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity, nextActions, alerts, recentMoves,
-  averageProgress, moneyByCurrency, documentsOf, activeCount, changeSummary, historyBased, daysBetween, pct, isOverdue, servicesSummary, s2cStages, supplierScore, s2cProgress, S2C_PROGRESS } from '../../src/views/dashboard/model.mjs';
+  averageProgress, moneyByCurrency, documentsOf, activeCount, SUPPLIER_ACTIVE_CODES, changeSummary, historyBased, daysBetween, pct, isOverdue, servicesSummary, s2cStages, supplierScore, s2cProgress, S2C_PROGRESS } from '../../src/views/dashboard/model.mjs';
 
 const DAY = '2026-11-10';
 const r = o => ({ id: o.id, folio: o.folio || o.id, client_id: o.client_id || 'c1', client: o.client || 'Cliente Uno', stage_index: 0, priority: 'normal',
@@ -74,6 +74,11 @@ test('money per currency, documents, active catalogs, changes', () => {
   assert.equal(documentsOf(fin, 'customer_quotes'), 3);
   assert.equal(activeCount({ statuses: [{ code: 'active', count: 8 }, { code: 'inactive', count: 3 }] }), 8);
   assert.equal(activeCount(null), null);
+  // Proveedores: «Autorizado» cuenta como activo (más el «active» de registros anteriores); En evaluación, Suspendido e Inactivo no.
+  const sup = { statuses: [{ code: 'authorized', count: 36 }, { code: 'active', count: 1 }, { code: 'under_evaluation', count: 10 }, { code: 'suspended', count: 15 }, { code: 'inactive', count: 2 }] };
+  assert.equal(activeCount(sup, SUPPLIER_ACTIVE_CODES), 37);
+  assert.equal(activeCount({ statuses: [{ code: 'under_evaluation', count: 4 }] }, SUPPLIER_ACTIVE_CODES), 0);
+  assert.equal(activeCount(sup), 1);
   const cs = changeSummary({ items: [{ status_code: 'pending_review' }, { status_code: 'applied' }], truncated: false }, { items: [{}], truncated: true });
   assert.deepEqual(cs, { own: 2, ownTruncated: false, byStatus: { pending_review: 1, applied: 1 }, toReview: 1, toReviewTruncated: true });
   assert.equal(changeSummary(null, null), null);

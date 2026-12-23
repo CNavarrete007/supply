@@ -176,10 +176,12 @@ export function moneyByCurrency(financial = {}, extra = {}) {
 }
 export const documentsOf = (financial, key) => (financial?.[key] || []).reduce((n, x) => n + (Number(x.documents) || 0), 0);
 
-export function activeCount(summary) {
+/** Suma los estatus vigentes del resumen del catálogo. Clientes: «active». Proveedores: «authorized» (Autorizado) y el «active»
+ *  de registros anteriores (23 dic 2026: la tarjeta «Proveedores activos» marcaba 0 porque la ficha solo ofrece «Autorizado»). */
+export const SUPPLIER_ACTIVE_CODES = Object.freeze(['authorized', 'active']);
+export function activeCount(summary, codes = ['active']) {
   if (!summary) return null;
-  const s = (summary.statuses || []).find(x => x.code === 'active');
-  return s ? Number(s.count) || 0 : 0;
+  return (summary.statuses || []).filter(x => codes.includes(x.code)).reduce((n, x) => n + (Number(x.count) || 0), 0);
 }
 
 export function changeSummary(list, queue) {

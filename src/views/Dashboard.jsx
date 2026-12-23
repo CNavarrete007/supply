@@ -6,7 +6,7 @@ import { request as recoveryRequest } from './recovery/api';
 import { regKpis } from './recovery/model.mjs';
 import {
   P2P_STAGES, p2pFlowBars, p2pStatus, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
-  nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, changeSummary, historyBased,
+  nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, SUPPLIER_ACTIVE_CODES, changeSummary, historyBased,
   servicesSummary, s2cProgress, sourcingMap, funnelRows, supplierRanking, s2cBoxes, serviceTypes,
 } from './dashboard/model.mjs';
 import { PRICE_MODES, SOURCING_MODES } from './recovery/historyModel.mjs';
@@ -543,7 +543,7 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
           {[
             [t('Clientes activos', 'Active clients'), activeCount(cats.clients) ?? DASH, t(`${formatCount(data.catalogs?.clients)} registrados`, `${formatCount(data.catalogs?.clients)} registered`), '🏢', 'border-t-blue-500', 'bg-blue-100/60', 'bg-blue-100/40'],
-            [t('Proveedores activos', 'Active suppliers'), activeCount(cats.suppliers) ?? DASH, t(`${formatCount(data.catalogs?.suppliers)} registrados`, `${formatCount(data.catalogs?.suppliers)} registered`), '🚚', 'border-t-teal-500', 'bg-teal-100/60', 'bg-teal-100/40'],
+            [t('Proveedores activos', 'Active suppliers'), activeCount(cats.suppliers, SUPPLIER_ACTIVE_CODES) ?? DASH, t(`${formatCount(data.catalogs?.suppliers)} registrados`, `${formatCount(data.catalogs?.suppliers)} registered`), '🚚', 'border-t-teal-500', 'bg-teal-100/60', 'bg-teal-100/40'],
             [t('Con RFQ', 'With RFQ'), formatCount(summary.with_rfq), t('Requisiciones con solicitud de cotización', 'Requisitions with quotation request'), '📨', 'border-t-purple-600', 'bg-purple-100/60', 'bg-purple-100/40'],
             [t('Con oferta', 'With offer'), formatCount(summary.with_supplier_quote), t('Cotizaciones de proveedores', 'Supplier quotes'), '📊', 'border-t-blue-500', 'bg-blue-100/60', 'bg-blue-100/40'],
             [t('Cotizaciones al cliente', 'Client quotes'), formatCount(summary.with_customer_quote), t(`${formatCount(cq)} versión(es)`, `${formatCount(cq)} version(s)`), '🧮', 'border-t-pink-500', 'bg-rose-100/60', 'bg-rose-100/40'],

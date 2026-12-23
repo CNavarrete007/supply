@@ -32,6 +32,8 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
   try {
     await page.goto(UI + '/');
     const first = page.waitForResponse(r => r.url().includes('/api/v1/analytics/overview'));
+    const supResp = page.waitForResponse(r => r.url().includes('/api/v1/catalogs/suppliers'));
+    const cliResp = page.waitForResponse(r => r.url().includes('/api/v1/catalogs/clients'));
     await page.locator('input[type=email]').fill('qa.admin.a@supplyflow.invalid');
     await page.locator('input[type=password]').fill(PASSWORD);
     await page.locator('button[type=submit]').click();
@@ -60,6 +62,10 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     check('avance del ciclo: Service-to-Cash y Service fee aplicado', top.includes(`Service-to-Cash ${prog === null ? '—' : prog + '%'}`) && top.includes(`Service fee aplicado ${fee.versions ? Math.round(fee.with_fee * 100 / fee.versions) + '%' : '—'}`));
     // ---- Procure-to-Pay y Service-to-Cash (22 dic 2026): reemplazan «Gestión de Cotizaciones» y «Ahorro y Desempeño» ----
     const inv = o.invoice_status || {};
+    const stCount = (sm, codes) => (sm.statuses || []).filter(x => codes.includes(x.code)).reduce((n, x) => n + (Number(x.count) || 0), 0);
+    const supSum = (await (await supResp).json()).summary || {}, cliSum = (await (await cliResp).json()).summary || {};
+    check('Resumen operativo · Proveedores activos = Autorizado (+ Activo anterior) del catálogo (23 dic 2026)', top.includes(`Proveedores activos 🚚 ${fc(stCount(supSum, ['authorized', 'active']))} ${fc(supSum.total)} registrados`), (top.match(/Proveedores activos 🚚.{0,30}/) || [''])[0] + ' ' + JSON.stringify(supSum.statuses));
+    check('Resumen operativo · Clientes activos = estatus Activo del catálogo', top.includes(`Clientes activos 🏢 ${fc(stCount(cliSum, ['active']))} ${fc(cliSum.total)} registrados`), (top.match(/Clientes activos 🏢.{0,30}/) || [''])[0]);
     check('Resumen operativo · Facturas: facturas registradas y pagadas de la base (23 dic 2026)', top.includes(`Facturas 📋 ${fc(o.summary.with_invoice)} ${fc(inv.documents)} factura(s) · ${fc(inv.paid)} pagada(s)`) && !top.includes('Pago: pendiente de integración'), (top.match(/Facturas 📋.{0,60}/) || [''])[0]);
     check('ya no están «Gestión de Cotizaciones» ni «Ahorro y Desempeño»', !top.includes('Gestión de Cotizaciones') && !top.includes('Ahorro y Desempeño'));
     const p2p = o.p2p; const sv2 = o.services;
