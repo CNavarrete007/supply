@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Inicio y Dashboard · Dashboard de compradores, preparación/revisión y autorización (23 dic 2026, imagen del original).
+SOLO LECTURA; apto para la base real. GET /api/v1/analytics/overview → buyers.summary y po_roles.summary contra OTRAS lecturas:
+- compradores y requisiciones asignadas ↔ Gestión del Contratista (/contractor-management/strategy-setup, última validación);
+- sin comprador = total de requisiciones − asignadas;
+- OC activas, importe, compradores, Preparó/Revisó y Autorizó ↔ Órdenes de Compra (/purchase-orders, versión vigente, sin
+  canceladas ni sustituidas, ligadas a requisición); periodo sin registros en cero, filtro por cliente y 401 sin sesión.
+Uso: SF_API=http://127.0.0.1:8080 SF_USER=<correo admin> SF_QA_PASSWORD=<clave> python3 tests/dashboard_buyers_http_check.py
+"""
+import http.cookiejar, json, os, re, sys, urllib.error, urllib.request
+API = os.environ.get('SF_API', 'http://127.0.0.1:8090').rstrip('/'); USER = os.environ.get('SF_USER', 'qa.admin.a@supplyflow.invalid')
+PASSWORD = os.environ.get('SF_QA_PASSWORD', '')
+if not re.match(r'^http://(127\.0\.0\.1|localhost)(:\d+)?$', API) or not PASSWORD: print('BLOCKED: solo API local y SF_QA_PASSWORD.'); sys.exit(2)
+results = []; check = lambda n, ok, d='': results.append((n, bool(ok), d))
+def session(email=None):
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    if email:
+        tok = json.loads(op.open(API + '/api/v1/auth/csrf').read())['csrf_token']
+        op.open(urllib.request.Request(API + '/api/v1/auth/login', json.dumps({'email': email, 'password': PASSWORD}).encode(), {'Content-Type': 'application/json', 'X-SF-CSRF': tok}))
+    return op
+def status(op, path):
+    try: return op.open(API + path).status
+    except urllib.error.HTTPError as e: return e.code
+def logout(op):
+    try:
+        tok = json.loads(op.open(API + '/api/v1/auth/csrf').read())['csrf_token']; op.open(urllib.request.Request(API + '/api/v1/auth/logout', b'{}', {'Content-Type': 'application/json', 'X-SF-CSRF': tok}))
+    except Exception: pass
+from decimal import Decimal
+
+check('sin sesión: 401', status(session(), '/api/v1/analytics/overview') == 401)
+adm = session(USER)
+try:
+    get = lambda p: json.loads(adm.open(API + p).read())
+    def pages(path, size=50):
+        out, p = [], 1
+        while True:
+            d = get(f"{path}{'&' if '?' in path else '?'}page={p}&page_size={size}"); out += d['items']
+            if len(out) >= d['total'] or p >= 200: return out
+            p += 1
+    o = get('/api/v1/analytics/overview'); rq = o['buyers'].get('summary') or {}; po = o['po_roles'].get('summary') or {}
+    check('datos nuevos: enteros ≥ 0 y documentados', all(isinstance(rq.get(k), int) and rq[k] >= 0 for k in ['buyers', 'assigned', 'requisitions', 'unassigned'])
+          and all(isinstance(po.get(k), int) and po[k] >= 0 for k in ['active', 'buyers', 'with_buyer', 'prepared', 'preparers', 'authorized', 'authorizers'])
+          and isinstance(po.get('amounts'), list) and 'buyers_summary' in o['definitions'], json.dumps([rq, po])[:300])
+    check('bloques existentes intactos (ranking de compradores y funciones de la OC)', isinstance(o['buyers'].get('items'), list) and isinstance(o['buyers'].get('validated'), int)
+          and all(isinstance(o['po_roles'].get(k), list) for k in ['buyer', 'preparer', 'authorizer']))
+
+    # ---- Requisiciones / Gestión del Contratista ----
+    st = get('/api/v1/contractor-management/strategy-setup')['requisitions']
+    named = [(x.get('buyer') or '').strip() for x in st]
+    check('compradores de requisiciones = compradores distintos de Gestión del Contratista', rq['buyers'] == len({n for n in named if n}), f"{rq['buyers']} · {sorted({n for n in named if n})}")
+    check('requisiciones asignadas = requisiciones validadas con comprador en Gestión del Contratista', rq['assigned'] == sum(1 for n in named if n), f"{rq['assigned']} · {sum(1 for n in named if n)}")
+    check('total de requisiciones = resumen del Dashboard', rq['requisitions'] == o['summary']['total'], f"{rq['requisitions']} · {o['summary']['total']}")
+    check('sin comprador = total − asignadas (incluye las que aún no se validan)', rq['unassigned'] == rq['requisitions'] - rq['assigned'] and rq['assigned'] <= o['buyers']['validated'])
+
+    # ---- Órdenes de Compra: OC vigentes del módulo (última versión, sin canceladas ni sustituidas, ligadas a requisición) ----
+    pos = [x for x in pages('/api/v1/purchase-orders?scope=current') if x.get('requisitions') and x['state_key'] not in ('cancelled', 'superseded')]
+    check('OC activas = OC vigentes del módulo Órdenes de Compra', po['active'] == len(pos), f"{po['active']} · {len(pos)}")
+    exp = {}
+    for x in pos: exp[x['currency']] = exp.get(x['currency'], Decimal(0)) + Decimal(str(x['total_amount'] or 0))
+    got = {a['currency_code']: Decimal(a['amount']) for a in po['amounts']}
+    check('importe de las OC activas por moneda = suma del módulo', got == exp and sum(a['documents'] for a in po['amounts']) == po['active'], f"{got} · {exp}")
+    check('compradores de OC = personas distintas en «Comprador»', po['buyers'] == len({x['buyer_id'] for x in pos if x.get('buyer_id')}) and po['with_buyer'] == sum(1 for x in pos if x.get('buyer_id')))
+    check('preparadas / revisadas = OC con «Preparó / Revisó» y sus personas', po['prepared'] == sum(1 for x in pos if x.get('preparer_id')) and po['preparers'] == len({x['preparer_id'] for x in pos if x.get('preparer_id')}), f"{po['prepared']}/{po['preparers']}")
+    check('autorizadas con responsable = OC con «Autorizó» y sus autorizadores', po['authorized'] == sum(1 for x in pos if x.get('authorizer_id')) and po['authorizers'] == len({x['authorizer_id'] for x in pos if x.get('authorizer_id')}), f"{po['authorized']}/{po['authorizers']}")
+    check('tarjetas ≤ OC activas', max(po['with_buyer'], po['prepared'], po['authorized']) <= po['active'])
+
+    # ---- Periodo sin registros y filtro por cliente ----
+    e = get('/api/v1/analytics/overview?from=2099-01-01&to=2099-12-31')
+    check('periodo sin registros: seis tarjetas en cero', e['buyers']['summary'] == {'buyers': 0, 'assigned': 0, 'requisitions': 0, 'unassigned': 0}
+          and all(e['po_roles']['summary'][k] == 0 for k in ['active', 'buyers', 'prepared', 'preparers', 'authorized', 'authorizers']) and e['po_roles']['summary']['amounts'] == [])
+    top = (o.get('top_clients') or [None])[0]
+    if top:
+        c = get(f"/api/v1/analytics/overview?client={top['id']}")
+        check('filtro por cliente: cifras ≤ total', all(c['buyers']['summary'][k] <= rq[k] for k in ['assigned', 'requisitions', 'unassigned'])
+              and all(c['po_roles']['summary'][k] <= po[k] for k in ['active', 'prepared', 'authorized']))
+finally:
+    logout(adm)
+
+for n, ok, d in results: print(('PASS ' if ok else 'FAIL ') + n + (f' — {d}' if d and not ok else ''))
+fails = sum(1 for _, ok, _ in results if not ok)
+print(f'RESULT: {len(results) - fails}/{len(results)} PASS'); sys.exit(1 if fails else 0)

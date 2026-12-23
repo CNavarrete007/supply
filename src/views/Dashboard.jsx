@@ -173,6 +173,21 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const s2cBox = useMemo(() => s2cBoxes(data?.services, isEn), [data, isEn]); // «Service-to-Cash · 8 etapas» (22 dic 2026)
   const svcTypes = useMemo(() => serviceTypes(data?.services, 5, isEn), [data, isEn]); // servicios por tipo (22 dic 2026)
   const fee = data?.service_fee || null;
+  // «Dashboard de compradores» (23 dic 2026): seis tarjetas de la base (buyers.summary y po_roles.summary del servidor).
+  const buyerKpis = useMemo(() => {
+    const rq = data?.buyers?.summary || {}, po = data?.po_roles?.summary || {};
+    const amounts = (po.amounts || []).filter(x => Number(x.documents) > 0)
+      .sort((a, b) => (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : String(a.currency_code).localeCompare(String(b.currency_code))))
+      .map(x => formatAmount(x.amount, x.currency_code, activeLang)).join(' · ');
+    return [
+      { key: 'req_buyers', n: rq.buyers, color: 'border-t-blue-600', label: t('Compradores requisiciones', 'Requisition buyers'), sub: t(`${formatCount(rq.assigned)} requisición(es) asignada(s)`, `${formatCount(rq.assigned)} requisition(s) assigned`), help: t('Personas distintas registradas como comprador en la validación interna de las requisiciones.', 'Different people recorded as buyer in the internal validation of requisitions.') },
+      { key: 'req_unassigned', n: rq.unassigned, color: 'border-t-rose-500', label: t('Requisiciones sin comprador', 'Requisitions without a buyer'), sub: t('Pendientes de asignación', 'Pending assignment'), help: t('Requisiciones sin comprador asignado en su validación interna, incluidas las que aún no se validan.', 'Requisitions without a buyer in their internal validation, including those not yet validated.') },
+      { key: 'po_active', n: po.active, color: 'border-t-violet-600', label: t('OC activas', 'Active POs'), sub: amounts || t('Sin importes', 'No amounts'), help: t('Órdenes de compra vigentes (última versión, sin canceladas ni sustituidas) y su importe total.', 'Current purchase orders (latest version, not cancelled or superseded) and their total amount.') },
+      { key: 'po_buyers', n: po.buyers, color: 'border-t-teal-600', label: t('Compradores de OC', 'PO buyers'), sub: t('Personas con función de compra', 'People with a buying role'), help: t('Personas distintas asignadas como comprador en las OC activas.', 'Different people assigned as buyer on active POs.') },
+      { key: 'po_prepared', n: po.prepared, color: 'border-t-orange-500', label: t('Preparadas / revisadas', 'Prepared / reviewed'), sub: t(`${formatCount(po.preparers)} persona(s)`, `${formatCount(po.preparers)} person(s)`), help: t('OC activas con la persona de Preparó / Revisó asignada.', 'Active POs with the Prepared / Reviewed person assigned.') },
+      { key: 'po_authorized', n: po.authorized, color: 'border-t-emerald-600', label: t('Autorizadas con responsable', 'Authorized with a responsible person'), sub: t(`${formatCount(po.authorizers)} autorizador(es)`, `${formatCount(po.authorizers)} authorizer(s)`), help: t('OC activas con la persona de Autorizó asignada.', 'Active POs with the Authorized person assigned.') },
+    ];
+  }, [data, activeLang, isEn]); // t depende solo de isEn
   const src = data?.sourcing || null;
   const p2p = data?.p2p || null; // tarjeta Procure-to-Pay (22 dic 2026)
   const s2cSrc = data?.services || null; // tarjeta Service-to-Cash (22 dic 2026)
@@ -685,20 +700,39 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
           </tbody></table></div></div>
       </div></div>
 
-      {/* 13. DASHBOARD DE COMPRADORES */}
-      <div className="pt-6"><div className="bg-slate-50/60 rounded-3xl border border-slate-200/80 p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div>
-          <span className="inline-block px-3 py-1 rounded-full bg-purple-100 text-purple-700 font-bold text-[10px] uppercase tracking-wider mb-2">{t('Responsabilidades y segregación de funciones', 'Responsibilities and segregation of duties')}</span>
-          <h3 className="text-xl font-black text-slate-900">{t('Dashboard de compradores, preparación/revisión y autorización', 'Buyer dashboard, preparation/review, and authorization')}</h3>
-          <p className="text-xs text-slate-400 font-medium mt-0.5">{t('Separa las responsabilidades de las requisiciones de las funciones propias de las Órdenes de Compra.', 'Separate requisition responsibilities from Purchase Order functions.')}</p></div></div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {[['📝', 'border-l-blue-500', t('Requisiciones / Gestión del Contratista', 'Requisitions / Contractor Management'), t('El comprador/responsable se toma de la validación interna vinculada a cada requisición.', 'The buyer is taken from the internal validation linked to each requisition.'),
-              <RankList testid="dash-req-buyers" items={(data.buyers?.items || []).map(x => ({ label: x.name || t('Sin comprador asignado', 'No buyer assigned'), n: x.requisitions, sub: t(`${formatCount(x.with_po)} con OC`, `${formatCount(x.with_po)} with PO`) }))} empty={t('Sin requisiciones validadas.', 'No validated requisitions.')} />],
-            ['🛒', 'border-l-purple-500', t('Órdenes de Compra', 'Purchase Orders'), t('Comprador, Preparó/Revisó y Autorizó se leen de cada OC emitida.', 'Buyer, Prepared/Reviewed and Authorized are read from each issued PO.'),
-              <RankList testid="dash-po-buyers" items={personItems(data.po_roles?.buyer, 'orders')} empty={t('Sin OC.', 'No POs.')} color="bg-gradient-to-r from-purple-500 to-indigo-600" />]].map(([emoji, border, title, sub, body]) =>
-            <div key={title} className="space-y-3"><div className={`bg-white rounded-2xl border-l-4 ${border} border border-slate-100 p-4 shadow-sm flex items-center gap-3`}><span className="text-xl p-2 bg-slate-50 rounded-xl">{emoji}</span><div><h4 className="text-sm font-black text-slate-900">{title}</h4><p className="text-[10px] text-slate-400 font-medium">{sub}</p></div></div><div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">{body}</div></div>)}
+      {/* 13. DASHBOARD DE COMPRADORES (23 dic 2026, imagen del original): encabezado con «↻ Actualizar», las dos fuentes de
+          responsabilidad y seis tarjetas de la base (analytics → buyers.summary y po_roles.summary). Debajo se conservan los
+          rankings de compradores de requisiciones y de OC. */}
+      <div className="pt-6 space-y-3" data-testid="dash-buyers">
+        <div className="bg-gradient-to-br from-white to-violet-50/50 rounded-2xl border border-slate-200/70 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="min-w-0">
+            <span className="inline-block px-2.5 py-1 rounded-full bg-violet-100 text-violet-700 font-black text-[10px]">{t('Responsabilidades y segregación de funciones', 'Responsibilities and segregation of duties')}</span>
+            <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-2">{t('Dashboard de compradores, preparación/revisión y autorización', 'Buyer dashboard, preparation/review, and authorization')}</h3>
+            <p className="text-[11px] text-slate-500 font-medium mt-1">{t('Separa las responsabilidades de las requisiciones de las funciones propias de las Órdenes de Compra.', 'Separate requisition responsibilities from Purchase Order functions.')}</p></div>
+          <button data-testid="dash-buyers-refresh" onClick={() => setRefresh(n => n + 1)} className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-900 transition-all shadow-sm active:scale-95 self-start shrink-0 cursor-pointer">
+            {/* Texto en un span: la regla global «button { font: inherit }» anula el tamaño y el grosor puestos en el botón. */}
+            <span className="text-sm font-black leading-none">{t('↻ Actualizar', '↻ Refresh')}</span></button>
         </div>
-      </div></div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {[['📝', 'border-l-blue-600', 'bg-blue-50', t('Requisiciones / Gestión del Contratista', 'Requisitions / Contractor Management'), t('El comprador/responsable se toma de la validación interna vinculada a cada requisición.', 'The buyer is taken from the internal validation linked to each requisition.')],
+            ['🛒', 'border-l-violet-600', 'bg-violet-50', t('Órdenes de Compra', 'Purchase Orders'), t('Comprador, Preparó/Revisó y Autorizó se leen directamente de cada OC emitida.', 'Buyer, Prepared/Reviewed and Authorized are read directly from each issued PO.')]].map(([emoji, border, tone, title, sub]) =>
+            <div key={title} data-testid="dash-buyers-source" className={`bg-white rounded-2xl border border-slate-200/70 border-l-4 ${border} shadow-sm px-4 py-3.5 flex items-center gap-3 min-w-0`}>
+              <span className={`w-10 h-10 shrink-0 rounded-xl ${tone} flex items-center justify-center text-lg`} aria-hidden="true">{emoji}</span>
+              <div className="min-w-0"><h4 className="text-sm font-black text-slate-900">{title}</h4><p className="text-[10px] text-slate-500 font-medium mt-0.5">{sub}</p></div></div>)}
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          {buyerKpis.map(k =>
+            <div key={k.key} data-testid="dash-buyer-kpi" data-key={k.key} data-value={k.n} title={k.help} className={`bg-white rounded-2xl border border-slate-200/70 border-t-4 ${k.color} shadow-sm px-4 py-3 min-w-0`}>
+              <p className="text-xl font-black text-slate-900 leading-none tabular-nums">{formatCount(k.n)}</p>
+              <p className="text-[11px] font-black text-slate-800 mt-2.5 leading-tight">{k.label}</p>
+              <p data-testid="dash-buyer-kpi-sub" className="text-[10px] text-slate-500 font-medium mt-1 leading-snug break-words">{k.sub}</p></div>)}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {[[t('Compradores de requisiciones', 'Requisition buyers'), <RankList testid="dash-req-buyers" items={(data.buyers?.items || []).map(x => ({ label: x.name || t('Sin comprador asignado', 'No buyer assigned'), n: x.requisitions, sub: t(`${formatCount(x.with_po)} con OC`, `${formatCount(x.with_po)} with PO`) }))} empty={t('Sin requisiciones validadas.', 'No validated requisitions.')} />],
+            [t('Compradores de OC', 'PO buyers'), <RankList testid="dash-po-buyers" items={personItems(data.po_roles?.buyer, 'orders')} empty={t('Sin OC.', 'No POs.')} color="bg-gradient-to-r from-purple-500 to-indigo-600" />]].map(([title, body]) =>
+            <div key={title} className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-4"><h4 className="text-xs font-black text-slate-900 mb-3">{title}</h4>{body}</div>)}
+        </div>
+      </div>
 
       {/* 14. SEGREGACIÓN DE FUNCIONES - ÓRDENES DE COMPRA */}
       <div className="pt-6"><div className="bg-slate-50/60 rounded-3xl border border-slate-200/80 p-6 space-y-6">

@@ -213,6 +213,7 @@ final class AnalyticsReadRepository
                 'funnel' => 'Embudo comercial: documentos (no requisiciones) de las requisiciones del filtro. RFQ emitidas = RFQ sin borradores; ofertas recibidas = ofertas de proveedores; cotizaciones al cliente, aprobadas y Service Fee aplicable = última versión de cada cotización al cliente (igual que service_fee); OC proveedor = última versión de cada OC; servicios facturados = Servicios Operativos con factura; facturas = facturas no canceladas ni eliminadas.',
                 'invoice_statuses' => 'Estatus de facturación: facturas de las requisiciones del filtro por estatus (registrada, pendiente de pago, pagada, otros y cancelada), sin las eliminadas.',
                 'internal_validations' => 'Conversión documental: validaciones internas registradas (Gestión del Contratista), sin eliminadas, de las requisiciones del filtro.',
+                'buyers_summary' => 'Dashboard de compradores: compradores distintos y requisiciones con comprador en su última validación interna (Gestión del Contratista); sin comprador = requisiciones del filtro sin comprador asignado, validadas o no. OC activas = última versión de cada OC de las requisiciones del filtro, sin canceladas ni sustituidas; preparadas/revisadas y autorizadas con responsable = OC activas con la persona asignada en Preparó/Revisó y en Autorizó.',
                 'with_acceptance' => 'Seguimiento de cierres: requisiciones con una entrega aceptada por el cliente (formato de entrega aceptado o recepción importada con «Aceptado»).',
                 'invoice_status' => 'Facturación y cierre: facturas de las requisiciones del filtro sin canceladas ni eliminadas; pagada = estatus «Pagada» de la factura (SupplyFlow no registra pagos); pendientes = las demás; vencidas = pendientes con fecha de vencimiento anterior a hoy.',
                 'quote_status' => 'Cotización + Service Fee: pendiente cliente = última versión enviada al cliente sin decisión (incluye vencidas sin decisión); en revisión = borrador o en revisión interna, aún sin autorizar (regla de estatus de Cotizaciones).',
@@ -583,7 +584,15 @@ final class AnalyticsReadRepository
             $binds
         );
         $validated = (int) ($this->one('SELECT COUNT(*) AS n' . self::baseFrom() . " JOIN requisition_reviews rv ON {$latest} WHERE {$where}", $binds)['n'] ?? 0);
-        return ['items' => array_map(static fn ($x) => ['name' => $x['name'], 'requisitions' => (int) $x['requisitions'], 'with_po' => (int) $x['with_po']], $rows), 'validated' => $validated];
+        // «Dashboard de compradores» (23 dic 2026, imagen del original): compradores distintos, requisiciones con comprador
+        // asignado en su última validación interna y, del total de requisiciones del filtro, las que aún no lo tienen.
+        $named = "NULLIF(TRIM({$buyer}),'')";
+        $a = $this->one("SELECT COUNT(DISTINCT {$named}) AS buyers,COALESCE(SUM({$named} IS NOT NULL),0) AS assigned"
+            . self::baseFrom() . " JOIN requisition_reviews rv ON {$latest} WHERE {$where}", $binds);
+        $total = (int) ($this->one('SELECT COUNT(*) AS n' . self::baseFrom() . " WHERE {$where}", $binds)['n'] ?? 0);
+        $assigned = (int) ($a['assigned'] ?? 0);
+        return ['items' => array_map(static fn ($x) => ['name' => $x['name'], 'requisitions' => (int) $x['requisitions'], 'with_po' => (int) $x['with_po']], $rows), 'validated' => $validated,
+            'summary' => ['buyers' => (int) ($a['buyers'] ?? 0), 'assigned' => $assigned, 'requisitions' => $total, 'unassigned' => max(0, $total - $assigned)]];
     }
 
     /** Segregación de funciones de OC (última versión de cada OC del filtro): comprador, preparó/revisó y autorizó. */
@@ -603,6 +612,18 @@ final class AnalyticsReadRepository
                 [$org, ...$binds]
             ));
         }
+        // «Dashboard de compradores» (23 dic 2026): OC vigentes (última versión, sin canceladas ni sustituidas, misma
+        // clasificación del módulo Órdenes de Compra), su importe por moneda y cuántas tienen comprador, preparó/revisó y autorizó.
+        $active = $scope . ' AND ' . PurchaseOrderReadRepository::STATE . " NOT IN ('cancelled','superseded')";
+        $t = array_map('intval', $this->one('SELECT COUNT(*) AS active,COUNT(DISTINCT po.buyer_user_id) AS buyers,COALESCE(SUM(po.buyer_user_id IS NOT NULL),0) AS with_buyer,'
+            . 'COALESCE(SUM(po.preparer_user_id IS NOT NULL),0) AS prepared,COUNT(DISTINCT po.preparer_user_id) AS preparers,'
+            . 'COALESCE(SUM(po.authorizer_user_id IS NOT NULL),0) AS authorized,COUNT(DISTINCT po.authorizer_user_id) AS authorizers'
+            . " FROM purchase_orders po WHERE po.organization_id=?{$active}", [$org, ...$binds]));
+        $t['amounts'] = array_map(static fn ($x) => ['currency_code' => (string) $x['currency_code'], 'amount' => (string) $x['amount'], 'documents' => (int) $x['documents']], $this->rows(
+            "SELECT po.currency_code,COALESCE(SUM(po.total_amount),0) AS amount,COUNT(*) AS documents FROM purchase_orders po WHERE po.organization_id=?{$active} GROUP BY po.currency_code ORDER BY po.currency_code",
+            [$org, ...$binds]
+        ));
+        $out['summary'] = $t;
         return $out;
     }
 

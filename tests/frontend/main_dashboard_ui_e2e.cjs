@@ -223,6 +223,31 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
       const tx = flat(await T(id).innerText());
       check(`funciones de OC · ${k}: personas y OC`, list.every(x => tx.includes(`${x.name || 'Sin asignar'} ${fc(x.orders)}`)), tx);
     }
+    // ---- Dashboard de compradores: encabezado, dos fuentes y seis tarjetas como la imagen del original (23 dic 2026) ----
+    const bs = o.buyers.summary, ps = o.po_roles.summary;
+    const poAmt = ps.amounts.filter(x => x.documents > 0).sort((a, b) => (a.currency_code === 'MXN' ? -1 : b.currency_code === 'MXN' ? 1 : a.currency_code.localeCompare(b.currency_code)))
+      .map(x => fa(x.amount, x.currency_code)).join(' · ') || 'Sin importes';
+    const expK = [['req_buyers', bs.buyers, 'Compradores requisiciones', `${fc(bs.assigned)} requisición(es) asignada(s)`], ['req_unassigned', bs.unassigned, 'Requisiciones sin comprador', 'Pendientes de asignación'],
+      ['po_active', ps.active, 'OC activas', poAmt], ['po_buyers', ps.buyers, 'Compradores de OC', 'Personas con función de compra'],
+      ['po_prepared', ps.prepared, 'Preparadas / revisadas', `${fc(ps.preparers)} persona(s)`], ['po_authorized', ps.authorized, 'Autorizadas con responsable', `${fc(ps.authorizers)} autorizador(es)`]];
+    const kpis = await T('dash-buyer-kpi').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value), e.innerText.replace(/\s+/g, ' ').trim()]));
+    check('Dashboard de compradores: seis tarjetas con las cifras de la base (compradores, sin comprador, OC activas e importe, Comprador, Preparó y Autorizó)',
+      JSON.stringify(kpis) === JSON.stringify(expK.map(([k, n, l, sub]) => [k, n, `${fc(n)} ${l} ${sub}`])), JSON.stringify(kpis).slice(0, 600));
+    check('Dashboard de compradores: sin comprador = total − asignadas', bs.unassigned === o.summary.total - bs.assigned, `${bs.unassigned} · ${o.summary.total} − ${bs.assigned}`);
+    const tops = await T('dash-buyer-kpi').evaluateAll(els => els.map(e => { const c = getComputedStyle(e); return [c.borderTopWidth, c.borderTopColor]; }));
+    check('Dashboard de compradores: barra superior de color distinta en cada tarjeta', tops.every(([w]) => w === '4px') && new Set(tops.map(([, c]) => c)).size === 6, JSON.stringify(tops));
+    const bh = flat(await T('dash-buyers').innerText());
+    check('Dashboard de compradores: etiqueta, título, subtítulo, «↻ Actualizar» y las dos fuentes', ['Responsabilidades y segregación de funciones', 'Dashboard de compradores, preparación/revisión y autorización',
+      'Separa las responsabilidades de las requisiciones de las funciones propias de las Órdenes de Compra.', '↻ Actualizar', 'Requisiciones / Gestión del Contratista',
+      'El comprador/responsable se toma de la validación interna vinculada a cada requisición.', 'Órdenes de Compra', 'Comprador, Preparó/Revisó y Autorizó se leen directamente de cada OC emitida.'].every(x => bh.includes(x))
+      && await T('dash-buyers-source').count() === 2, bh.slice(0, 400));
+    check('Dashboard de compradores: «↻ Actualizar» en negritas y del tamaño del diseño', await T('dash-buyers-refresh').locator('span').evaluate(e => { const c = getComputedStyle(e); return Number(c.fontWeight) >= 800 && c.fontSize === '14px'; }));
+    const reload = page.waitForResponse(r => r.url().includes('/api/v1/analytics/overview'), { timeout: 20000 });
+    await T('dash-buyers-refresh').click();
+    const again13 = await reload;
+    await T('dash-buyer-kpi').first().waitFor({ timeout: 30000 }); await T('dash-services').waitFor({ timeout: 30000 });
+    const kpis2 = await T('dash-buyer-kpi').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value)]));
+    check('«↻ Actualizar» vuelve a consultar la base y muestra las mismas cifras', again13.status() === 200 && JSON.stringify(kpis2) === JSON.stringify(expK.map(([k, n]) => [k, n])), JSON.stringify(kpis2));
     if (SHOTS) { await page.screenshot({ path: `${SHOTS}/main-dash-top.png` }); }
 
     // ---- Encabezado y filtros retirados (21 dic 2026, pedido del usuario) ----
