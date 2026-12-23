@@ -89,7 +89,8 @@ try:
     # ---- Filtros ----
     far = get('/api/v1/analytics/overview?from=2099-01-01&to=2099-12-31')
     check('periodo sin registros: tarjetas en cero', far['services']['total'] == 0 and far['services']['by_type'] == [] and far['service_fee']['pending_client'] == 0
-          and far['service_fee']['in_review'] == 0 and far['invoice_status'] == {'documents': 0, 'paid': 0, 'pending': 0, 'overdue': 0})
+          and far['service_fee']['in_review'] == 0 and {k: far['invoice_status'][k] for k in ['documents', 'paid', 'pending', 'overdue']} == {'documents': 0, 'paid': 0, 'pending': 0, 'overdue': 0}
+          and far['invoice_status'].get('statuses', []) == [])
     check('sin ids internos en las tarjetas', not re.search(r'"(db_id|supplier_id|requisition_id|id)"', json.dumps([sv['by_type'], fee['statuses'], ist])))
 finally:
     logout(adm)

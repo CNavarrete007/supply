@@ -88,6 +88,13 @@ final class AnalyticsReadRepository
             'purchase_order' => 'EXISTS (SELECT 1 FROM purchase_order_requisitions pr WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id)',
             'receipt' => 'EXISTS (SELECT 1 FROM purchase_order_requisitions pr JOIN goods_receipts gr ON gr.organization_id=pr.organization_id AND gr.purchase_order_id=pr.purchase_order_id WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id)',
             'delivery' => 'EXISTS (SELECT 1 FROM delivery_items di WHERE di.organization_id=r.organization_id AND di.requisition_id=r.id)',
+            // Entrega aceptada por el cliente (23 dic 2026, «Seguimiento de cierres»): un formato de entrega con aceptación
+            // «accepted/Aceptad…» (misma regla que Recepción y Factura) o una recepción importada con «Aceptado» del cliente.
+            'acceptance' => '(EXISTS (SELECT 1 FROM delivery_items di JOIN deliveries d ON d.id=di.delivery_id AND d.organization_id=di.organization_id'
+                . ' WHERE di.organization_id=r.organization_id AND di.requisition_id=r.id'
+                . " AND (LOWER(TRIM(d.acceptance_status)) LIKE 'accepted%' OR LOWER(TRIM(d.acceptance_status)) LIKE 'aceptad%'))"
+                . ' OR EXISTS (SELECT 1 FROM purchase_order_requisitions pr JOIN goods_receipts gr ON gr.organization_id=pr.organization_id AND gr.purchase_order_id=pr.purchase_order_id'
+                . " WHERE pr.organization_id=r.organization_id AND pr.requisition_id=r.id AND JSON_UNQUOTE(JSON_EXTRACT(gr.legacy_delivery_snapshot,'\$.clientAccept')) LIKE '%Aceptado%'))",
             'invoice' => 'EXISTS (SELECT 1 FROM invoices inv WHERE inv.organization_id=r.organization_id AND inv.requisition_id=r.id AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL))',
         ];
         if (!isset($rules[$kind])) {
@@ -100,7 +107,7 @@ final class AnalyticsReadRepository
     {
         foreach ($row as $key => $value) {
             if (in_array($key, ['total', 'undated', 'with_rfq', 'with_supplier_quote', 'with_customer_quote',
-                'with_purchase_order', 'with_receipt', 'with_delivery', 'with_invoice',
+                'with_purchase_order', 'with_receipt', 'with_delivery', 'with_acceptance', 'with_invoice',
                 'requisitions', 'documents', 'line_count', 'rfq_count', 'supplier_quote_count',
                 'customer_quote_count', 'purchase_order_count', 'receipt_count', 'delivery_count',
                 'invoice_count'], true)) {
@@ -127,7 +134,7 @@ final class AnalyticsReadRepository
         $from = self::baseFrom();
         $columns = ['COUNT(*) AS total',
             'COALESCE(SUM(CASE WHEN r.request_date IS NULL THEN 1 ELSE 0 END),0) AS undated'];
-        foreach (['rfq','supplier_quote','customer_quote','purchase_order','receipt','delivery','invoice'] as $kind) {
+        foreach (['rfq','supplier_quote','customer_quote','purchase_order','receipt','delivery','acceptance','invoice'] as $kind) {
             $columns[] = 'COALESCE(SUM(CASE WHEN ' . self::milestoneExists($kind)
                 . ' THEN 1 ELSE 0 END),0) AS with_' . $kind;
         }
@@ -186,6 +193,10 @@ final class AnalyticsReadRepository
             'invoices' => $invoices,
             // «Facturación y cierre» de la Analítica ampliada (22 dic 2026).
             'invoice_status' => $this->invoiceStatus($org, $where, $binds),
+            // «Conversión documental del proceso» (23 dic 2026): validaciones internas registradas (Gestión del Contratista,
+            // misma regla que su Matriz de validaciones: sin eliminadas) de las requisiciones del filtro.
+            'internal_validations' => $this->countDocs('requisition_reviews', $where, $binds,
+                'NOT EXISTS (SELECT 1 FROM business_entities xe WHERE xe.id=x.id AND xe.organization_id=x.organization_id AND xe.archived_at IS NOT NULL)'),
             'catalogs' => [
                 'clients' => (int) ($this->one('SELECT COUNT(*) AS total FROM clients c JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id WHERE c.organization_id=? AND ce.archived_at IS NULL', [$org])['total'] ?? 0),
                 'suppliers' => (int) ($this->one('SELECT COUNT(*) AS total FROM suppliers s JOIN business_entities se ON se.id=s.id AND se.organization_id=s.organization_id WHERE s.organization_id=? AND se.archived_at IS NULL', [$org])['total'] ?? 0), // sin proveedores eliminados (17 dic 2026)
@@ -200,6 +211,9 @@ final class AnalyticsReadRepository
                 'service_fee' => 'Última versión de cada cotización al cliente de las requisiciones del filtro; Service Fee = service_fee_total_amount con service_fee_enabled; aprobada = estado "Aprobada", decisión del cliente aprobada o decisión registrada.',
                 'supplier_activity' => 'Por proveedor: RFQ emitidas (sin borradores), ofertas registradas y partidas adjudicadas vigentes de las requisiciones del filtro; puntaje = RFQ + 2 × ofertas + 3 × adjudicaciones (orden del ranking; empate: adjudicaciones, ofertas, RFQ, nombre); evaluados = proveedores del catálogo con calificación.',
                 'funnel' => 'Embudo comercial: documentos (no requisiciones) de las requisiciones del filtro. RFQ emitidas = RFQ sin borradores; ofertas recibidas = ofertas de proveedores; cotizaciones al cliente, aprobadas y Service Fee aplicable = última versión de cada cotización al cliente (igual que service_fee); OC proveedor = última versión de cada OC; servicios facturados = Servicios Operativos con factura; facturas = facturas no canceladas ni eliminadas.',
+                'invoice_statuses' => 'Estatus de facturación: facturas de las requisiciones del filtro por estatus (registrada, pendiente de pago, pagada, otros y cancelada), sin las eliminadas.',
+                'internal_validations' => 'Conversión documental: validaciones internas registradas (Gestión del Contratista), sin eliminadas, de las requisiciones del filtro.',
+                'with_acceptance' => 'Seguimiento de cierres: requisiciones con una entrega aceptada por el cliente (formato de entrega aceptado o recepción importada con «Aceptado»).',
                 'invoice_status' => 'Facturación y cierre: facturas de las requisiciones del filtro sin canceladas ni eliminadas; pagada = estatus «Pagada» de la factura (SupplyFlow no registra pagos); pendientes = las demás; vencidas = pendientes con fecha de vencimiento anterior a hoy.',
                 'quote_status' => 'Cotización + Service Fee: pendiente cliente = última versión enviada al cliente sin decisión (incluye vencidas sin decisión); en revisión = borrador o en revisión interna, aún sin autorizar (regla de estatus de Cotizaciones).',
                 'service_types' => 'Servicios Operativos por tipo de servicio (todos los del filtro, igual que el Panel ejecutivo del módulo); top 8.',
@@ -215,7 +229,7 @@ final class AnalyticsReadRepository
     /** Documentos de una tabla ligada a la requisición (cada uno pertenece a una sola requisición: no se multiplican). */
     private function countDocs(string $table, string $where, array $binds, string $extra = ''): int
     {
-        if (!in_array($table, ['rfqs', 'supplier_quotes'], true)) {
+        if (!in_array($table, ['rfqs', 'supplier_quotes', 'requisition_reviews'], true)) {
             throw new RuntimeException('UNKNOWN_DOCUMENT_SOURCE');
         }
         return (int) ($this->one('SELECT COUNT(*) AS n' . self::baseFrom() . " JOIN {$table} x ON x.requisition_id=r.id AND x.organization_id=r.organization_id WHERE "
@@ -450,7 +464,28 @@ final class AnalyticsReadRepository
             . ' WHERE r.id=inv.requisition_id AND r.organization_id=inv.organization_id AND ' . $where . ')', [$org, ...$binds]) ?? [];
         $docs = (int) ($row['documents'] ?? 0);
         $paid = (int) ($row['paid'] ?? 0);
-        return ['documents' => $docs, 'paid' => $paid, 'pending' => $docs - $paid, 'overdue' => (int) ($row['overdue'] ?? 0)];
+        // «Estatus de facturación» (23 dic 2026): facturas por estatus, incluidas las canceladas (sin las eliminadas).
+        $known = ['registrada' => 'registered', 'registered' => 'registered', 'pendiente de pago' => 'pending_payment',
+            'pending_payment' => 'pending_payment', 'pagada' => 'paid', 'paid' => 'paid', 'cancelada' => 'cancelled',
+            'cancelado' => 'cancelled', 'cancelled' => 'cancelled'];
+        $counts = [];
+        foreach ($this->rows("SELECT {$state} AS state,MAX(COALESCE(inv.legacy_status,inv.status_code)) AS label,COUNT(*) AS invoices"
+            . ' FROM invoices inv WHERE inv.organization_id=? AND NOT EXISTS (SELECT 1 FROM business_entities iae WHERE iae.id=inv.id AND iae.archived_at IS NOT NULL)'
+            . ' AND EXISTS (SELECT 1 FROM requisitions r'
+            . ' JOIN clients c ON c.id=r.client_id AND c.organization_id=r.organization_id'
+            . " JOIN business_entities ce ON ce.id=c.id AND ce.organization_id=c.organization_id AND ce.entity_kind='client'"
+            . ' WHERE r.id=inv.requisition_id AND r.organization_id=inv.organization_id AND ' . $where . ')'
+            . " GROUP BY {$state}", [$org, ...$binds]) as $s) {
+            $raw = trim((string) $s['state']);
+            $code = $known[$raw] ?? 'other';
+            $key = $code === 'other' ? 'other:' . $raw : $code;
+            $counts[$key] ??= ['code' => $code, 'label' => $code === 'other' ? (trim((string) $s['label']) ?: null) : null, 'invoices' => 0];
+            $counts[$key]['invoices'] += (int) $s['invoices'];
+        }
+        $order = ['registered' => 0, 'pending_payment' => 1, 'paid' => 2, 'other' => 3, 'cancelled' => 4];
+        $statuses = array_values($counts);
+        usort($statuses, static fn (array $a, array $b): int => [$order[$a['code']], -$a['invoices'], (string) $a['label']] <=> [$order[$b['code']], -$b['invoices'], (string) $b['label']]);
+        return ['documents' => $docs, 'paid' => $paid, 'pending' => $docs - $paid, 'overdue' => (int) ($row['overdue'] ?? 0), 'statuses' => $statuses];
     }
 
     /** Proveedores con mayor actividad: RFQ emitidas, ofertas y partidas adjudicadas vigentes; top 8 por puntaje de actividad. */

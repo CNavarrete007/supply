@@ -293,3 +293,41 @@ export function serviceTypes(sv, limit = 5, en = false) {
   const list = (sv?.by_type || []).slice(0, limit).map(x => ({ name: x.name, label: x.name || (en ? 'No type' : 'Sin tipo'), n: Number(x.services) || 0 }));
   return { rows: list, max: Math.max(0, ...list.map(x => x.n)), more: Math.max(0, (Number(sv?.types) || 0) - list.length) };
 }
+
+/* ---------- Sección «Prioridad · Actividad · Conversión · Cierres · Pipeline · Estatus de facturación» (23 dic 2026,
+   pedido del usuario con la imagen del original). Solo dan forma a cifras reales; los colores viven en Dashboard.jsx. ---------- */
+
+const PRIORITY_BARS = [['urgent', 'Crítica', 'Critical'], ['high', 'Alta', 'High'], ['normal', 'Normal', 'Normal'], ['other', 'Otra', 'Other']];
+/** priorityDistribution → barras solo de las prioridades con requisiciones (como el original: Alta y Normal si no hay críticas). */
+export function priorityBars(prio, en = false) {
+  return PRIORITY_BARS.map(([key, es, eng]) => ({ key, label: en ? eng : es, n: Number(prio?.[key]) || 0 })).filter(x => x.n > 0);
+}
+
+const CONVERSION_ROWS = [
+  ['internal_validations', 'Validaciones internas', 'Internal validations', 'Validaciones internas registradas en Gestión del Contratista.', 'Internal validations recorded in Contractor Management.'],
+  ['rfqs', 'RFQ emitidas', 'RFQs issued', 'Solicitudes de cotización emitidas (sin borradores).', 'Requests for quotation issued (no drafts).'],
+  ['supplier_quotes', 'Ofertas de proveedor', 'Supplier offers', 'Ofertas recibidas de proveedores.', 'Offers received from suppliers.'],
+  ['customer_quotes', 'Cotizaciones al cliente', 'Client quotes', 'Cotizaciones al cliente (versión vigente de cada una).', 'Client quotes (current version of each).'],
+  ['purchase_orders', 'Órdenes de compra', 'Purchase orders', 'Órdenes de compra registradas (versión vigente).', 'Recorded purchase orders (current version).'],
+  ['invoices', 'Facturas', 'Invoices', 'Facturas registradas, sin canceladas ni eliminadas.', 'Recorded invoices, excluding cancelled or deleted ones.'],
+];
+/** «Conversión documental del proceso»: volumen de documentos generados a lo largo del flujo (analytics/overview). */
+export function conversionRows(o, en = false) {
+  const src = { internal_validations: o?.internal_validations, ...(o?.funnel || {}) };
+  const rows = CONVERSION_ROWS.map(([key, es, eng, hes, hen]) => {
+    const raw = src[key];
+    return { key, label: en ? eng : es, help: en ? hen : hes, n: raw === null || raw === undefined ? null : Number(raw) || 0 };
+  });
+  return { rows, max: Math.max(0, ...rows.map(r => r.n || 0)) };
+}
+
+const INVOICE_STATUS = { registered: ['Registrada', 'Recorded'], pending_payment: ['Pendiente de pago', 'Pending payment'], paid: ['Pagada', 'Paid'], cancelled: ['Cancelada', 'Cancelled'] };
+/** «Estatus de facturación»: facturas por estatus (invoice_status.statuses), en el orden que entrega el servidor. */
+export function invoiceStatusRows(invoiceStatus, en = false) {
+  const rows = (invoiceStatus?.statuses || []).map(s => {
+    const known = INVOICE_STATUS[s.code];
+    const label = known ? known[en ? 1 : 0] : (s.label || (en ? 'Other' : 'Otro'));
+    return { key: s.code === 'other' ? `other:${label}` : s.code, code: s.code, label, n: Number(s.invoices) || 0 };
+  }).filter(r => r.n > 0);
+  return { rows, total: rows.reduce((a, r) => a + r.n, 0), max: Math.max(0, ...rows.map(r => r.n)) };
+}

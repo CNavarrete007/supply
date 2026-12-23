@@ -136,6 +136,31 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
     const expV = { quotes: amt(o.financial.customer_quotes, curNow), fee: (o.service_fee.by_currency.find(x => x.currency_code === curNow && x.with_fee > 0)?.fee_amount) || 0, po: amt(o.financial.purchase_orders, curNow), services: amt(o.services.value, curNow), invoices: amt(o.invoices, curNow) };
     const vb = await T('dash-value-bar').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value), e.innerText.replace(/\s+/g, ' ').trim()]));
     check('Valor económico: Cotizaciones, Service Fee, OC, Servicios y Facturación de la moneda elegida', vb.map(x => x[0]).join() === 'quotes,fee,po,services,invoices' && vb.every(([k, v]) => Math.abs(v - expV[k]) < 0.005), `${curNow} ${JSON.stringify(vb)} · ${JSON.stringify(expV)}`);
+    // ---- Sección ⚡ 👥 🧾 ✅ 💵 🧮 (23 dic 2026, imagen del original) ----
+    const kv = async id => T(id).evaluateAll(els => els.map(e => [e.dataset.key, e.dataset.value === '' ? null : Number(e.dataset.value), e.innerText.replace(/\s+/g, ' ').trim()]));
+    check('se quitó «Requisiciones por mes»', !flat(await page.locator('main').innerText()).includes('Requisiciones por mes'));
+    const icons = await page.evaluate(() => ['Prioridad de requisiciones', 'Actividad por cliente', 'Conversión documental del proceso', 'Seguimiento de cierres', 'Pipeline económico', 'Estatus de facturación']
+      .map(t => { const h = [...document.querySelectorAll('h3')].find(x => x.textContent.trim() === t); const i = h?.closest('div.flex.items-center.justify-between')?.querySelector('[aria-hidden="true"]'); return i ? [i.textContent.trim(), Math.round(i.getBoundingClientRect().width)] : null; }));
+    check('seis tarjetas con ⚡ 👥 🧾 ✅ 💵 🧮 del tamaño de las demás', JSON.stringify(icons) === JSON.stringify([['⚡', 40], ['👥', 40], ['🧾', 40], ['✅', 40], ['💵', 40], ['🧮', 40]]), JSON.stringify(icons));
+    const cv = await kv('dash-conversion-row');
+    const cvExp = [['internal_validations', o.internal_validations, 'Validaciones internas'], ['rfqs', o.funnel.rfqs, 'RFQ emitidas'], ['supplier_quotes', o.funnel.supplier_quotes, 'Ofertas de proveedor'],
+      ['customer_quotes', o.funnel.customer_quotes, 'Cotizaciones al cliente'], ['purchase_orders', o.funnel.purchase_orders, 'Órdenes de compra'], ['invoices', o.funnel.invoices, 'Facturas']];
+    check('Conversión documental: validaciones internas y documentos de la base, en el orden de la imagen', JSON.stringify(cv) === JSON.stringify(cvExp.map(([k, n, l]) => [k, n, `${l} ${fc(n)}`])), JSON.stringify(cv));
+    const cvW = await T('dash-conversion-fill').evaluateAll(els => els.map(e => parseFloat(e.style.width)));
+    const cvMax = Math.max(1, ...cvExp.map(x => x[1]));
+    check('Conversión documental: ancho = valor / mayor', cvW.every((w, i) => Math.abs(w - cvExp[i][1] * 100 / cvMax) < 0.1), JSON.stringify(cvW));
+    const cl = await kv('dash-closures-bar');
+    check('Seguimiento de cierres: Recepción, Entrega, Aceptación y Factura de la base', JSON.stringify(cl) === JSON.stringify([['receipt', o.summary.with_receipt, 'Recepción'], ['delivery', o.summary.with_delivery, 'Entrega'], ['acceptance', o.summary.with_acceptance, 'Aceptación'], ['invoice', o.summary.with_invoice, 'Factura']].map(([k, n, l]) => [k, n, `${fc(n)} ${l}`])), JSON.stringify(cl));
+    const pl = await kv('dash-pipeline-bar');
+    check('Pipeline económico: Cotización cliente, OC y Facturación = Valor económico (misma moneda)', pl.map(x => x[0]).join() === 'quotes,po,invoices' && pl.every(([k, v]) => Math.abs(v - expV[k]) < 0.005) && pl.every(x => x[2].endsWith(curNow)), JSON.stringify(pl) + ' ' + JSON.stringify(expV));
+    const ivs = await kv('dash-invoice-status-row');
+    const lbl = { registered: 'Registrada', pending_payment: 'Pendiente de pago', paid: 'Pagada', cancelled: 'Cancelada' };
+    const ivExp = o.invoice_status.statuses.filter(x => x.invoices > 0).map(x => [x.code === 'other' ? `other:${x.label || 'Otro'}` : x.code, x.invoices, `${lbl[x.code] || x.label || 'Otro'} ${fc(x.invoices)}`]);
+    check('Estatus de facturación: facturas por estatus de la base', ivExp.length ? JSON.stringify(ivs) === JSON.stringify(ivExp) : body.includes('No existen facturas registradas para analizar su estatus.'), JSON.stringify(ivs));
+    const pr = await kv('dash-priority-bar');
+    check('Prioridad: solo prioridades con requisiciones (Crítica, Alta, Normal u Otra)', pr.length >= 1 && pr.every(x => x[1] > 0) && pr.every(x => ['urgent', 'high', 'normal', 'other'].includes(x[0])), JSON.stringify(pr));
+    const ac = await T('dash-activity-row').evaluateAll(els => els.map(e => Number(e.dataset.value)));
+    check('Actividad por cliente: hasta 5 clientes ordenados por requisiciones', ac.length >= 1 && ac.length <= 5 && ac.every((n, i) => i === 0 || ac[i - 1] >= n), JSON.stringify(ac));
     if (await curSel.count()) {
       const other = (await curSel.locator('option').allInnerTexts()).find(c => c !== curNow);
       await curSel.selectOption(other); await page.waitForTimeout(300);

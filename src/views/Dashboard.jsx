@@ -6,7 +6,7 @@ import { request as recoveryRequest } from './recovery/api';
 import { regKpis } from './recovery/model.mjs';
 import {
   P2P_STAGES, p2pFlowBars, p2pStatus, localToday, pct, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity,
-  nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, SUPPLIER_ACTIVE_CODES, changeSummary, historyBased,
+  nextActions, alerts, recentMoves, averageProgress, moneyByCurrency, documentsOf, activeCount, SUPPLIER_ACTIVE_CODES, priorityBars, conversionRows, invoiceStatusRows, changeSummary, historyBased,
   servicesSummary, s2cProgress, sourcingMap, funnelRows, supplierRanking, s2cBoxes, serviceTypes,
 } from './dashboard/model.mjs';
 import { PRICE_MODES, SOURCING_MODES } from './recovery/historyModel.mjs';
@@ -64,12 +64,34 @@ function HBar({ label, count, max, color = 'bg-gradient-to-r from-purple-600 to-
     <span className="text-xs font-black text-slate-800 w-8 text-right tabular-nums">{formatCount(count)}</span>
   </div>;
 }
-function VBar({ value, label, percent, color, sub, tall = 'h-64' }) {
-  return <div className="flex flex-col items-center flex-1 max-w-[130px] min-w-0">
-    <span className="text-xs font-black text-slate-900 mb-2 truncate max-w-full" title={String(value)}>{value}</span>
-    <div className={`w-full bg-slate-50 rounded-2xl ${tall} flex items-end justify-center p-2`}><div className={`w-full ${color} rounded-xl transition-all duration-500`} style={{ height: `${Math.max(percent || 0, percent > 0 ? 4 : 0)}%` }} /></div>
-    <span className="text-xs font-bold text-slate-600 mt-3 text-center">{label}</span>
-    {sub && <span className="text-[9px] font-bold text-slate-400 text-center mt-0.5">{sub}</span>}
+/* Sección 10 (23 dic 2026, imagen del original): colores de cada barra. */
+const SECTION10_ACCENT = 'from-blue-500 via-purple-500 to-pink-500';
+const PRIORITY_COLOR = { urgent: 'from-red-600 to-rose-400', high: 'from-rose-500 to-pink-300', normal: 'from-blue-600 to-blue-400', other: 'from-slate-500 to-slate-300' };
+const CONVERSION_COLOR = { internal_validations: 'from-blue-600 to-blue-400', rfqs: 'from-purple-600 to-purple-400', supplier_quotes: 'from-blue-600 to-blue-400', customer_quotes: 'from-pink-600 to-pink-400', purchase_orders: 'from-orange-500 to-orange-400', invoices: 'from-rose-600 to-rose-500' };
+const INVOICE_STATUS_COLOR = { registered: 'from-blue-600 to-blue-400', pending_payment: 'from-amber-500 to-amber-300', paid: 'from-emerald-600 to-emerald-400', cancelled: 'from-rose-600 to-rose-400', other: 'from-slate-500 to-slate-300' };
+/** Columnas con el valor encima de cada barra (sección 10). items: [{ key, n, value, label, color, sub?, help? }]; alto = n / mayor. */
+function ColChart({ items, testid }) {
+  const max = Math.max(1, ...items.map(x => Number(x.n) || 0));
+  return <div data-testid={testid} className="@container flex items-stretch justify-around gap-2 @[15rem]:gap-3 pt-2 w-full">
+    {items.map(x => { const p = (Number(x.n) || 0) * 100 / max; return <div key={x.key} data-testid={`${testid}-bar`} data-key={x.key} data-value={x.n ?? ''} title={x.help} className="flex flex-col items-center flex-1 min-w-0 max-w-[8rem]">
+      <div className="h-56 w-full flex flex-col items-center justify-end">
+        <span className="text-[10px] @[15rem]:text-xs font-black text-slate-900 mb-1.5 max-w-full truncate tabular-nums" title={String(x.value)}>{x.value}</span>
+        <div data-testid={`${testid}-fill`} className={`w-full max-w-[3.5rem] rounded-xl shadow-sm bg-gradient-to-b ${x.color} transition-all duration-500`} style={{ height: `${p > 0 ? Math.max(p * 0.82, 3) : 0}%` }} />
+      </div>
+      <span className="text-[11px] font-bold text-slate-600 mt-2.5 text-center leading-tight">{x.label}</span>
+      {x.sub && <span className="text-[9px] font-bold text-slate-400 text-center mt-0.5">{x.sub}</span>}
+    </div>; })}
+  </div>;
+}
+/** Filas etiqueta · barra · cifra (sección 10). items: [{ key, label, n, color, help? }]; ancho = n / mayor. center: filas al centro. */
+function HRows({ items, testid, center = false }) {
+  const max = Math.max(1, ...items.map(x => Number(x.n) || 0));
+  return <div data-testid={testid} className={`pt-2 ${center ? 'min-h-[15rem] flex flex-col justify-center gap-5' : 'space-y-6'}`}>
+    {items.map(x => <div key={x.key} data-testid={`${testid}-row`} data-key={x.key} data-value={x.n ?? ''} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2.5rem] items-center gap-3">
+      <span className="text-[11px] font-black text-slate-800 leading-tight break-words" title={x.help}>{x.label}</span>
+      <div className="bg-slate-100 h-2.5 rounded-full overflow-hidden"><div data-testid={`${testid}-fill`} className={`h-full rounded-full bg-gradient-to-r ${x.color} transition-all duration-500`} style={{ width: `${(Number(x.n) || 0) * 100 / max}%` }} /></div>
+      <span className="text-xs font-black text-slate-900 text-right tabular-nums">{x.n === null || x.n === undefined ? DASH : formatCount(x.n)}</span>
+    </div>)}
   </div>;
 }
 /** Lista ordenada con barras (compradores, funciones de OC, rutas y políticas). items: [{ label, n, sub? }]. */
@@ -177,16 +199,13 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
   const chs = useMemo(() => changeSummary(chg.list, chg.queue), [chg.list, chg.queue]);
   const cur = money.currencies.includes(currency) ? currency : money.currencies[0] || '';
   const m = money.byCurrency[cur] || {};
-  const maxMonth = Math.max(1, ...(data?.monthly || []).map(row => Number(row.requisitions) || 0));
+  const prioBars = priorityBars(prio, isEn); // sección 10 (23 dic 2026): solo prioridades con requisiciones
+  const conv = conversionRows(data, isEn); // «Conversión documental del proceso» (23 dic 2026)
+  const invRows = invoiceStatusRows(data?.invoice_status, isEn); // «Estatus de facturación» (23 dic 2026)
   const topStage = stages.counts.reduce((best, n, i) => (n > best.n ? { n, i } : best), { n: 0, i: -1 });
   const stageName = i => (i >= 0 ? (isEn ? P2P_STAGES[i][1] : P2P_STAGES[i][0]) : DASH);
   const opsReady = !ops.loading && !ops.error;
   const v = (value, ready = opsReady) => (ready ? formatCount(value) : DASH);
-  const coverage = [
-    ['with_rfq', t('Con RFQ', 'With RFQ')], ['with_supplier_quote', t('Con oferta de proveedor', 'With supplier offer')],
-    ['with_customer_quote', t('Con cotización al cliente', 'With client quote')], ['with_purchase_order', t('Con orden de compra', 'With purchase order')],
-    ['with_receipt', t('Con recepción', 'With receipt')], ['with_delivery', t('Con entrega', 'With delivery')], ['with_invoice', t('Con factura', 'With invoice')],
-  ];
   const cq = documentsOf(data?.financial, 'customer_quotes');
   const poDocs = documentsOf(data?.financial, 'purchase_orders');
 
@@ -560,52 +579,45 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </div>
       </div>
 
-      {/* 10. MÉTRICAS Y PIPELINES (AMPLIADO) */}
-      <div className="pt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Panel accent="from-pink-500 via-purple-500 to-blue-500" title={t('Prioridad de requisiciones', 'Requisition priority')} subtitle={t('Distribución actual por urgencia y criticidad.', 'Current distribution by urgency and criticality.')} icon="⚡">
+      {/* 10. PRIORIDAD, ACTIVIDAD, CONVERSIÓN, CIERRES, PIPELINE Y ESTATUS DE FACTURACIÓN (23 dic 2026, pedido del usuario con la
+          imagen del original; emojis ⚡ 👥 🧾 ✅ 💵 🧮). Cifras reales: prioridad y actividad de la matriz de requisiciones; conversión,
+          cierres, pipeline y estatus de facturación de analytics/overview (internal_validations, funnel, summary.with_acceptance,
+          financial e invoice_status.statuses). Se quitó «Requisiciones por mes». */}
+      <div className="pt-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <Panel accent={SECTION10_ACCENT} title={t('Prioridad de requisiciones', 'Requisition priority')} subtitle={t('Distribución actual por urgencia y criticidad.', 'Current distribution by urgency and criticality.')} icon="⚡" iconBg="bg-purple-50 text-purple-600" bigIcon>
           <SourceState state={ops} t={t} />
-          {opsReady && (() => { const max = Math.max(1, prio.urgent, prio.high, prio.normal); return <div className="pt-4 pb-2 flex items-end justify-center gap-6 w-full">
-            <VBar value={formatCount(prio.urgent)} label={t('Crítica', 'Critical')} percent={prio.urgent * 100 / max} color="bg-rose-600" />
-            <VBar value={formatCount(prio.high)} label={t('Alta', 'High')} percent={prio.high * 100 / max} color="bg-rose-400" />
-            <VBar value={formatCount(prio.normal)} label="Normal" percent={prio.normal * 100 / max} color="bg-blue-500" />
-          </div>; })()}
+          {opsReady && (prioBars.length ? <ColChart testid="dash-priority" items={prioBars.map(x => ({ ...x, value: formatCount(x.n), color: PRIORITY_COLOR[x.key] }))} />
+            : <Pending tall text={t('Sin requisiciones.', 'No requisitions.')} />)}
         </Panel>
-        <Panel accent="from-blue-600 to-indigo-600" title={t('Actividad por cliente', 'Activity by client')} subtitle={t('Clientes con mayor número de requisiciones registradas.', 'Clients with the highest number of registered requisitions.')} icon="👥" iconBg="bg-blue-50 text-blue-600">
-          <div className="space-y-2.5 pt-1">
+        <Panel accent={SECTION10_ACCENT} title={t('Actividad por cliente', 'Activity by client')} subtitle={t('Clientes con mayor número de requisiciones registradas.', 'Clients with the highest number of registered requisitions.')} icon="👥" iconBg="bg-purple-50 text-purple-600" bigIcon>
+          <div data-testid="dash-activity" className="space-y-2.5 pt-1">
             {(opsReady ? activity.map(a => ({ id: a.id, name: a.name, count: a.total, detail: t(`${formatCount(a.open)} proceso(s) abierto(s)`, `${formatCount(a.open)} open process(es)`) }))
               : (data.top_clients || []).slice(0, 5).map(c => ({ id: c.id, name: c.name, count: Number(c.requisitions) || 0, detail: t('requisiciones', 'requisitions') }))).map((item, i) =>
-              <div key={item.id} className="flex items-center justify-between p-2.5 bg-slate-50/70 hover:bg-blue-50/40 rounded-2xl border border-slate-100/80 transition-all"><div className="flex items-center gap-3 min-w-0"><div className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-[11px] flex items-center justify-center shrink-0">{i + 1}</div><div className="min-w-0"><p className="text-xs font-black text-slate-900 leading-tight break-words">{item.name}</p><p className="text-[9px] font-bold text-slate-400 leading-tight mt-0.5">{item.detail}</p></div></div><span className="text-xs font-black text-blue-600 ml-2">{formatCount(item.count)}</span></div>)}
+              <div key={item.id} data-testid="dash-activity-row" data-value={item.count} className="flex items-center justify-between gap-3 px-3 py-2.5 bg-slate-50/60 hover:bg-blue-50/40 rounded-2xl border border-slate-100 transition-all">
+                <div className="flex items-center gap-3 min-w-0"><div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-black text-[11px] flex items-center justify-center shrink-0 shadow-sm">{i + 1}</div>
+                  <div className="min-w-0"><p className="text-[11px] font-black text-slate-900 leading-tight break-words uppercase">{item.name}</p><p className="text-[9px] font-medium text-slate-400 leading-tight mt-0.5">{item.detail}</p></div></div>
+                <span className="text-base font-black text-blue-600 tabular-nums shrink-0">{formatCount(item.count)}</span></div>)}
             {!(data.top_clients || []).length && <Pending text={t('Sin registros.', 'No records.')} />}
           </div>
         </Panel>
-        <Panel accent="from-blue-500 via-purple-500 to-pink-500" title={t('Conversión documental del proceso', 'Document conversion for the process')} subtitle={t('Requisiciones con cada documento; los grupos pueden solaparse.', 'Requisitions with each document; categories can overlap.')} icon="📊">
-          <div className="space-y-4 pt-3">
-            {[['with_rfq', 'bg-purple-600'], ['with_supplier_quote', 'bg-blue-400'], ['with_customer_quote', 'bg-pink-500'], ['with_purchase_order', 'bg-orange-500']].map(([k, color]) => <div key={k} className="space-y-1">
-              <div className="flex items-center justify-between text-xs"><span className="text-[11px] font-bold text-slate-700">{coverage.find(c => c[0] === k)[1]}</span><span className="text-xs font-black text-slate-800">{formatCount(summary[k])}</span></div>
-              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden flex items-center"><div className={`${color} h-full rounded-full transition-all duration-500`} style={{ width: `${pct(summary[k], total)}%` }} /></div>
-            </div>)}
-          </div>
+        <Panel accent={SECTION10_ACCENT} title={t('Conversión documental del proceso', 'Document conversion for the process')} subtitle={t('Volumen de registros generados a lo largo del flujo.', 'Volume of records generated along the flow.')} icon="🧾" iconBg="bg-purple-50 text-purple-600" bigIcon>
+          <HRows testid="dash-conversion" items={conv.rows.map(r => ({ ...r, color: CONVERSION_COLOR[r.key] }))} />
         </Panel>
-        <Panel accent="from-blue-500 to-teal-500" title={t('Seguimiento de cierres', 'Tracking of closures')} subtitle={t('Recepción, entrega, aceptación y facturación del suministro.', 'Receipt, delivery, acceptance, and invoicing of the supply.')} icon="✅" iconBg="bg-emerald-50 text-emerald-600">
-          {(() => { const items = [[summary.with_receipt, t('Recepción', 'Receipt'), 'bg-blue-500'], [summary.with_delivery, t('Entrega', 'Delivery'), 'bg-teal-500'], [summary.with_invoice, t('Factura', 'Invoice'), 'bg-rose-500']]; const max = Math.max(1, ...items.map(x => Number(x[0]) || 0));
-            return <div className="pt-4 pb-2 flex items-end justify-center gap-6 w-full">{items.map(([n, label, color]) => <VBar key={label} value={formatCount(n)} label={label} percent={(Number(n) || 0) * 100 / max} color={color} />)}</div>; })()}
+        <Panel accent={SECTION10_ACCENT} title={t('Seguimiento de cierres', 'Tracking of closures')} subtitle={t('Recepción, entrega, aceptación y facturación del suministro.', 'Receipt, delivery, acceptance, and invoicing of the supply.')} icon="✅" iconBg="bg-emerald-50 text-emerald-600" bigIcon>
+          <ColChart testid="dash-closures" items={[['receipt', summary.with_receipt, t('Recepción', 'Receipt'), 'from-blue-600 to-blue-400', t('Requisiciones con recepción del proveedor.', 'Requisitions with a supplier receipt.')],
+            ['delivery', summary.with_delivery, t('Entrega', 'Delivery'), 'from-cyan-700 to-cyan-400', t('Requisiciones con formato de entrega al cliente.', 'Requisitions with a client delivery form.')],
+            ['acceptance', summary.with_acceptance, t('Aceptación', 'Acceptance'), 'from-emerald-600 to-emerald-400', t('Requisiciones con entrega aceptada por el cliente.', 'Requisitions with a delivery accepted by the client.')],
+            ['invoice', summary.with_invoice, t('Factura', 'Invoice'), 'from-rose-700 to-rose-500', t('Requisiciones con factura registrada.', 'Requisitions with a recorded invoice.')]]
+            .map(([key, n, label, color, help]) => ({ key, n: n === undefined ? null : Number(n) || 0, value: n === undefined ? DASH : formatCount(n), label, color, help }))} />
         </Panel>
-        <Panel accent="from-purple-600 to-orange-500" title={t('Pipeline económico', 'Economic pipeline')} subtitle={t('Montos guardados desde la cotización comercial hasta la OC.', 'Stored amounts from the commercial quote to the PO.')} icon="💵" iconBg="bg-emerald-50 text-emerald-600">
-          {cur ? (() => { const max = Math.max(1, m.quotes?.amount || 0, m.po?.amount || 0); return <div className="pt-4 pb-2 flex items-end justify-center gap-8 w-full">
-            <VBar value={m.quotes ? formatAmount(m.quotes.amount, cur, activeLang) : DASH} label={t('Cotización cliente', 'Client quote')} percent={(m.quotes?.amount || 0) * 100 / max} color="bg-purple-600" sub={cur} />
-            <VBar value={m.po ? formatAmount(m.po.amount, cur, activeLang) : DASH} label={t('Órdenes de compra', 'Purchase orders')} percent={(m.po?.amount || 0) * 100 / max} color="bg-orange-500" sub={cur} />
-          </div>; })() : <Pending tall text={t('Sin importes registrados.', 'No recorded amounts.')} />}
+        <Panel accent={SECTION10_ACCENT} title={t('Pipeline económico', 'Economic pipeline')} subtitle={t('Montos acumulados desde la cotización comercial hasta la factura.', 'Accumulated amounts from the commercial quote to the invoice.')} icon="💵" iconBg="bg-emerald-50 text-emerald-600" bigIcon>
+          {cur ? <ColChart testid="dash-pipeline" items={[['quotes', m.quotes, t('Cotización cliente', 'Client quote'), 'from-purple-600 to-purple-400'], ['po', m.po, t('Órdenes de compra', 'Purchase orders'), 'from-orange-500 to-orange-300'], ['invoices', m.invoices, t('Facturación', 'Invoicing'), 'from-pink-600 to-pink-400']]
+            .map(([key, x, label, color]) => ({ key, n: x ? Number(x.amount) || 0 : 0, value: x ? formatAmount(x.amount, cur, activeLang) : DASH, label, color, sub: cur }))} />
+            : <Pending tall text={t('Sin importes registrados.', 'No recorded amounts.')} />}
         </Panel>
-        <Panel accent="from-rose-500 to-purple-600" title={t('Estatus de facturación', 'Billing status')} subtitle={t('Situación actual de las facturas registradas en el sistema.', 'Current status of invoices recorded in the system.')} icon="🏺" iconBg="bg-rose-50 text-rose-500">
-          {Number(summary.with_invoice) ? <div className="space-y-3"><MiniStat value={formatCount(summary.with_invoice)} label={t('Requisiciones con factura vinculada', 'Requisitions with linked invoice')} /><Pending text={t('El estatus de pago de cada factura está pendiente de integración.', 'Per-invoice payment status is pending integration.')} /></div>
+        <Panel accent={SECTION10_ACCENT} title={t('Estatus de facturación', 'Billing status')} subtitle={t('Situación actual de las facturas registradas en el sistema.', 'Current status of invoices recorded in the system.')} icon="🧮" iconBg="bg-rose-50 text-rose-600" bigIcon>
+          {invRows.rows.length ? <HRows testid="dash-invoice-status" center items={invRows.rows.map(r => ({ ...r, color: INVOICE_STATUS_COLOR[r.code] || INVOICE_STATUS_COLOR.other }))} />
             : <div className="flex flex-col items-center justify-center h-64 rounded-2xl bg-slate-50/50 border border-dashed border-slate-200 p-4 text-center"><p className="text-xs font-medium text-slate-400">{t('No existen facturas registradas para analizar su estatus.', 'There are no recorded invoices to analyze their status.')}</p></div>}
-        </Panel>
-        <Panel className="lg:col-span-3" accent="from-blue-500 to-indigo-500" title={t('Requisiciones por mes', 'Monthly requisitions')} subtitle={t('Meses con fecha registrada; hasta 24 meses con datos.', 'Recorded request months; up to 24 months with data.')} icon="📅" iconBg="bg-blue-50 text-blue-600">
-          {(data.monthly || []).length ? <div className="flex items-end gap-2 overflow-x-auto pt-4 pb-1 min-h-[180px]">{data.monthly.map(row => <div key={row.period} className="flex flex-col items-center min-w-[44px] flex-1">
-            <span className="text-[10px] font-black text-slate-800 mb-1">{row.requisitions}</span>
-            <div className="w-full bg-slate-50 rounded-xl h-32 flex items-end p-1"><div className="w-full bg-gradient-to-t from-blue-600 to-indigo-500 rounded-lg" style={{ height: `${Math.max(4, Number(row.requisitions) * 100 / maxMonth)}%` }} /></div>
-            <span className="text-[9px] font-bold text-slate-500 mt-1 tabular-nums">{row.period}</span></div>)}</div>
-            : <Pending text={t('No hay registros con fecha.', 'No dated records.')} />}
         </Panel>
       </div>
 

@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { P2P_STAGES, scopeRows, stageDistribution, processStatus, priorityDistribution, clientActivity, nextActions, alerts, recentMoves,
-  averageProgress, moneyByCurrency, documentsOf, activeCount, SUPPLIER_ACTIVE_CODES, changeSummary, historyBased, daysBetween, pct, isOverdue, servicesSummary, s2cStages, supplierScore, s2cProgress, S2C_PROGRESS } from '../../src/views/dashboard/model.mjs';
+  averageProgress, moneyByCurrency, documentsOf, activeCount, SUPPLIER_ACTIVE_CODES, changeSummary, historyBased, daysBetween, pct, isOverdue, servicesSummary, s2cStages, supplierScore, s2cProgress, S2C_PROGRESS,
+  priorityBars, conversionRows, invoiceStatusRows } from '../../src/views/dashboard/model.mjs';
 
 const DAY = '2026-11-10';
 const r = o => ({ id: o.id, folio: o.folio || o.id, client_id: o.client_id || 'c1', client: o.client || 'Cliente Uno', stage_index: 0, priority: 'normal',
@@ -190,4 +191,23 @@ test('Analítica ampliada: cuadros Service-to-Cash y servicios por tipo (22 dic 
   assert.equal(ty.max, 3);
   assert.equal(ty.more, 2);
   assert.deepEqual(serviceTypes(null), { rows: [], max: 0, more: 0 });
+});
+
+test('prioridad, conversión documental y estatus de facturación (23 dic 2026)', () => {
+  // Prioridad: solo las que tienen requisiciones, en orden Crítica · Alta · Normal · Otra (como el original: Alta y Normal).
+  assert.deepEqual(priorityBars({ urgent: 0, high: 3, normal: 344, other: 0 }).map(x => [x.key, x.label, x.n]), [['high', 'Alta', 3], ['normal', 'Normal', 344]]);
+  assert.deepEqual(priorityBars({ urgent: 1, high: 0, normal: 0, other: 2 }, true).map(x => x.label), ['Critical', 'Other']);
+  assert.deepEqual(priorityBars(null), []);
+  // Conversión: validaciones internas + documentos del embudo, en el orden de la imagen.
+  const c = conversionRows({ internal_validations: 34, funnel: { rfqs: 56, supplier_quotes: 38, customer_quotes: 35, purchase_orders: 13, invoices: 1, approved: 9 } });
+  assert.deepEqual(c.rows.map(x => [x.key, x.label, x.n]), [['internal_validations', 'Validaciones internas', 34], ['rfqs', 'RFQ emitidas', 56], ['supplier_quotes', 'Ofertas de proveedor', 38],
+    ['customer_quotes', 'Cotizaciones al cliente', 35], ['purchase_orders', 'Órdenes de compra', 13], ['invoices', 'Facturas', 1]]);
+  assert.equal(c.max, 56);
+  assert.deepEqual(conversionRows({}).rows.map(x => x.n), [null, null, null, null, null, null]);
+  // Estatus de facturación: etiquetas del módulo Factura; estatus desconocidos con su texto; sin ceros.
+  const s = invoiceStatusRows({ statuses: [{ code: 'registered', invoices: 53 }, { code: 'paid', invoices: 8 }, { code: 'other', label: 'En revisión', invoices: 2 }, { code: 'cancelled', invoices: 0 }] });
+  assert.deepEqual(s.rows.map(x => [x.key, x.label, x.n]), [['registered', 'Registrada', 53], ['paid', 'Pagada', 8], ['other:En revisión', 'En revisión', 2]]);
+  assert.equal(s.total, 63); assert.equal(s.max, 53);
+  assert.equal(invoiceStatusRows({ statuses: [{ code: 'pending_payment', invoices: 1 }] }, true).rows[0].label, 'Pending payment');
+  assert.deepEqual(invoiceStatusRows(null).rows, []);
 });
