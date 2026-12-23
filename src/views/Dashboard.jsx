@@ -621,17 +621,27 @@ export const Dashboard = ({ onNavigate = () => {}, lang, language }) => {
         </Panel>
       </div>
 
-      {/* 11. CONTROL DE SOLICITUDES SIN REQUISICIÓN */}
-      <div className="pt-6"><div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div><div className="flex items-center gap-2"><span className="text-xl">📑</span><h3 className="text-base font-black text-slate-900">{t('Control de solicitudes sin requisición', 'Control of requests without a requisition')}</h3></div>
-            <p className="text-[11px] text-slate-400 font-medium mt-0.5">{t('Expedientes provisionales y su regularización documental.', 'Provisional files and their documentary regularization.')}</p></div>
-          <button onClick={() => onNavigate('requisition')} className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs transition-all shadow-sm active:scale-95 self-start sm:self-auto cursor-pointer">{t('Ir a Regularización →', 'Go to Regularization →')}</button>
+      {/* 11. CONTROL DE SOLICITUDES SIN REQUISICIÓN (23 dic 2026, imagen del original): provisionales, pendientes, vencidas y
+          regularizadas con la misma regla de la tarjeta Sin requisición / Regularización de Requisiciones (regKpis sobre la matriz;
+          PENDIENTES = sin regularizar, incluidas las vencidas, como en la imagen y en «Pendientes de regularización»);
+          «Abrir control →» abre esa tarjeta. */}
+      <div className="pt-6"><div data-testid="dash-reg-control" className="bg-gradient-to-br from-white to-slate-50/80 rounded-2xl border border-slate-200/70 shadow-sm p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-base" aria-hidden="true">🗒️</span><h3 className="text-base font-black text-slate-900">{t('Control de solicitudes sin requisición', 'Control of requests without a requisition')}</h3></div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5">{t('Expedientes provisionales y su regularización documental.', 'Provisional files and their documentary regularization.')}</p></div>
+          <button data-testid="dash-reg-open" onClick={() => onNavigate('requisition', null, false, { panel: 'regularizacion' })} className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-900 transition-all shadow-sm active:scale-95 self-start sm:self-auto cursor-pointer">
+            {/* El texto va en un span: la regla global «button { font: inherit }» anula el tamaño y el grosor puestos en el botón. */}
+            <span className="text-[11px] font-black leading-none">{t('Abrir control →', 'Open control →')}</span></button>
         </div>
         <SourceState state={ops} t={t} />
-        {opsReady && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[[t('PROVISIONALES', 'PROVISIONAL'), prov.total], [t('PENDIENTES', 'PENDING'), prov.pending], [t('VENCIDAS', 'OVERDUE'), prov.overdue], [t('REGULARIZADAS', 'REGULARIZED'), prov.done]].map(([label, n]) =>
-            <div key={label} className="bg-slate-50/50 rounded-2xl border border-slate-100 p-5 flex flex-col justify-between hover:border-slate-200 hover:bg-slate-50 transition-all"><span className="text-2xl font-black text-slate-900 mb-6">{formatCount(n)}</span><span className="text-[10px] font-black tracking-wider text-slate-500 uppercase">{label}</span></div>)}
+        {opsReady && <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          {[['total', t('PROVISIONALES', 'PROVISIONAL'), prov.total, t('Solicitudes registradas sin requisición del cliente.', 'Requests recorded without a client requisition.')],
+            ['pending', t('PENDIENTES', 'PENDING'), prov.pending + prov.overdue, t('Provisionales aún sin regularizar, incluidas las vencidas (como «Pendientes de regularización» en Requisiciones).', 'Provisional requests not yet regularized, including overdue ones.')],
+            ['overdue', t('VENCIDAS', 'OVERDUE'), prov.overdue, t('Provisionales con la fecha límite de regularización vencida.', 'Provisional requests past the regularization deadline.')],
+            ['done', t('REGULARIZADAS', 'REGULARIZED'), prov.done, t('Provisionales con la regularización documental registrada.', 'Provisional requests with the documentary regularization recorded.')]].map(([key, label, n, help]) =>
+            <div key={key} data-testid="dash-reg-card" data-key={key} data-value={n} title={help} className="bg-white rounded-2xl border border-slate-200/70 px-3 py-3 min-w-0 hover:border-slate-300 transition-all">
+              <p className="text-lg font-black text-slate-900 leading-none tabular-nums">{formatCount(n)}</p>
+              <p className="text-[9px] font-black tracking-wide text-slate-700 uppercase mt-2.5 truncate">{label}</p></div>)}
         </div>}
       </div></div>
 

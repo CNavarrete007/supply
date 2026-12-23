@@ -264,6 +264,21 @@ const fa = (n, c) => new Intl.NumberFormat('es-MX', { style: 'currency', currenc
       }
     }
     check('se probó «Abrir →» con al menos una requisición', kinds.length >= 1, `${kinds.length} caso(s)`);
+    // ---- Control de solicitudes sin requisición (23 dic 2026, imagen del original) ----
+    await page.locator('nav button').filter({ hasText: 'Inicio y Dashboard' }).first().click();
+    await T('dash-reg-card').first().waitFor({ timeout: 30000 });
+    const regDash = await T('dash-reg-card').evaluateAll(els => els.map(e => [e.dataset.key, Number(e.dataset.value), e.innerText.replace(/\s+/g, ' ').trim()]));
+    const dayNow = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const provRows = matrixRows.filter(r => r.is_provisional);
+    const isDone = r => /^Regularizada/u.test(String(r.regularization_status || ''));
+    const regExp = { total: provRows.length, done: provRows.filter(isDone).length, overdue: provRows.filter(r => !isDone(r) && r.regularization_due_date && String(r.regularization_due_date).slice(0, 10) < dayNow).length };
+    regExp.pending = regExp.total - regExp.done;
+    check('Control sin requisición: Provisionales, Pendientes (incluye vencidas), Vencidas y Regularizadas de la base', JSON.stringify(regDash) === JSON.stringify([['total', regExp.total, 'PROVISIONALES'], ['pending', regExp.pending, 'PENDIENTES'], ['overdue', regExp.overdue, 'VENCIDAS'], ['done', regExp.done, 'REGULARIZADAS']].map(([k, n, l]) => [k, n, `${fc(n)} ${l}`])), JSON.stringify(regDash) + ' ' + JSON.stringify(regExp));
+    check('Control sin requisición: ícono 🗒️ y botón «Abrir control →»', flat(await T('dash-reg-control').innerText()).includes('Control de solicitudes sin requisición') && (await T('dash-reg-control').innerText()).includes('🗒️') && flat(await T('dash-reg-open').innerText()) === 'Abrir control →');
+    await T('dash-reg-open').click();
+    await page.getByTestId('regularization-panel').waitFor({ timeout: 20000 });
+    const regMod = await page.locator('[data-testid="regularization-panel"] .sf-reg-kpi .n').allInnerTexts();
+    check('«Abrir control →» abre Sin requisición / Regularización con las mismas cifras', JSON.stringify(regMod.map(Number)) === JSON.stringify([regExp.total, regExp.pending, regExp.overdue, regExp.done]), JSON.stringify(regMod));
     await page.locator('nav button').filter({ hasText: 'Solicitud / Requisición' }).first().click().catch(() => {});
     check('ninguna escritura enviada (solo GET)', writes.length === 0, writes.join(', '));
     check('sin errores de JavaScript', jsErrors.length === 0, jsErrors.join(' | ').slice(0, 300));

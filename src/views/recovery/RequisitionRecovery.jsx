@@ -22,7 +22,10 @@ export class RequisitionRecovery extends React.Component {
  // «Abrir →» de Siguientes acciones guiadas (Dashboard, 22 dic 2026): abre la requisición elegida. Si se puede editar se carga
  // en Registro (igual que EDITAR; nada se guarda hasta «Guardar requisición»); si permanece en consulta se muestra resaltada
  // en la Matriz de requisiciones, filtrada por su folio.
- applyFocus(){const f=this.props.focus;if(!f||!f.id||this.focusApplied===f.nonce||this.inFlight||this.state.pending)return;this.focusApplied=f.nonce;
+ // «Abrir control →» de Control de solicitudes sin requisición (Dashboard, 23 dic 2026): abre la tarjeta Sin requisición / Regularización.
+ applyFocus(){const f=this.props.focus;if(!f||this.focusApplied===f.nonce||this.inFlight||this.state.pending)return;
+  if(!f.id){if(f.panel==='regularizacion'){this.focusApplied=f.nonce;this.tab('regularizacion');}return;}
+  this.focusApplied=f.nonce;
   const row=this.state.rows.find(r=>r.id===f.id);
   if(!row){this.setState({panel:'matriz',error:'No se encontró la requisición elegida en el Dashboard; es posible que se haya eliminado. Búscala en la Matriz de requisiciones.'});return;}
   if(row.editable){this.edit(row.id,`Requisición ${row.folio} abierta desde el Dashboard. Los cambios se guardan solo al pulsar «Guardar requisición».`);return;}

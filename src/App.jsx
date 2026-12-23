@@ -80,7 +80,9 @@ export default function App() {
       window.open(newTabUrl, '_blank');
     } else {
       if (clientData) setSelectedClient(clientData);
-      setRequisitionFocus(viewName === 'requisition' && focus?.requisition ? { id: String(focus.requisition), nonce: Date.now() + Math.random() } : null);
+      // Dashboard: «Abrir →» abre una requisición; «Abrir control →» (23 dic 2026) abre la tarjeta Sin requisición / Regularización.
+      setRequisitionFocus(viewName === 'requisition' && focus?.requisition ? { id: String(focus.requisition), nonce: Date.now() + Math.random() }
+        : viewName === 'requisition' && focus?.panel ? { panel: String(focus.panel), nonce: Date.now() + Math.random() } : null);
       setActiveTab(viewName);
     }
   };
