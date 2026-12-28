@@ -31,8 +31,8 @@ final class RequisitionWriteRepository
         }
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         try {
-            $this->db = new mysqli('db', $user, $password, 'supplyflow_dev', 3306);
-            SessionContract::initialize($this->db, 'supplyflow_dev');
+            $this->db = new mysqli((string) (getenv('DB_HOST') ?: 'db'), $user, $password, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'), (int) (getenv('DB_PORT') ?: 3306));
+            SessionContract::initialize($this->db, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'));
         } catch (Throwable $error) {
             throw new RuntimeException('REQUISITION_WRITE_UNAVAILABLE', 0, $error);
         } finally {

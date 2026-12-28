@@ -58,8 +58,8 @@ final class UserAccessRepository
         }
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         try {
-            $db = new mysqli('db', $user, $secret, 'supplyflow_dev', 3306);
-            SessionContract::initialize($db, 'supplyflow_dev');
+            $db = new mysqli((string) (getenv('DB_HOST') ?: 'db'), $user, $secret, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'), (int) (getenv('DB_PORT') ?: 3306));
+            SessionContract::initialize($db, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'));
             return $db;
         } finally {
             unset($secret);
@@ -143,7 +143,7 @@ final class UserAccessRepository
             'SELECT TABLE_NAME AS t, COLUMN_NAME AS c, PRIVILEGE_TYPE AS p FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?'] as $sql) {
             $s = $db->prepare($sql);
             try {
-                $schema = 'supplyflow_dev';
+                $schema = (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev');
                 $s->bind_param('ss', $grantee, $schema);
                 $s->execute();
                 foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {

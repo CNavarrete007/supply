@@ -31,7 +31,7 @@ final class RequisitionRecoveryRepository
         $password=trim((string)file_get_contents($path));
         if(!preg_match('/^[a-f0-9]{64}$/D',$password))throw new RuntimeException('RECOVERY_CREDENTIAL_INVALID');
         mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
-        try{$this->db=new mysqli('db',$user,$password,'supplyflow_dev',3306);SessionContract::initialize($this->db,'supplyflow_dev');}finally{unset($password);}
+        try{$this->db=new mysqli((string) (getenv('DB_HOST') ?: 'db'),$user,$password,(string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'), (int) (getenv('DB_PORT') ?: 3306));SessionContract::initialize($this->db,(string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'));}finally{unset($password);}
         $this->root=WRITEPATH.'supplyflow_rf1/files';
     }
     public function __destruct(){if($this->owns&&isset($this->db))$this->db->close();}

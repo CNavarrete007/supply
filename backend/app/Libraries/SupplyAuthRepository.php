@@ -30,8 +30,8 @@ final class SupplyAuthRepository
         $secret = rtrim($secret, "\r\n");
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         try {
-            $this->db = new mysqli('db', $user, $secret, 'supplyflow_dev', 3306);
-            SessionContract::initialize($this->db, 'supplyflow_dev');
+            $this->db = new mysqli((string) (getenv('DB_HOST') ?: 'db'), $user, $secret, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'), (int) (getenv('DB_PORT') ?: 3306));
+            SessionContract::initialize($this->db, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'));
         } catch (Throwable) {
             throw new RuntimeException('AUTH_UNAVAILABLE');
         } finally {

@@ -50,8 +50,8 @@ final class ContractorMgmtWriteRepository
         }
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         try {
-            $this->db = new mysqli((string) (getenv('DB_HOST') ?: 'db'), $user, $password, 'supplyflow_dev', (int) (getenv('DB_PORT') ?: 3306));
-            SessionContract::initialize($this->db, 'supplyflow_dev');
+            $this->db = new mysqli((string) (getenv('DB_HOST') ?: 'db'), $user, $password, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'), (int) (getenv('DB_PORT') ?: 3306));
+            SessionContract::initialize($this->db, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev'));
         } catch (Throwable $error) {
             $errno = $error instanceof \mysqli_sql_exception ? (int) $error->getCode() : 0;
             throw new MgmtWriteUnavailable(in_array($errno, self::ACCOUNT_REJECTED_ERRNO, true) ? 'MGMT_WRITE_ACCOUNT_REJECTED' : 'MGMT_WRITE_UNAVAILABLE', 0, $error);
@@ -132,10 +132,10 @@ final class ContractorMgmtWriteRepository
         $at = strrpos($user, '@');
         $grantee = "'" . substr($user, 0, $at === false ? null : $at) . "'@'" . ($at === false ? '%' : substr($user, $at + 1)) . "'";
         $have = [];
-        foreach ($this->rows('SELECT TABLE_NAME AS t, PRIVILEGE_TYPE AS p FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?', [$grantee, 'supplyflow_dev']) as $r) {
+        foreach ($this->rows('SELECT TABLE_NAME AS t, PRIVILEGE_TYPE AS p FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?', [$grantee, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev')]) as $r) {
             $have[$r['p'] . ' ' . $r['t']] = true;
         }
-        foreach ($this->rows('SELECT TABLE_NAME AS t, COLUMN_NAME AS c, PRIVILEGE_TYPE AS p FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?', [$grantee, 'supplyflow_dev']) as $r) {
+        foreach ($this->rows('SELECT TABLE_NAME AS t, COLUMN_NAME AS c, PRIVILEGE_TYPE AS p FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=? AND TABLE_SCHEMA=?', [$grantee, (string) (getenv('DB_DATABASE') ?: 'supplyflow_dev')]) as $r) {
             $have[$r['p'] . '(' . $r['c'] . ') ' . $r['t']] = true;
         }
         $missing = [];
@@ -235,7 +235,7 @@ final class ContractorMgmtWriteRepository
      */
     private function buyer(int $org, string $personPublic): array
     {
-        $u1 = (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='supplyflow_dev' AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")['n'] ?? 0) === 1;
+        $u1 = (int) ($this->one("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='people' AND COLUMN_NAME='contractor_company_id'")['n'] ?? 0) === 1;
         $b = $this->one("SELECT p.display_name AS name,p.email,p.phone,p.position_title AS position,u.id AS user_id FROM people p JOIN users u ON u.person_id=p.id AND u.organization_id=p.organization_id
             WHERE p.organization_id=? AND p.public_id=? AND p.active=1 AND u.status_code='active' AND u.access_enabled=1" . ($u1 ? ' AND p.contractor_company_id IS NULL' : ''), [$org, $personPublic]);
         if (! $b) {
