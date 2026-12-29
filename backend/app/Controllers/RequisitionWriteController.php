@@ -63,7 +63,7 @@ final class RequisitionWriteController extends BaseController
                 return false;
             }
             $host = strtolower((string) $parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '');
-            if ($host !== strtolower($this->request->getHeaderLine('Host'))) {
+            if (! \App\Libraries\OriginCheck::isAllowed($this->request)) {
                 return false;
             }
         }

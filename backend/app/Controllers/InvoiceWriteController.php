@@ -86,7 +86,7 @@ final class InvoiceWriteController extends BaseController
             if (! is_array($parts) || ! isset($parts['host'])) {
                 return false;
             }
-            if (strtolower((string) $parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '') !== strtolower($this->request->getHeaderLine('Host'))) {
+            if (! \App\Libraries\OriginCheck::isAllowed($this->request)) {
                 return false;
             }
         }

@@ -54,7 +54,7 @@ trait UserAdminGuard
         $origin = $this->request->getHeaderLine('Origin');
         if ($origin !== '') {
             $p = parse_url($origin);
-            if (! is_array($p) || ! isset($p['host']) || strtolower($p['host'] . (isset($p['port']) ? ':' . $p['port'] : '')) !== strtolower($this->request->getHeaderLine('Host'))) {
+            if (! \App\Libraries\OriginCheck::isAllowed($this->request)) {
                 return false;
             }
         }

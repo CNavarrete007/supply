@@ -48,7 +48,7 @@ final class RequisitionRecoveryController extends BaseController
         if($origin!==''){
             $p=parse_url($origin);
             if(!is_array($p)||!isset($p['host'])||!in_array($p['scheme']??'',['http','https'],true))return false;
-            if(strtolower($p['host'].(isset($p['port'])?':'.$p['port']:''))!==strtolower($this->request->getHeaderLine('Host')))return false;
+            if (! \App\Libraries\OriginCheck::isAllowed($this->request)) return false;
         }
         return is_string($cookie)&&preg_match('/^[a-f0-9]{64}$/D',$cookie)&&preg_match('/^[a-f0-9]{64}$/D',$header)&&hash_equals($cookie,$header);
     }

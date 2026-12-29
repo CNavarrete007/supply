@@ -39,7 +39,7 @@ final class AuthController extends BaseController
                 return false;
             }
             $originHost = strtolower((string) $parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '');
-            if ($originHost !== strtolower($this->request->getHeaderLine('Host'))) {
+            if (! \App\Libraries\OriginCheck::isAllowed($this->request)) {
                 return false;
             }
         }
