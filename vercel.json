@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://ceremony-founder-jazz-fioricet.trycloudflare.com/api/:path*"
+      "destination": "https://pacific-magic-production-be8f5457.up.railway.app/api/:path*"
     },
     {
       "source": "/(.*)",
